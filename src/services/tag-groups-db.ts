@@ -1,4 +1,5 @@
 import { db } from '@/db/client';
+import { CONVERTED_TAG_GROUPS } from '@/db/parts';
 import type { ComponentRecord } from '@/types/component';
 import type { TagGroupRecord } from '@/types/tags';
 import { dishWrite } from './parts-db';
@@ -78,13 +79,15 @@ export async function deleteTagGroup(id: number): Promise<void> {
   });
 }
 
-/** Adds a value to a group; its id is one more than the group's largest. */
+/** Adds a value to a group. Its id is never one a value of the group has had. */
 export async function addTagValue(groupId: number, name: string): Promise<number> {
   return inTransaction(async () => {
     const group = await groupOf(groupId);
     const trimmed = validName(name, 'value', group.values);
-    const id = group.values.reduce((max, v) => Math.max(max, v.id), 0) + 1;
-    await db.tag_groups.update(groupId, { values: [...group.values, { id, name: trimmed }] });
+    // Never an id a deleted value had: a rule or a converted old tag name could otherwise come back under it.
+    const converted = group.legacy ? CONVERTED_TAG_GROUPS[group.legacy].values.length + 1 : 0;
+    const id = Math.max(group.next_value_id ?? 0, group.values.reduce((max, v) => Math.max(max, v.id), 0) + 1, converted);
+    await db.tag_groups.update(groupId, { values: [...group.values, { id, name: trimmed }], next_value_id: id + 1 });
     return id;
   });
 }

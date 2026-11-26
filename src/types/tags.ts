@@ -10,6 +10,8 @@ export interface TagGroupRecord {
   position: number;
   multiple: boolean;
   values: TagValue[];
+  /** The id the next added value gets; ids of deleted values are never reused. Absent on older rows (read as 0). */
+  next_value_id?: number;
   /** Set on the four converted groups; how code finds them once they can be renamed. */
   legacy?: ConvertedTagGroupKey;
   created_at: string;

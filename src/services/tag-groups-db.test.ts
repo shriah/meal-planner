@@ -93,4 +93,24 @@ describe('tag groups', () => {
     await expect(deleteTagGroup(dietary.id)).rejects.toThrow("Dietary is built in and can't be deleted yet");
     expect(await db.tag_groups.get(dietary.id)).toBeDefined();
   });
+
+  it('never reuses the id of a deleted value, even the largest', async () => {
+    const g = await addTagGroup({ name: 'Spice level', multiple: true });
+    for (const n of ['Mild', 'Medium', 'Hot']) await addTagValue(g, n);
+    await deleteTagValue(g, 3);
+    expect(await addTagValue(g, 'Fiery')).toBe(4);
+    await deleteTagValue(g, 4);
+    expect(await addTagValue(g, 'Scorching')).toBe(5);
+  });
+
+  it('gives a converted group a new id beyond its old list, so no old tag name comes back', async () => {
+    const dietary = (await getTagGroups()).find((x) => x.legacy === 'dietary')!;
+    const last = dietary.values.at(-1)!;
+    await deleteTagValue(dietary.id, last.id);
+    const id = await addTagValue(dietary.id, 'Pescatarian-ish');
+    expect(id).toBeGreaterThan(dietary.values.length);
+    await db.components.add(dish(1, { tags: { [dietary.id]: [id] } }));
+    await db.components.update(1, { tags: { [dietary.id]: [id] }, ...(await import('@/services/parts-db').then((m) => m.derivedChanges(dish(1, { tags: { [dietary.id]: [id] } })))) });
+    expect((await db.components.get(1))?.dietary_tags ?? []).toEqual([]);
+  });
 });
