@@ -5,11 +5,17 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
+import { legacyPartIds, type LegacyParts } from '@/db/parts';
+import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ComponentLibrary } from './ComponentLibrary';
 
 const scrollIntoView = vi.fn();
 
+// Stored dishes are in their part (each tab lists a part's dishes).
+let P: LegacyParts;
+
 beforeEach(async () => {
+  P = legacyPartIds((await ensurePartsAndTagGroups()).parts);
   Element.prototype.scrollIntoView = scrollIntoView;
   scrollIntoView.mockClear();
   await Promise.all([db.components.clear(), db.categories.clear(), db.rules.clear()]);
@@ -20,7 +26,7 @@ afterEach(() => {
 });
 
 const dish = (name: string, componentType: 'base' | 'curry') =>
-  ({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+  ({ name, componentType, part_id: P[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
 
 describe('ComponentLibrary deep link', () => {
   it('opens the tab of the dish named in the URL hash and expands it', async () => {

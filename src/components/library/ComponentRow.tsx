@@ -16,7 +16,7 @@ import { ComponentForm } from './ComponentForm'
 import { linkNames, useLibraryLookup } from './LibraryLookup'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip'
 import { linkKey } from './links/LinkList'
-import type { ComponentRecord } from '@/types/component'
+import type { ComponentRecord, ComponentType } from '@/types/component'
 
 interface ComponentRowProps {
   component: ComponentRecord
@@ -188,7 +188,8 @@ export function ComponentRow({
         <div className="px-4 pb-4 border-t border-border">
           <ComponentForm
             component={component}
-            componentType={component.componentType}
+            // A dish listed in a converted part's tab has that part's type.
+            componentType={component.componentType as ComponentType}
             mode="edit"
             onSave={onCollapse}
             onDiscard={onCollapse}

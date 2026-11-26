@@ -24,7 +24,8 @@ export function ComponentLibrary() {
   const [picked, setPicked] = useState<{ forHash: string; tab: ComponentType } | null>(null)
   // Remember where the dish was found, so deleting it does not move the user to another tab.
   const [found, setFound] = useState<{ forHash: string; tab: ComponentType } | null>(null)
-  if (dish && (found?.forHash !== hash || found.tab !== dish.componentType)) {
+  // Only a dish of a converted part has a tab until the library is shown by part.
+  if (dish?.componentType && (found?.forHash !== hash || found.tab !== dish.componentType)) {
     setFound({ forHash: hash, tab: dish.componentType })
   }
   const dishTab = found?.forHash === hash ? found.tab : undefined

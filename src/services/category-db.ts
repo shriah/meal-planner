@@ -14,18 +14,28 @@ export async function getAllCategories(): Promise<CategoryRecord[]> {
   return db.categories.orderBy('name').toArray();
 }
 
+/**
+ * Adds a category to a part. A category of a converted part keeps the kind of its part (base, extra or curry); one of
+ * any other part has no kind. The `kind` form names a converted part by its kind, for callers not yet given part ids.
+ */
 export async function addCategory(
-  category: Pick<CategoryRecord, 'kind' | 'name'>,
+  category: { part_id: number; name: string } | { kind: CategoryKind; name: string },
 ): Promise<number> {
   return db.transaction('rw', db.categories, db.parts, db.tag_groups, async () => {
     const { parts } = await ensurePartsAndTagGroups();
+    const partId = 'part_id' in category ? category.part_id : legacyPartIds(parts)[category.kind];
+    const legacy = parts.find((p) => p.id === partId)?.legacy;
+    const kind = KINDS.find((k) => k === legacy);
     return (await db.categories.add({
-      ...category,
-      part_id: legacyPartIds(parts)[category.kind],
+      name: category.name,
+      part_id: partId,
+      ...(kind && { kind }),
       created_at: new Date().toISOString(),
     })) as number;
   });
 }
+
+const KINDS: readonly CategoryKind[] = ['base', 'extra', 'curry'];
 
 export async function renameCategory(id: number, name: string): Promise<void> {
   await db.categories.update(id, { name });

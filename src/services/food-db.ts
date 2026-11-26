@@ -2,7 +2,7 @@ import { db } from '@/db/client';
 import type { RuleRecord } from '@/db/client';
 import { cleanWhen, defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, readLink, ownedSlot, whenParts, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
 import type { PartRecord } from '@/types/part';
-import { changesDerivationSources, derivedChanges } from '@/services/parts-db';
+import { dishWrite } from '@/services/parts-db';
 import type { ComponentRecord, ComponentType } from '@/types/component';
 import type { MealRecord } from '@/types/meal';
 
@@ -15,9 +15,19 @@ export async function getAllComponents(): Promise<ComponentRecord[]> {
   return db.components.toArray();
 }
 
+/** @deprecated Read dishes by part (`getComponentsByPart`); kept for tests of old data. */
 export async function getComponentsByType(type: ComponentType): Promise<ComponentRecord[]> {
   return db.components.where('componentType').equals(type).toArray();
 }
+
+/** The dishes of one part. */
+export async function getComponentsByPart(partId: number): Promise<ComponentRecord[]> {
+  return db.components.where('part_id').equals(partId).toArray();
+}
+
+/** The fields given an `undefined` value left out, so a new row does not hold them. */
+const defined = <T extends object>(record: T): T =>
+  Object.fromEntries(Object.entries(record).filter(([, v]) => v !== undefined)) as T;
 
 export async function addComponent(component: Omit<ComponentRecord, 'id'>): Promise<number> {
   return db.transaction('rw', db.components, db.parts, db.tag_groups, db.categories, async () => {
@@ -25,15 +35,14 @@ export async function addComponent(component: Omit<ComponentRecord, 'id'>): Prom
       ...component,
       created_at: component.created_at || new Date().toISOString(),
     } as ComponentRecord;
-    return (await db.components.add({ ...record, ...(await derivedChanges(record)) })) as number;
+    return (await db.components.add(defined({ ...record, ...(await dishWrite(undefined, record)) }))) as number;
   });
 }
 
 export async function updateComponent(id: number, changes: Partial<ComponentRecord>): Promise<void> {
   await db.transaction('rw', db.components, db.rules, db.parts, db.tag_groups, db.categories, async () => {
     const stored = await db.components.get(id);
-    const after = stored && { ...stored, ...changes };
-    const derived = stored && after && changesDerivationSources(stored, after) ? await derivedChanges(after) : {};
+    const derived = stored ? await dishWrite(stored, changes) : {};
     await db.components.update(id, { ...changes, ...derived });
     if (changes.name !== undefined) {
       const name = changes.name;
@@ -97,10 +106,9 @@ export async function saveComponent(
 ): Promise<number> {
   return db.transaction('rw', db.components, db.rules, db.parts, db.tag_groups, db.categories, async () => {
     const stored = id === undefined ? undefined : await db.components.get(id);
-    const after = { ...stored, ...component } as ComponentRecord;
-    const derived = !stored || changesDerivationSources(stored, after) ? await derivedChanges(after) : {};
-    const written = { ...component, ...derived };
-    const componentId = id ?? ((await db.components.add(written as ComponentRecord)) as number);
+    // The part, category and tags decide the old fields; an old caller's record (old fields only) is converted first.
+    const written = { ...component, ...(await dishWrite(stored, component)) };
+    const componentId = id ?? ((await db.components.add(defined(written) as ComponentRecord)) as number);
     if (id !== undefined) await db.components.update(id, written);
     const existing = await getOwnedRules(componentId);
     const parts = await partsInOrder();

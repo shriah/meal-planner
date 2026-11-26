@@ -48,7 +48,7 @@ function rolesOf(parts: readonly PlannerPart[], rules: readonly RuleRecord[]): R
   return {
     parts, first, capped, legacy,
     name: (part) => (parts.find((p) => p.id === part)?.name ?? `part ${part}`).toLowerCase(),
-    partOf: (d) => d.part_id ?? legacy?.[d.componentType],
+    partOf: (d) => d.part_id ?? (d.componentType && legacy?.[d.componentType]),
     place: (part) => parts.findIndex((p) => p.id === part),
   };
 }

@@ -26,8 +26,14 @@ vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: vi.fn((query) => query()),
 }))
 
+// The dishes are read by part: each converted part's id is its type's position + 1.
+const PART_TYPES = ['base', 'curry', 'subzi', 'extra']
 vi.mock('@/services/food-db', () => ({
-  getComponentsByType: (...args: unknown[]) => mockGetComponentsByType(...args),
+  getComponentsByPart: (partId: number) => mockGetComponentsByType(PART_TYPES[partId - 1]),
+}))
+
+vi.mock('@/services/parts-db', () => ({
+  getParts: () => PART_TYPES.map((legacy, i) => ({ id: i + 1, name: legacy, position: i, varied: true, legacy, created_at: '' })),
 }))
 
 vi.mock('@/lib/filter-components', () => ({

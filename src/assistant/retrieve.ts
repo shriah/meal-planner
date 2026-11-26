@@ -76,6 +76,10 @@ export function namesFor(data: AssistantData): Names {
   return libraryNames({ dishes: data.library, categories: data.categories, parts: data.parts });
 }
 
+/** A dish's part, by name, for a dish with no component type. */
+const partName = (data: AssistantData, partId: number | undefined): string =>
+  (data.parts.find((p) => p.id === partId)?.name ?? '').toLowerCase();
+
 function partsSummary(data: AssistantData): Slice['summary']['parts'] {
   return [...data.parts]
     .sort((a, b) => a.position - b.position)
@@ -106,7 +110,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     .filter((x) => x.k >= 0)
     .sort((a, b) => a.k - b.k);
 
-  const dishes = matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => ({ id: c.id, name: c.name, type: c.componentType }));
+  const dishes = matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => ({ id: c.id, name: c.name, type: c.componentType ?? partName(data, c.part_id) }));
   const rules = matchedRules.slice(0, MAX_LIST_ITEMS).map(({ r }) => {
     const parsed = parseSpec(r.spec);
     return {

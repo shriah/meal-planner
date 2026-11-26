@@ -32,7 +32,7 @@ export type OccasionTag = (typeof OCCASION_TAGS)[number];
 interface BaseComponentFields {
   id: number;
   name: string;
-  componentType: ComponentType;
+  componentType?: ComponentType;
   dietary_tags: DietaryTag[];
   protein_tag?: ProteinTag;
   regional_tags: RegionalTag[];

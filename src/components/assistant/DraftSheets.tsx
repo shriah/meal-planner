@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import type { AssistantEffect } from '@/assistant/types'
 import { db } from '@/db/client'
 import type { DishLink, Draft } from '@/rules'
+import type { ComponentType } from '@/types/component'
 import { ComponentForm } from '@/components/library/ComponentForm'
 import { RuleEditor } from '@/components/rules/editor/RuleEditor'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -24,7 +25,8 @@ function PairingForm({ dishId, links, onClose }: { dishId: number; links: DishLi
   return (
     <ComponentForm
       component={component}
-      componentType={component.componentType}
+      // Until the form edits any part, a drafted pairing is for a dish of a converted part, which has a type.
+      componentType={component.componentType as ComponentType}
       mode="edit"
       draftLinks={links}
       onSave={onClose}

@@ -1,5 +1,9 @@
+/** @vitest-environment happy-dom */
+import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
-import { linkNames, type LibraryLookup } from './LibraryLookup'
+import { renderHook, waitFor } from '@testing-library/react'
+import { ensurePartsAndTagGroups } from '@/db/parts-store'
+import { LibraryLookupProvider, linkNames, useLibraryLookup, type LibraryLookup } from './LibraryLookup'
 
 describe('linkNames', () => {
   it('finds dishes, categories of every part and parts by id, and the first part', () => {
@@ -28,5 +32,19 @@ describe('linkNames', () => {
     expect(names.part?.(4)).toBe('Extras')
     expect(names.firstPart).toBe(5)
     expect(names.component?.(9)).toBeUndefined()
+  })
+})
+
+describe('useLibraryLookup', () => {
+  it('holds the tag groups in order once loaded, under a provider and on its own', async () => {
+    const { tagGroups } = await ensurePartsAndTagGroups()
+    const wrapper = ({ children }: { children: ReactNode }) => <LibraryLookupProvider>{children}</LibraryLookupProvider>
+    for (const options of [{ wrapper }, {}]) {
+      const { result, unmount } = renderHook(() => useLibraryLookup(), options)
+      await waitFor(() => expect(result.current.loaded).toBe(true))
+      expect(result.current.tagGroups.map((g) => g.id)).toEqual(tagGroups.map((g) => g.id))
+      expect(result.current.tagGroups.map((g) => g.legacy)).toEqual(['dietary', 'protein', 'regional', 'occasion'])
+      unmount()
+    }
   })
 })

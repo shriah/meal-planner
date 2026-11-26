@@ -143,7 +143,8 @@ export function runPlanCase(c: PlanCase, budget: CaseBudget = BUDGET): CaseResul
   }
   for (const d of c.dishes ?? []) referenced.add(d.id);
   // A library with its own parts names each dish's part; a converted one its component type.
-  const typeOf = (d: CaseLibrary['dishes'][number]) => (c.library ? lib.parts.find((p) => p.id === d.part_id)?.name ?? `part ${d.part_id}` : d.componentType);
+  const typeOf = (d: CaseLibrary['dishes'][number]) =>
+    (c.library || !d.componentType ? lib.parts.find((p) => p.id === d.part_id)?.name ?? `part ${d.part_id}` : d.componentType);
   const dishes = lib.dishes.filter((d) => referenced.has(d.id)).map((d) => ({ name: d.name, type: typeOf(d) }));
 
   // The first week an expectation fails in, so the sample shows the problem; seed 1 when none can tell.

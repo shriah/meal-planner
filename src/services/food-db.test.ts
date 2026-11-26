@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { is } from '@/planner';
 import {
   compileRules, readLink as readLinkOver, readOwned as readOwnedOver, dayRule, exclusionRule, pairingCategories, ruleDays,
@@ -22,6 +22,7 @@ import {
   addRule,
   deleteComponent,
   deleteRule,
+  getComponentsByPart,
   getComponentsByType,
   getOwnedRule,
   getOwnedRules,
@@ -478,11 +479,30 @@ describe('saving a dish keeps part, category and tags in step', () => {
     expect((await db.components.get(id))?.category_id).toBe(legume?.id);
   });
 
-  it('saveComponent moves category_id and ignores a stale one carried by the form', async () => {
+  // Only what an old caller (ComponentForm) sends: the old fields, no part, category or tags.
+  const oldFields = (dish: ComponentRecord): Omit<ComponentRecord, 'id'> => {
+    const rest: Partial<ComponentRecord> = { ...dish };
+    delete rest.part_id;
+    delete rest.category_id;
+    delete rest.tags;
+    return rest as Omit<ComponentRecord, 'id'>;
+  };
+
+  it('saveComponent of old fields only moves category_id with the curry type', async () => {
     const id = await saveComponent(undefined, curry('lentil'));
-    const stale = (await db.components.get(id))!;
-    await saveComponent(id, { ...stale, curry_category: 'legume' } as Omit<ComponentRecord, 'id'>);
+    const stored = (await db.components.get(id))!;
+    await saveComponent(id, { ...oldFields(stored), curry_category: 'legume' });
     expect((await db.components.get(id))?.category_id).toBe((await curryCategory('legume'))?.id);
+  });
+
+  it('a record that carries its category decides the curry type, over a stale old field', async () => {
+    const id = await saveComponent(undefined, curry('lentil'));
+    const stored = (await db.components.get(id))!;
+    await addComponent(curry('legume'));
+    const legume = (await curryCategory('legume'))!.id;
+    await saveComponent(id, { ...stored, category_id: legume });
+    const after = (await db.components.get(id))!;
+    expect([after.category_id, after.curry_category]).toEqual([legume, 'legume']);
   });
 
   it('updating only notes leaves part_id, category_id and tags exactly as stored', async () => {
@@ -526,7 +546,7 @@ describe('saving a dish keeps part, category and tags in step', () => {
     expect((await db.components.get(id))?.tags?.[region.id]).toEqual([valueId('south-indian')]);
 
     const stored = (await db.components.get(id))!;
-    await saveComponent(id, { ...stored, regional_tags: ['south-indian', 'pan-indian'] });
+    await saveComponent(id, { ...oldFields(stored), regional_tags: ['south-indian', 'pan-indian'] });
     expect((await db.components.get(id))?.tags?.[region.id]).toEqual([valueId('south-indian'), valueId('pan-indian')]);
   });
 
@@ -554,5 +574,61 @@ describe('saving a dish keeps part, category and tags in step', () => {
     const stored = (await db.components.get(id))!;
     expect(stored.base_category_id).toBeNull();
     expect(stored.category_id ?? null).toBeNull();
+  });
+});
+
+describe('a dish\'s part, category and tags decide its old fields', () => {
+  afterEach(async () => {
+    await db.parts.filter((p) => p.legacy === undefined).delete();
+  });
+  const dessertPart = () => db.parts.add({ name: 'Dessert', position: 4, varied: false, created_at: '' } as PartRecord) as Promise<number>;
+  const curry = (): Omit<ComponentRecord, 'id'> => ({
+    name: 'Kheer', componentType: 'curry', curry_category: 'dairy', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '',
+  });
+
+  it('a curry moved to a new Dessert part is stored in Dessert with no component type', async () => {
+    const id = await saveComponent(undefined, curry());
+    const stored = (await db.components.get(id))!;
+    expect(stored.part_id).toBe(P.curry);
+    const dessert = await dessertPart();
+    await saveComponent(id, { ...stored, part_id: dessert, category_id: undefined });
+    const moved = (await db.components.get(id))!;
+    expect(moved.part_id).toBe(dessert);
+    expect('componentType' in moved).toBe(false);
+    expect('curry_category' in moved).toBe(false);
+    expect(moved.tags).toEqual(stored.tags);
+    expect(moved.dietary_tags).toEqual(['veg']);
+    expect((await getComponentsByPart(dessert)).map((c) => c.id)).toEqual([id]);
+    expect(await getComponentsByPart(P.curry)).toEqual([]);
+  });
+
+  it('a new dish given only its part, category and tags gets its old fields', async () => {
+    const dietary = (await db.tag_groups.toArray()).find((g) => g.legacy === 'dietary')!;
+    const id = await saveComponent(undefined, {
+      name: 'Pickle', part_id: P.extra, tags: { [dietary.id]: [1] }, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '',
+    });
+    const stored = (await db.components.get(id))!;
+    expect(stored.componentType).toBe('extra');
+    expect(stored.dietary_tags).toEqual(['veg']);
+    expect('base_category_id' in stored).toBe(false);
+  });
+
+  it('a save that changes only the name writes no derived field', async () => {
+    const id = await saveComponent(undefined, curry());
+    // A stored old field the derivation would not produce: a name-only save must leave it.
+    await db.components.update(id, { base_type: 'other' });
+    const stored = (await db.components.get(id))!;
+    const payload = { ...stored, name: 'Rice Kheer' } as Omit<ComponentRecord, 'id'> & { id?: number };
+    delete payload.id;
+    delete payload.base_type;
+    const update = vi.spyOn(db.components, 'update');
+    try {
+      await saveComponent(id, payload);
+      expect(update).toHaveBeenCalledTimes(1);
+      expect(update.mock.calls[0][1]).toEqual(payload);
+    } finally {
+      update.mockRestore();
+    }
+    expect((await db.components.get(id))).toEqual({ ...stored, name: 'Rice Kheer' });
   });
 });

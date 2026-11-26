@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { getComponentsByType, getRules } from '@/services/food-db'
+import { getComponentsByPart, getRules } from '@/services/food-db'
+import { getParts } from '@/services/parts-db'
 import { allowedMealsOf } from '@/rules'
 import { MEALS, type Meal } from '@/planner'
 import { filterComponents } from '@/lib/filter-components'
@@ -50,7 +51,11 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null)
   const [addingNew, setAddingNew] = useState(false)
 
-  const components = useLiveQuery(() => getComponentsByType(type), [type], [])
+  // The dishes of the converted part of this tab's type (found by `legacy`).
+  const components = useLiveQuery(async () => {
+    const part = (await getParts()).find((p) => p.legacy === type)
+    return part ? getComponentsByPart(part.id) : []
+  }, [type], [])
 
   const rules = useLiveQuery(getRules, [], [])
 

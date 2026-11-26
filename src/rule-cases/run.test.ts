@@ -39,7 +39,7 @@ describe('library dishes carry their part', () => {
     expect(TEST_LIBRARY.parts.map((p) => [p.id, p.name, p.varied])).toEqual([
       [1, 'Base', true], [2, 'Curry', true], [3, 'Subzi', true], [4, 'Extras', false],
     ]);
-    for (const d of TEST_LIBRARY.dishes) expect(d.part_id, d.name).toBe(ids[d.componentType]);
+    for (const d of TEST_LIBRARY.dishes) expect(d.part_id, d.name).toBe(ids[d.componentType!]);
   });
   it('gives categories and tags from the old fields', () => {
     expect(TEST_LIBRARY.dish('Pongal').category_id).toBe(TEST_LIBRARY.category('Rice-based').id);
@@ -52,7 +52,7 @@ describe('library dishes carry their part', () => {
     const lib = libraryOf([{ ...TEST_LIBRARY.dish('Dal'), id: 900, name: 'Extra Dal' }], { categories: TEST_LIBRARY.categories });
     expect(lib.dish('Extra Dal').part_id).toBe(2);
     const ids = legacyPartIds(TEST_LIBRARY.parts);
-    for (const d of seededLibrary()) expect(d.part_id, d.name).toBe(ids[d.componentType]);
+    for (const d of seededLibrary()) expect(d.part_id, d.name).toBe(ids[d.componentType!]);
   });
 });
 

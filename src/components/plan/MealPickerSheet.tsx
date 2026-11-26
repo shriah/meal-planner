@@ -6,7 +6,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { TagFilter } from '@/components/ui/TagFilter'
-import { getComponentsByType } from '@/services/food-db'
+import { getComponentsByPart } from '@/services/food-db'
+import { getParts } from '@/services/parts-db'
 import { filterComponents } from '@/lib/filter-components'
 import { usePlanStore } from '@/stores/plan-store'
 import { loadPlanningInput } from '@/services/planning'
@@ -47,14 +48,12 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
 
   const dbComponentType = COMPONENT_TYPE_MAP[componentType]
 
+  // The dishes of the converted part of this slot's type (found by `legacy`).
+  const parts = useLiveQuery(() => getParts(), [], undefined)
+  const partId = parts?.find((p) => p.legacy === dbComponentType)?.id
   const components = useLiveQuery(
-    () => {
-      if (componentType === 'extras') {
-        return getComponentsByType('extra')
-      }
-      return getComponentsByType(dbComponentType)
-    },
-    [dbComponentType, componentType],
+    () => (partId === undefined ? [] : getComponentsByPart(partId)),
+    [partId],
     [],
   )
 

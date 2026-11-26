@@ -450,8 +450,11 @@ function knownOnly(plan: WeeklyPlan, data: AssistantData): WeeklyPlan {
 }
 
 function whyNot(dish: ComponentRecord, day: DayOfWeek, meal: Meal, plan: WeeklyPlan, data: AssistantData) {
-  const part = PART_OF[dish.componentType];
   const ref = { id: dish.id, name: dish.name };
+  // The dish's part decides its slot; the plan holds only the converted parts until it is stored by part.
+  const type = data.parts.find((p) => p.id === dish.part_id)?.legacy ?? dish.componentType;
+  if (!type) return { dish: ref, blockedBy: [], note: `${dish.name} is in a part the week cannot hold yet.` };
+  const part = PART_OF[type];
   const slot = plan.slots.find((s) => s.day === day && s.meal_slot === meal);
   const inSlot = slot && [slot.base_id, slot.curry_id, slot.subzi_id, ...slot.extra_ids].includes(dish.id);
   if (inSlot) return { dish: ref, part, blockedBy: [], note: `${dish.name} is already in this slot.` };

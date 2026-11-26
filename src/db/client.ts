@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
 import type { CategoryKind, CategoryRecord } from '@/types/category';
-import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type CurryCategory } from '@/types/component';
+import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type ComponentType, type CurryCategory } from '@/types/component';
 import type { MealRecord, MealExtraRecord } from '@/types/meal';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
 import type { DishLocks, LegacyWeeklyPlan, WeeklyPlan } from '@/types/plan';
@@ -777,7 +777,8 @@ db.version(14).stores({
       baseCategories: new Set(categories.filter((c) => c.kind === 'base').map((c) => c.id)),
       extraCategories: new Set(categories.filter((c) => c.kind === 'extra').map((c) => c.id)),
     },
-    componentTypes: new Map(components.map((c) => [c.id, c.componentType])),
+    // Rows this old upgrade reads all have a type.
+    componentTypes: new Map(components.map((c) => [c.id, c.componentType as ComponentType])),
   };
   const converted: ConvertedRule[] = [];
   const dropped: DroppedRule[] = [];
@@ -1291,7 +1292,7 @@ db.version(24).stores({
     legacy,
     parts: parts.map(({ id, name, varied, legacy: l }) => ({ id, name, varied, ...(l && { legacy: l }) })),
     curryCategory,
-    partOf: new Map(components.map((c) => [c.id, c.part_id ?? legacy[c.componentType]])),
+    partOf: new Map(components.map((c) => [c.id, c.part_id ?? legacy[c.componentType as ComponentType]])),
   };
   const changed = rules.flatMap((rule) => {
     const out = convertRuleSpec(rule.spec, ctx, rule.default_key);
@@ -1325,7 +1326,7 @@ db.version(25).stores({
   // Dishes first: only those with no part, and only the fields they lack.
   const groups = await tx.table('tag_groups').toArray() as TagGroupRecord[];
   const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => groups.find((g) => g.legacy === k);
-  const partless = (await tx.table('components').toArray() as ComponentRecord[]).filter((c) => c.part_id == null && c.componentType in legacy);
+  const partless = (await tx.table('components').toArray() as ComponentRecord[]).filter((c) => c.part_id == null && c.componentType !== undefined && c.componentType in legacy);
   if (partless.length && CONVERTED_TAG_GROUP_KEYS.every((k) => groupOf(k))) {
     const categories = await tx.table('categories').toArray() as CategoryRecord[];
     const lookup: ConvertLookup = {

@@ -88,7 +88,7 @@ function LiveEditForm({ componentId, draftLinks }: { componentId: number; draftL
   return (
     <ComponentForm
       component={component}
-      componentType={component.componentType}
+      componentType={component.componentType!}
       mode="edit"
       draftLinks={draftLinks}
       onSave={() => {}}

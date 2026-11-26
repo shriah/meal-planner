@@ -3,6 +3,7 @@ import { all, buildModel, emptyPlan, is, not, oneOf, planWeek, score, slotIndex,
 import { capRules } from './defaults';
 import { compileRules, type RuleRecord } from './record';
 import { compileSpec, describeSpec, PREFER_COST, RuleSpecSchema, specReferences, OWNED_ONLY_TEMPLATES, TEMPLATE_GROUPS, TEMPLATE_IDS, type RuleSpecInput } from './templates';
+import type { ComponentType } from '@/types/component';
 import { TEST_RULE_PARTS } from './test-parts';
 
 // ─── Library: two base categories, several curries/subzis, extras in two categories ──────────
@@ -10,7 +11,7 @@ const RICE = 10;
 const BREAD = 20;
 const LIQUID = 30;
 const SWEET = 40;
-const mk = (id: number, componentType: ComponentLike['componentType'], extra: Partial<ComponentLike> = {}): ComponentLike =>
+const mk = (id: number, componentType: ComponentType, extra: Partial<ComponentLike> = {}): ComponentLike =>
   ({ id, name: `#${id}`, componentType, part_id: TEST_RULE_PARTS.legacy[componentType], dietary_tags: ['veg'], regional_tags: ['pan-indian'], occasion_tags: [], ...extra });
 const library: ComponentLike[] = [
   mk(1, 'base', { name: 'Rice', base_category_id: RICE, category_id: RICE }),

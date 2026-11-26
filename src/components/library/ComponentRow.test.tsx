@@ -5,6 +5,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
+import { legacyPartIds } from '@/db/parts';
+import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { addCategory, deleteCategory, renameCategory } from '@/services/category-db';
 import { dayRule, exclusionRule, linkRule as buildLink, pairingRule as buildPairing } from '@/rules';
 import * as foodDb from '@/services/food-db';
@@ -252,8 +254,10 @@ describe('ComponentRow curry compatibility summary', () => {
 
 describe('ComponentTab library lookup', () => {
   it('renders 25 rows from one lookup', async () => {
+    // Stored dishes are in their part (the tab lists a part's dishes).
+    const P = legacyPartIds((await ensurePartsAndTagGroups()).parts);
     const dish = (name: string, componentType: 'base' | 'curry') =>
-      ({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+      ({ name, componentType, part_id: P[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
     const idliId = (await db.components.add(dish('Idli', 'base'))) as number;
     for (let i = 1; i <= 30; i++) {
       const id = (await db.components.add(dish(`Curry ${String(i).padStart(2, '0')}`, 'curry'))) as number;

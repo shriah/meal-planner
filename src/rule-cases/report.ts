@@ -55,7 +55,7 @@ function libraryPanel(lib: CaseLibrary): string {
         : d.componentType === 'extra' ? catName.get(d.extra_category_id ?? -1)
         : d.componentType === 'curry' ? d.curry_category
         : '';
-      return `<tr><td>${esc(d.name)}</td><td>${esc(d.componentType)}</td><td>${esc(cat ?? '')}</td></tr>`;
+      return `<tr><td>${esc(d.name)}</td><td>${esc(d.componentType ?? '')}</td><td>${esc(cat ?? '')}</td></tr>`;
     })
     .join('');
   const names = namesOf(lib);

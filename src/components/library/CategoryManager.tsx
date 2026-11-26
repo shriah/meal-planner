@@ -222,7 +222,8 @@ export function CategoryManager() {
                     setDeleteId(null);
                     setRenameState({
                       id: category.id,
-                      kind: category.kind,
+                      // The listed categories are those of the open kind.
+                      kind: activeKind,
                       originalName: category.name,
                       name: category.name,
                     });
