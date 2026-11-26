@@ -87,14 +87,23 @@ export async function setPartVaried(id: number, varied: boolean): Promise<void> 
   });
 }
 
+/**
+ * Why a part can't be deleted, or undefined when it can: a converted part is built in until Stage 5, and a part with
+ * dishes must be emptied first. The Parts manager shows the same message on the disabled delete button.
+ */
+export function deleteRefusal(part: Pick<PartRecord, 'name' | 'legacy'>, dishes: number): string | undefined {
+  if (part.legacy) return `${part.name} is built in and can't be deleted yet`;
+  if (dishes > 0) return `Move or delete its ${dishes} ${dishes === 1 ? 'dish' : 'dishes'} first`;
+  return undefined;
+}
+
 /** Deletes a user-made part with no dishes, and its categories. */
 export async function deletePart(id: number): Promise<void> {
   await editParts(async (before) => {
     const part = before.find((p) => p.id === id);
     if (!part) return;
-    if (part.legacy) throw new Error(`${part.name} is built in and can't be deleted yet`);
-    const dishes = await db.components.filter((c) => c.part_id === id).count();
-    if (dishes > 0) throw new Error(`Move or delete its ${dishes} dishes first`);
+    const refusal = deleteRefusal(part, await db.components.filter((c) => c.part_id === id).count());
+    if (refusal) throw new Error(refusal);
     await db.categories.where('part_id').equals(id).delete();
     await db.parts.delete(id);
     // Positions stay as they are (gaps are fine); only the order matters.

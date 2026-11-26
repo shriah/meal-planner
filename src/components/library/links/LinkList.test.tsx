@@ -23,7 +23,7 @@ const to = (type: ComponentType, kind: LinkKind) => ({ part: P[type], kind });
 /** The "Link to" value of a target. */
 const targetValue = (type: ComponentType, kind: LinkKind) => `${P[type]}:${kind}`;
 /** A curry type: a category of the Curry part. */
-const curryType = (name: string) => addCategory({ kind: 'curry', name });
+const curryType = (name: string) => addCategory({ part_id: P.curry, name });
 
 beforeEach(async () => {
   // The app creates the parts at start, and a converted library caps the curry and the subzi at one per meal.
@@ -63,7 +63,7 @@ function Harness({ initial, componentType = 'curry', selfId, offRuleIds, onChang
 
 describe('LinkList', () => {
   it('shows each link as a sentence with edit and remove', async () => {
-    const rice = await addCategory({ kind: 'base', name: 'Rice Plates' });
+    const rice = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     const soup = await curryType('soup');
     const onChange = vi.fn();
     render(<Harness initial={[
@@ -97,9 +97,9 @@ describe('LinkList', () => {
   });
 
   it('adds a link through the editor and hides slots already used', async () => {
-    const rice = await addCategory({ kind: 'base', name: 'Rice Plates' });
-    await addCategory({ kind: 'base', name: 'Flatbreads' });
-    await addCategory({ kind: 'extra', name: 'Liquid' });
+    const rice = await addCategory({ part_id: P.base, name: 'Rice Plates' });
+    await addCategory({ part_id: P.base, name: 'Flatbreads' });
+    await addCategory({ part_id: P.extra, name: 'Liquid' });
     const onChange = vi.fn();
     render(<Harness initial={[
       { mode: 'with', target: to('curry', 'category'), values: [await curryType('soup')], strength: 'always' },
@@ -170,8 +170,8 @@ describe('LinkList', () => {
   });
 
   it('offers a new curry link served with first, and every target it may link to', async () => {
-    await addCategory({ kind: 'base', name: 'Rice Plates' });
-    await addCategory({ kind: 'extra', name: 'Liquid' });
+    await addCategory({ part_id: P.base, name: 'Rice Plates' });
+    await addCategory({ part_id: P.extra, name: 'Liquid' });
     await curryType('soup');
     render(<Harness initial={[]} />);
 
@@ -193,8 +193,8 @@ describe('LinkList', () => {
   });
 
   it('offers an extra specific curries, subzis and extras', async () => {
-    await addCategory({ kind: 'base', name: 'Rice Plates' });
-    await addCategory({ kind: 'extra', name: 'Liquid' });
+    await addCategory({ part_id: P.base, name: 'Rice Plates' });
+    await addCategory({ part_id: P.extra, name: 'Liquid' });
     await curryType('soup');
     render(<Harness initial={[]} componentType="extra" />);
 
@@ -227,8 +227,8 @@ describe('LinkList', () => {
   });
 
   it('selects all and clears the options', async () => {
-    await addCategory({ kind: 'base', name: 'Rice Plates' });
-    await addCategory({ kind: 'base', name: 'Flatbreads' });
+    await addCategory({ part_id: P.base, name: 'Rice Plates' });
+    await addCategory({ part_id: P.base, name: 'Flatbreads' });
     render(<Harness initial={[]} />);
 
     await userEvent.click(await readyButton('Add link'));
@@ -263,8 +263,8 @@ describe('LinkList', () => {
   });
 
   it('edits a link in place', async () => {
-    const rice = await addCategory({ kind: 'base', name: 'Rice Plates' });
-    const bread = await addCategory({ kind: 'base', name: 'Flatbreads' });
+    const rice = await addCategory({ part_id: P.base, name: 'Rice Plates' });
+    const bread = await addCategory({ part_id: P.base, name: 'Flatbreads' });
     const soup = await curryType('soup');
     const onChange = vi.fn();
     render(<Harness initial={[
@@ -457,7 +457,7 @@ describe('LinkList', () => {
     });
 
     it.each(loadOrders)('reads each stored link as today, and Edit then Done hands back the same links, opened %s', async (_, open) => {
-      const rice = await addCategory({ kind: 'base', name: 'Rice Plates' });
+      const rice = await addCategory({ part_id: P.base, name: 'Rice Plates' });
       const soup = await curryType('soup');
       const sambar = await dish('Sambar', 'curry');
       const papad = await dish('Papad', 'extra');

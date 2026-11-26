@@ -54,8 +54,8 @@ beforeEach(async () => {
 
 describe('Phase 14 category services', () => {
   it('persists base and extra categories as records and uses IDs in component storage', async () => {
-    const riceId = await addCategory({ kind: 'base', name: 'rice-based' });
-    const liquidId = await addCategory({ kind: 'extra', name: 'liquid' });
+    const riceId = await addCategory({ part_id: P.base, name: 'rice-based' });
+    const liquidId = await addCategory({ part_id: P.extra, name: 'liquid' });
 
     await addComponent({
       name: 'Plain Rice',
@@ -91,7 +91,7 @@ describe('Phase 14 category services', () => {
   });
 
   it('rename resolves via labels without stored ID churn', async () => {
-    const liquidId = await addCategory({ kind: 'extra', name: 'liquid' });
+    const liquidId = await addCategory({ part_id: P.extra, name: 'liquid' });
     const renamed = 'soupy';
 
     await renameCategory(liquidId, renamed);
@@ -104,9 +104,9 @@ describe('Phase 14 category services', () => {
   });
 
   it('delete normalization strips deleted IDs and clears direct refs, leaving rules for planning to flag', async () => {
-    const breadId = await addCategory({ kind: 'base', name: 'bread-based' });
-    const riceId = await addCategory({ kind: 'base', name: 'rice-based' });
-    const condimentId = await addCategory({ kind: 'extra', name: 'condiment' });
+    const breadId = await addCategory({ part_id: P.base, name: 'bread-based' });
+    const riceId = await addCategory({ part_id: P.base, name: 'rice-based' });
+    const condimentId = await addCategory({ part_id: P.extra, name: 'condiment' });
 
     const rotiId = await addComponent({
       name: 'Roti',
@@ -181,8 +181,8 @@ describe('Phase 14 category services', () => {
   });
 
   it('rename keeps category-ID compatibility stable; delete removes emptied pairings but keeps never-planned curries', async () => {
-    const breadId = await addCategory({ kind: 'base', name: 'bread-based' });
-    const riceId = await addCategory({ kind: 'base', name: 'rice-based' });
+    const breadId = await addCategory({ part_id: P.base, name: 'bread-based' });
+    const riceId = await addCategory({ part_id: P.base, name: 'rice-based' });
 
     await saveComponent(undefined, {
       name: 'Mixed Veg Curry',
@@ -228,7 +228,7 @@ describe('Phase 14 category services', () => {
   });
 
   it('stores a curry pairing as a rule the curry owns, renamed and deleted with it', async () => {
-    const riceId = await addCategory({ kind: 'base', name: 'rice-based' });
+    const riceId = await addCategory({ part_id: P.base, name: 'rice-based' });
     const curry = { name: 'Sambar', componentType: 'curry' as const, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' };
     const id = await saveComponent(undefined, curry, {}, [{ kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } }]);
 
@@ -261,14 +261,14 @@ describe('Phase 14 category services', () => {
   });
 
   it('lets subzis own a base pairing and extras own a curry clash, kept in step with renames and deletes', async () => {
-    const riceId = await addCategory({ kind: 'base', name: 'rice-based' });
-    const breadId = await addCategory({ kind: 'base', name: 'bread-based' });
+    const riceId = await addCategory({ part_id: P.base, name: 'rice-based' });
+    const breadId = await addCategory({ part_id: P.base, name: 'bread-based' });
     const dish = (name: string, componentType: 'curry' | 'subzi' | 'extra') =>
       ({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
     const subziId = await saveComponent(undefined, dish('Bhindi', 'subzi'), {}, [{ kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } }]);
     const curryId = await saveComponent(undefined, dish('Bread Curry', 'curry'), {}, [{ kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [breadId], strength: 'always' } }]);
     // The curry type soup is a category of the Curry part.
-    const soup = await addCategory({ kind: 'curry', name: 'soup' });
+    const soup = await addCategory({ part_id: P.curry, name: 'soup' });
     const extraId = await saveComponent(undefined, dish('Papad', 'extra'), {}, [{ kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [soup], strength: 'always' } }]);
 
     expect(readLink((await getOwnedRule(extraId, `never:${P.curry}:category`))!)?.values).toEqual([soup]);
@@ -286,8 +286,8 @@ describe('Phase 14 category services', () => {
   });
 
   it('drops a deleted extra category from a link, and the link when none is left', async () => {
-    const liquid = await addCategory({ kind: 'extra', name: 'Liquid' });
-    const crunchy = await addCategory({ kind: 'extra', name: 'Crunchy' });
+    const liquid = await addCategory({ part_id: P.extra, name: 'Liquid' });
+    const crunchy = await addCategory({ part_id: P.extra, name: 'Crunchy' });
     const base = { componentType: 'base' as const, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' };
     const scope = { days: ['monday' as const], meals: ['lunch' as const] };
     const idli = await saveComponent(undefined, { ...base, name: 'Idli' }, {}, [
@@ -358,11 +358,11 @@ describe('Phase 14 category services', () => {
 
   it('drops a deleted category from every link to categories: curry types, served with and comes with', async () => {
     const tags = { dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' };
-    const soup = await addCategory({ kind: 'curry', name: 'soup' });
-    const lentil = await addCategory({ kind: 'curry', name: 'lentil' });
-    const rice = await addCategory({ kind: 'base', name: 'rice-based' });
-    const tiffin = await addCategory({ kind: 'base', name: 'tiffin' });
-    const liquid = await addCategory({ kind: 'extra', name: 'Liquid' });
+    const soup = await addCategory({ part_id: P.curry, name: 'soup' });
+    const lentil = await addCategory({ part_id: P.curry, name: 'lentil' });
+    const rice = await addCategory({ part_id: P.base, name: 'rice-based' });
+    const tiffin = await addCategory({ part_id: P.base, name: 'tiffin' });
+    const liquid = await addCategory({ part_id: P.extra, name: 'Liquid' });
     const raita = await saveComponent(undefined, { ...tags, name: 'Raita', componentType: 'extra' }, {}, [
       { kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [soup, lentil], strength: 'always' } },
       { kind: 'add', link: { mode: 'serve', target: to('base', 'category'), values: [rice, tiffin], strength: 'always' } },
@@ -589,14 +589,14 @@ describe('saving a dish keeps part, category and tags in step', () => {
   });
 
   it('addCategory sets part_id from its kind', async () => {
-    const extra = await db.categories.get(await addCategory({ kind: 'extra', name: 'pickle' }));
-    const base = await db.categories.get(await addCategory({ kind: 'base', name: 'millet' }));
+    const extra = await db.categories.get(await addCategory({ part_id: P.extra, name: 'pickle' }));
+    const base = await db.categories.get(await addCategory({ part_id: P.base, name: 'millet' }));
     expect(extra?.part_id).toBe(await partId('Extras'));
     expect(base?.part_id).toBe(await partId('Base'));
   });
 
   it('deleting a category clears category_id with the base reference', async () => {
-    const categoryId = await addCategory({ kind: 'base', name: 'rice-based' });
+    const categoryId = await addCategory({ part_id: P.base, name: 'rice-based' });
     const id = await addComponent({
       name: 'Rice', componentType: 'base', base_category_id: categoryId, base_type: 'rice-based',
       dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '',

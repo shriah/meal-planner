@@ -1,5 +1,4 @@
 import { db, normalizeComponentCategoryRefs } from '@/db/client';
-import { legacyPartIds } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { linkRule, readLink } from '@/rules';
 import type { ComponentRecord } from '@/types/component';
@@ -21,14 +20,12 @@ export async function getAllCategories(): Promise<CategoryRecord[]> {
 
 /**
  * Adds a category to a part. A category of a converted part keeps the kind of its part (base, extra or curry); one of
- * any other part has no kind. The `kind` form names a converted part by its kind, for callers not yet given part ids.
+ * any other part has no kind.
  */
-export async function addCategory(
-  category: { part_id: number; name: string } | { kind: CategoryKind; name: string },
-): Promise<number> {
+export async function addCategory(category: { part_id: number; name: string }): Promise<number> {
   return db.transaction('rw', db.categories, db.parts, db.tag_groups, async () => {
     const { parts } = await ensurePartsAndTagGroups();
-    const partId = 'part_id' in category ? category.part_id : legacyPartIds(parts)[category.kind];
+    const partId = category.part_id;
     const legacy = parts.find((p) => p.id === partId)?.legacy;
     const kind = KINDS.find((k) => k === legacy);
     return (await db.categories.add({

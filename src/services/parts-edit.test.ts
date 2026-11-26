@@ -63,7 +63,9 @@ describe('parts service', () => {
     await expect(deletePart(P.curry)).rejects.toThrow(/is built in and can't be deleted yet$/);
     const id = await addPart('Dessert');
     await db.components.add({ name: 'Kheer', part_id: id } as never);
-    await expect(deletePart(id)).rejects.toThrow('Move or delete its 1 dishes first');
+    await expect(deletePart(id)).rejects.toThrow(/^Move or delete its 1 dish first$/);
+    await db.components.add({ name: 'Halwa', part_id: id } as never);
+    await expect(deletePart(id)).rejects.toThrow(/^Move or delete its 2 dishes first$/);
     await db.components.clear();
     const cat = (await db.categories.add({ name: 'Cold', part_id: id, created_at: '' } as never)) as number;
     await deletePart(id);

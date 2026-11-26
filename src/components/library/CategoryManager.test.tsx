@@ -6,28 +6,42 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Toaster } from 'sonner';
 import { db } from '@/db/client';
-import { addCategory, getCategoriesByKind } from '@/services/category-db';
+import { legacyPartIds, type LegacyParts } from '@/db/parts';
+import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { addCategory, getCategoriesByPart } from '@/services/category-db';
+import { addPart } from '@/services/parts-edit';
 import { ComponentLibrary } from './ComponentLibrary';
 
 afterEach(() => {
   cleanup();
 });
 
+let P: LegacyParts;
+
 beforeEach(async () => {
   await db.categories.clear();
   await db.components.clear();
   await db.rules.clear();
+  await db.parts.clear();
+  P = legacyPartIds((await ensurePartsAndTagGroups()).parts);
 });
 
+/** The open sheet: its part tabs share names with the library's. */
+async function openManager() {
+  await userEvent.click(screen.getByRole('button', { name: 'Manage Categories' }));
+  return within(await screen.findByRole('dialog'));
+}
+
 async function seedCategories() {
-  await addCategory({ kind: 'base', name: 'Rice-based' });
-  await addCategory({ kind: 'base', name: 'Bread-based' });
-  await addCategory({ kind: 'extra', name: 'Liquid' });
-  await addCategory({ kind: 'extra', name: 'Crunchy' });
+  await addCategory({ part_id: P.base, name: 'Rice-based' });
+  await addCategory({ part_id: P.base, name: 'Bread-based' });
+  await addCategory({ part_id: P.extra, name: 'Liquid' });
+  await addCategory({ part_id: P.extra, name: 'Crunchy' });
 
   await db.components.add({
     name: 'Rasam',
     componentType: 'extra',
+    part_id: P.extra,
     extra_category_id: 3,
     extra_category: 'liquid',
     dietary_tags: ['veg'],
@@ -38,8 +52,9 @@ async function seedCategories() {
 }
 
 describe('CategoryManager', () => {
-  it('exposes Manage Categories from the library header and shows both category kinds in the sheet', async () => {
+  it('exposes Manage Categories from the library header and shows a tab per part in the sheet', async () => {
     await seedCategories();
+    await addPart('Dessert');
 
     render(
       <>
@@ -48,17 +63,37 @@ describe('CategoryManager', () => {
       </>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Manage Categories' }));
+    const sheet = await openManager();
 
-    expect(await screen.findByRole('heading', { name: 'Manage Categories' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Base Categories' })).toHaveAttribute('data-state', 'active');
-    expect(screen.getByRole('tab', { name: 'Extra Categories' })).toBeInTheDocument();
-    expect(screen.getByText('Use base categories to group staples for components, rules, and generator matching.')).toBeInTheDocument();
+    expect(sheet.getByRole('heading', { name: 'Manage Categories' })).toBeInTheDocument();
+    await waitFor(() => expect(sheet.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Base', 'Curry', 'Subzi', 'Extras', 'Dessert']));
+    expect(sheet.getByRole('tab', { name: 'Base' })).toHaveAttribute('data-state', 'active');
+    expect(await sheet.findByRole('listitem', { name: 'Rice-based' })).toBeInTheDocument();
+    expect(sheet.queryByRole('listitem', { name: 'Liquid' })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Extra Categories' }));
+    await userEvent.click(sheet.getByRole('tab', { name: 'Extras' }));
 
-    expect(screen.getByRole('tab', { name: 'Extra Categories' })).toHaveAttribute('data-state', 'active');
-    expect(screen.getByText('Use extra categories to organize accompaniments and rule requirements.')).toBeInTheDocument();
+    expect(sheet.getByRole('tab', { name: 'Extras' })).toHaveAttribute('data-state', 'active');
+    expect(sheet.getByRole('listitem', { name: 'Liquid' })).toBeInTheDocument();
+  });
+
+  it('adds a category to a part the user made', async () => {
+    const dessert = await addPart('Dessert');
+    render(
+      <>
+        <ComponentLibrary />
+        <Toaster />
+      </>,
+    );
+    const sheet = await openManager();
+    await userEvent.click(await sheet.findByRole('tab', { name: 'Dessert' }));
+    expect(sheet.getByText('No categories yet')).toBeInTheDocument();
+
+    await userEvent.click(sheet.getByRole('button', { name: 'Add Category' }));
+    await userEvent.type(sheet.getByLabelText('New Dessert category name'), 'Cold{Enter}');
+
+    await waitFor(async () => expect((await getCategoriesByPart(dessert)).map((c) => c.name)).toEqual(['Cold']));
+    expect(await sheet.findByRole('listitem', { name: 'Cold' })).toBeInTheDocument();
   });
 
   it('supports inline add and rename flows with Add Category, Save Name, and Stop Renaming', async () => {
@@ -71,12 +106,12 @@ describe('CategoryManager', () => {
       </>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Manage Categories' }));
+    const sheet = await openManager();
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Add Category' }));
+    await userEvent.click(await sheet.findByRole('button', { name: 'Add Category' }));
 
-    const addInput = screen.getByLabelText('New base category name');
-    const addSave = screen.getByRole('button', { name: 'Add Category' });
+    const addInput = sheet.getByLabelText('New Base category name');
+    const addSave = sheet.getByRole('button', { name: 'Add Category' });
     expect(addSave).toBeDisabled();
 
     await userEvent.type(addInput, 'Rice-based');
@@ -88,7 +123,7 @@ describe('CategoryManager', () => {
     await userEvent.click(addSave);
 
     await waitFor(async () => {
-      const baseCategories = await getCategoriesByKind('base');
+      const baseCategories = await getCategoriesByPart(P.base);
       expect(baseCategories.map((category) => category.name)).toContain('Millet-based');
     });
 
@@ -102,7 +137,7 @@ describe('CategoryManager', () => {
     await userEvent.click(within(milletRow).getByRole('button', { name: 'Save Name' }));
 
     await waitFor(async () => {
-      const baseCategories = await getCategoriesByKind('base');
+      const baseCategories = await getCategoriesByPart(P.base);
       expect(baseCategories.map((category) => category.name)).toContain('Flatbread-based');
     });
 
@@ -121,8 +156,8 @@ describe('CategoryManager', () => {
       </>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Manage Categories' }));
-    await userEvent.click(screen.getByRole('tab', { name: 'Extra Categories' }));
+    const sheet = await openManager();
+    await userEvent.click(await sheet.findByRole('tab', { name: 'Extras' }));
 
     const liquidRow = await screen.findByRole('listitem', { name: 'Liquid' });
     await userEvent.click(within(liquidRow).getByRole('button', { name: 'Delete Category' }));
@@ -132,7 +167,7 @@ describe('CategoryManager', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' }));
 
     await waitFor(async () => {
-      const extraCategories = await getCategoriesByKind('extra');
+      const extraCategories = await getCategoriesByPart(P.extra);
       expect(extraCategories.map((category) => category.name)).not.toContain('Liquid');
     });
   });
@@ -145,10 +180,10 @@ describe('CategoryManager', () => {
       </>,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Manage Categories' }));
+    const sheet = await openManager();
 
-    expect(await screen.findByRole('heading', { name: 'Manage Categories' })).toBeInTheDocument();
-    expect(screen.getByText('No categories yet')).toBeInTheDocument();
+    expect(sheet.getByRole('heading', { name: 'Manage Categories' })).toBeInTheDocument();
+    expect(await sheet.findByText('No categories yet')).toBeInTheDocument();
     expect(screen.getByText('Add a category to make it available in components, rules, and generator matching.')).toBeInTheDocument();
   });
 });

@@ -5,7 +5,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
-import { legacyPartIds } from '@/db/parts';
+import { legacyPartIds, type LegacyParts } from '@/db/parts';
+import { addPart } from '@/services/parts-edit';
+import type { TagGroupRecord } from '@/types/tags';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { addCategory, deleteCategory, renameCategory } from '@/services/category-db';
 import { dayRule, exclusionRule, linkRule as buildLink, pairingRule as buildPairing } from '@/rules';
@@ -31,16 +33,64 @@ afterEach(() => {
   cleanup();
 });
 
+let P: LegacyParts;
+
 beforeEach(async () => {
   await db.categories.clear();
   await db.components.clear();
   await db.rules.clear();
+  // The converted parts keep ids 1 to 4 (LINK_TARGET); a part a test made is removed.
+  await db.parts.filter((p) => !p.legacy).delete();
+  P = legacyPartIds((await ensurePartsAndTagGroups()).parts);
+});
+
+const handlers = { expanded: false, confirmingDelete: false, onExpand: () => {}, onCollapse: () => {}, onRequestDelete: () => {}, onCancelDelete: () => {}, onDelete: () => {} };
+
+describe('ComponentRow category and tags', () => {
+  it('shows the category by category_id and the tags by group, from the lookup', async () => {
+    const { tagGroups } = await ensurePartsAndTagGroups();
+    const dietary = tagGroups.find((g) => g.legacy === 'dietary')!;
+    const region = tagGroups.find((g) => g.legacy === 'regional')!;
+    const valueId = (group: TagGroupRecord, name: string) => group.values.find((v) => v.name === name)!.id;
+    const dessert = await addPart('Dessert');
+    const cold = await addCategory({ part_id: dessert, name: 'Cold' });
+    await addCategory({ part_id: P.extra, name: 'Liquid' });
+
+    render(
+      <ComponentRow
+        component={{
+          id: 1, name: 'Kulfi', part_id: dessert, category_id: cold,
+          tags: { [dietary.id]: [valueId(dietary, 'veg')], [region.id]: [valueId(region, 'north-indian')] },
+          dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '',
+        }}
+        {...handlers}
+      />,
+    );
+
+    expect(await screen.findByText('Cold')).toBeInTheDocument();
+    expect(screen.getByText('veg')).toBeInTheDocument();
+    expect(screen.getByText('north-indian')).toBeInTheDocument();
+    expect(screen.queryByText('Liquid')).not.toBeInTheDocument();
+  });
+
+  it('opens no edit form for a dish of a part without a converted type yet', async () => {
+    const dessert = await addPart('Dessert');
+    render(
+      <ComponentRow
+        component={{ id: 1, name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }}
+        {...handlers}
+        expanded
+      />,
+    );
+    expect(await screen.findByText('Editing dishes of this part comes with the new dish form')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /name/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('ComponentRow curry compatibility summary', () => {
   it('shows only the extra-category summary for extra rows', async () => {
-    const liquidId = await addCategory({ kind: 'extra', name: 'Liquid' });
-    await addCategory({ kind: 'base', name: 'Rice Plates' });
+    const liquidId = await addCategory({ part_id: P.extra, name: 'Liquid' });
+    await addCategory({ part_id: P.base, name: 'Rice Plates' });
 
     render(
       <ComponentRow
@@ -48,7 +98,9 @@ describe('ComponentRow curry compatibility summary', () => {
           id: 1,
           name: 'Rasam',
           componentType: 'extra',
+          part_id: P.extra,
           extra_category_id: liquidId,
+          category_id: liquidId,
           dietary_tags: ['veg'],
           regional_tags: ['south-indian'],
           occasion_tags: [],
@@ -69,8 +121,8 @@ describe('ComponentRow curry compatibility summary', () => {
   });
 
   it('shows collapsed compatible base labels for curry rows', async () => {
-    const riceId = await addCategory({ kind: 'base', name: 'Rice Plates' });
-    const breadId = await addCategory({ kind: 'base', name: 'Flatbreads' });
+    const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
+    const breadId = await addCategory({ part_id: P.base, name: 'Flatbreads' });
 
     await addPairing(1, 'Sambar', [riceId, breadId]);
     render(
@@ -98,7 +150,7 @@ describe('ComponentRow curry compatibility summary', () => {
   });
 
   it('resolves curry summary labels from live category records after rename', async () => {
-    const riceId = await addCategory({ kind: 'base', name: 'Rice Plates' });
+    const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
 
     await addPairing(1, 'Sambar', [riceId]);
     render(
@@ -163,7 +215,7 @@ describe('ComponentRow curry compatibility summary', () => {
   });
 
   it('shows no summary or warning for a curry without a pairing, which goes with any base', async () => {
-    await addCategory({ kind: 'base', name: 'Rice Plates' });
+    await addCategory({ part_id: P.base, name: 'Rice Plates' });
 
     render(
       <ComponentRow
@@ -192,7 +244,7 @@ describe('ComponentRow curry compatibility summary', () => {
   });
 
   it('drops the category summary when its last base category is deleted', async () => {
-    const riceId = await addCategory({ kind: 'base', name: 'Rice Plates' });
+    const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     const curryId = await saveComponent(undefined, {
       name: 'Tomato Curry',
       componentType: 'curry',
@@ -255,7 +307,6 @@ describe('ComponentRow curry compatibility summary', () => {
 describe('ComponentTab library lookup', () => {
   it('renders 25 rows from one lookup', async () => {
     // Stored dishes are in their part (the tab lists a part's dishes).
-    const P = legacyPartIds((await ensurePartsAndTagGroups()).parts);
     const dish = (name: string, componentType: 'base' | 'curry') =>
       ({ name, componentType, part_id: P[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
     const idliId = (await db.components.add(dish('Idli', 'base'))) as number;
@@ -266,7 +317,7 @@ describe('ComponentTab library lookup', () => {
       }
     }
     const spy = vi.spyOn(foodDb, 'getAllComponents');
-    render(<ComponentTab type="curry" label="Curries" />);
+    render(<ComponentTab partId={P.curry} label="Curry" />);
 
     expect(await screen.findByText('Only with Idli')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^Delete Curry/ })).toHaveLength(25);

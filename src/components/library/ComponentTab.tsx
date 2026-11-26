@@ -16,26 +16,20 @@ import { Separator } from '@/components/ui/separator'
 import { ComponentRow } from './ComponentRow'
 import { ComponentForm } from './ComponentForm'
 import { LibraryLookupProvider } from './LibraryLookup'
-import type { ComponentType, DietaryTag, RegionalTag } from '@/types/component'
+import type { DietaryTag, RegionalTag } from '@/types/component'
 
 /** Dishes shown per page. */
 export const PAGE_SIZE = 25
 
-const SINGULAR_LABEL: Record<ComponentType, string> = {
-  base: 'Base',
-  curry: 'Curry',
-  subzi: 'Subzi',
-  extra: 'Extra',
-}
-
 interface ComponentTabProps {
-  type: ComponentType
+  partId: number
+  /** The part's name. */
   label: string
   /** A dish to open and scroll to, from a deep link (`/library#dish-3`). */
   focusId?: number
 }
 
-export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
+export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
   const [searchText, setSearchText] = useState('')
   const [activeDietaryTags, setActiveDietaryTags] = useState<DietaryTag[]>([])
   const [activeRegionalTags, setActiveRegionalTags] = useState<RegionalTag[]>([])
@@ -51,18 +45,20 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null)
   const [addingNew, setAddingNew] = useState(false)
 
-  // The dishes of the converted part of this tab's type (found by `legacy`).
-  const components = useLiveQuery(async () => {
-    const part = (await getParts()).find((p) => p.legacy === type)
-    return part ? getComponentsByPart(part.id) : []
-  }, [type], [])
+  const components = useLiveQuery(() => getComponentsByPart(partId), [partId], [])
+  const parts = useLiveQuery(getParts, [], undefined)
+  const part = parts?.find((p) => p.id === partId)
+  // The meal filter is for the first part's dishes (the ones a meal is built on).
+  const isFirstPart = parts?.[0]?.id === partId
+  // Until the dish form takes a part (Task 11), it adds dishes to a converted part only.
+  const addType = part?.legacy
 
   const rules = useLiveQuery(getRules, [], [])
 
   const filtered = useMemo(() => {
     const byTags = filterComponents(components ?? [], searchText, activeDietaryTags, activeRegionalTags)
-    return type === 'base' && activeMeal ? byTags.filter(c => allowedMealsOf(c, rules).includes(activeMeal)) : byTags
-  }, [type, components, rules, searchText, activeDietaryTags, activeRegionalTags, activeMeal])
+    return isFirstPart && activeMeal ? byTags.filter(c => allowedMealsOf(c, rules).includes(activeMeal)) : byTags
+  }, [isFirstPart, components, rules, searchText, activeDietaryTags, activeRegionalTags, activeMeal])
 
   const lastPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1)
   const currentPage = Math.min(page, lastPage)
@@ -107,7 +103,6 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
     if (focusVisible) document.getElementById(`dish-${focusId}`)?.scrollIntoView?.({ block: 'center' })
   }, [focusVisible, focusId])
 
-  const singularLabel = SINGULAR_LABEL[type]
   const isEmpty = (components ?? []).length === 0
   const noResults = !isEmpty && filtered.length === 0
 
@@ -134,8 +129,8 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
           : !regionalTagHasMatches(tag as RegionalTag)}
       />
 
-      {/* Meal filter (bases only): dishes that may be planned at the chosen meal */}
-      {type === 'base' && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Meal">
+      {/* Meal filter (first part only): dishes that may be planned at the chosen meal */}
+      {isFirstPart && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Meal">
         <span className="text-xs font-semibold">Meal</span>
         {MEALS.map(meal => (
           <Badge key={meal} asChild variant={activeMeal === meal ? 'default' : 'outline'} className="cursor-pointer text-sm px-2 py-0.5">
@@ -153,9 +148,9 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
       {/* Empty state: no components at all */}
       {isEmpty && (
         <div className="py-12 text-center space-y-2">
-          <p className="text-sm font-semibold">No {label.toLowerCase()} yet</p>
+          <p className="text-sm font-semibold">No {label} dishes yet</p>
           <p className="text-xs text-muted-foreground">
-            Add your first {type} to start building your ingredient library.
+            Add your first {label} dish to start building your library.
           </p>
         </div>
       )}
@@ -197,10 +192,10 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
       <Pagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
 
       {/* Add new inline form */}
-      {addingNew && (
+      {addingNew && addType && (
         <div className="rounded-md border border-border p-4 mt-2">
           <ComponentForm
-            componentType={type}
+            componentType={addType}
             mode="add"
             onSave={() => setAddingNew(false)}
             onDiscard={() => setAddingNew(false)}
@@ -209,17 +204,20 @@ export function ComponentTab({ type, label, focusId }: ComponentTabProps) {
       )}
 
       {/* Add button */}
-      <div className="pt-2">
+      <div className="flex flex-wrap items-center gap-3 pt-2">
         <Button
           variant="default"
           onClick={() => {
             setAddingNew(true)
             setExpandedId(null)
           }}
-          disabled={addingNew}
+          disabled={addingNew || !addType}
         >
-          + Add {singularLabel}
+          + Add {label}
         </Button>
+        {part && !addType && (
+          <p className="text-xs text-muted-foreground">Adding dishes to this part comes with the new dish form</p>
+        )}
       </div>
     </div>
     </LibraryLookupProvider>
