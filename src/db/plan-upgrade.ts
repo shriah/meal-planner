@@ -44,20 +44,3 @@ export function upgradeLocks(old: RoleLocks, slots: readonly LegacyPlanSlot[]): 
   }
   return out;
 }
-
-/**
- * Dish locks as role locks, for code that still holds legacy meals: a role is locked when it holds a dish and every
- * dish it holds is locked. The inverse of `upgradeLocks`, except that a lock on a role with no dish is not kept.
- */
-export function roleLocksOf(locks: DishLocks, slots: readonly LegacyPlanSlot[]): RoleLocks {
-  const out: RoleLocks = {};
-  for (const s of slots) {
-    const key: MealKey = `${s.day}-${s.meal_slot}`;
-    const held = new Set(locks[key] ?? []);
-    for (const role of ROLES) {
-      const ids = roleDishes(s, role);
-      if (ids.length && ids.every((id) => held.has(id))) out[`${key}-${role}`] = true;
-    }
-  }
-  return out;
-}

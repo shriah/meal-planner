@@ -1,59 +1,52 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
-import { Fragment } from 'react'
+import { AlertTriangle, Plus } from 'lucide-react'
 import { PlanComponentRow, PairedNote } from './PlanComponentRow'
 import { cn } from '@/lib/utils'
-import type { LegacyPlanSlot as PlanSlot, DayOfWeek } from '@/types/plan'
+import { mealRows } from '@/services/meal-order'
+import type { PlanSlot, DayOfWeek, MealKey } from '@/types/plan'
 import type { PlanProblem, PairedSide } from '@/services/plan-generation'
 import type { MealSlot } from '@/types/preferences'
 import type { ComponentRecord } from '@/types/component'
+import type { PartRecord } from '@/types/part'
 
 interface MealCellProps {
   day: DayOfWeek
   slot: MealSlot
   planSlot: PlanSlot | undefined
+  /** The meal's parts, in meal order: one row each. */
+  parts: readonly Pick<PartRecord, 'id' | 'name'>[]
   componentsMap: Map<number, ComponentRecord>
   /** Hard problems located in this meal. */
   problems: PlanProblem[]
   /** Sides in this meal that a pairing brought. */
   paired?: PairedSide[]
-  onPickerOpen: (componentType: 'base' | 'curry' | 'subzi' | 'extras') => void
+  /** Opens the picker for a part, to swap `replacing` or (without it) to add a dish. Absent on a week that cannot change. */
+  onPickerOpen?: (part: number, replacing?: number) => void
 }
 
-export function MealCell({ day, slot, planSlot, componentsMap, problems, paired = [], onPickerOpen }: MealCellProps) {
+const EMPTY = '—'
+
+export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen }: MealCellProps) {
   const hasProblem = problems.length > 0
   const [showProblems, setShowProblems] = useState(false)
 
   if (!planSlot) {
     return (
       <div className="rounded-md border p-4 flex items-center justify-center text-muted-foreground text-sm">
-        {'\u2014'}
+        {EMPTY}
       </div>
     )
   }
 
-  const baseName = componentsMap.get(planSlot.base_id)?.name ?? null
-  const curryName = planSlot.curry_id ? componentsMap.get(planSlot.curry_id)?.name ?? null : null
-  const subziName = planSlot.subzi_id ? componentsMap.get(planSlot.subzi_id)?.name ?? null : null
-  const baseOf = (id: number | undefined) => {
+  const meal: MealKey = `${day}-${slot}`
+  const nameOf = (id: number) => componentsMap.get(id)?.name ?? 'Removed dish'
+  const pairedWith = (id: number) => {
     const by = paired.find(p => p.component === id)?.by
     return by === undefined ? undefined : componentsMap.get(by)?.name
   }
-  const extras = planSlot.extra_ids.filter(id => componentsMap.get(id)?.name)
-  const extrasNames = extras.length > 0
-    ? extras.map((id, i) => {
-        const base = baseOf(id)
-        return (
-          <Fragment key={id}>
-            {i > 0 && ', '}
-            {componentsMap.get(id)?.name}
-            {base && <PairedNote base={base} />}
-          </Fragment>
-        )
-      })
-    : null
+  const { rows, other } = mealRows(planSlot, parts)
 
   return (
     <div className={cn(
@@ -78,10 +71,57 @@ export function MealCell({ day, slot, planSlot, componentsMap, problems, paired 
           )}
         </div>
       )}
-      <PlanComponentRow day={day} slot={slot} componentType="base" displayName={baseName} onPickerOpen={() => onPickerOpen('base')} />
-      <PlanComponentRow day={day} slot={slot} componentType="curry" displayName={curryName} pairedWith={baseOf(planSlot.curry_id)} onPickerOpen={() => onPickerOpen('curry')} />
-      <PlanComponentRow day={day} slot={slot} componentType="subzi" displayName={subziName} pairedWith={baseOf(planSlot.subzi_id)} onPickerOpen={() => onPickerOpen('subzi')} />
-      <PlanComponentRow day={day} slot={slot} componentType="extras" displayName={extrasNames} onPickerOpen={() => onPickerOpen('extras')} />
+      {rows.map(({ part, ids }, i) => {
+        const name = parts[i].name
+        // The first part holds one dish: a dish there is swapped, not added to.
+        const canAdd = onPickerOpen && !(i === 0 && ids.length > 0)
+        return (
+          <div key={part} role="group" aria-label={name}>
+            <div className="flex items-center justify-between gap-1 px-2">
+              <span className="text-xs text-muted-foreground">{name}</span>
+              {canAdd && (
+                <button
+                  type="button"
+                  onClick={() => onPickerOpen(part)}
+                  aria-label={`Add ${name}`}
+                  className="flex items-center gap-0.5 rounded px-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Plus className="h-3 w-3" />
+                  Add
+                </button>
+              )}
+            </div>
+            {ids.length === 0
+              ? <div className="px-2 py-1 text-sm text-muted-foreground">{EMPTY}</div>
+              : ids.map(id => (
+                  <PlanComponentRow
+                    key={id}
+                    meal={meal}
+                    dishId={id}
+                    name={nameOf(id)}
+                    pairedWith={pairedWith(id)}
+                    emphasis={i === 0}
+                    onPickerOpen={onPickerOpen && (() => onPickerOpen(part, id))}
+                  />
+                ))}
+          </div>
+        )
+      })}
+      {other.length > 0 && (
+        // Dishes stored under a part deleted since: shown as stored, with no lock, swap or add.
+        <div role="group" aria-label="Other">
+          <span className="px-2 text-xs text-muted-foreground">Other</span>
+          {other.map(id => {
+            const by = pairedWith(id)
+            return (
+              <div key={id} className="px-2 py-1 text-sm">
+                {nameOf(id)}
+                {by && <PairedNote base={by} />}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

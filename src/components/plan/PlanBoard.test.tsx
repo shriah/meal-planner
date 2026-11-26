@@ -3,7 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { PlanBoard } from './PlanBoard'
 import type { ComponentRecord } from '@/types/component'
-import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan'
+import type { WeeklyPlan } from '@/types/plan'
+import type { LibraryLookup } from '@/components/library/LibraryLookup'
 import type { PlanProblem, PairedSide } from '@/services/plan-generation'
 import type { RuleIssue } from '@/rules'
 
@@ -14,7 +15,11 @@ vi.mock('next/link', () => ({
   ),
 }))
 
-// Build a full 21-slot plan for testing
+const PARTS = [
+  { id: 1, name: 'Base' }, { id: 2, name: 'Curry' }, { id: 3, name: 'Subzi' }, { id: 4, name: 'Extras' }, { id: 5, name: 'Dessert' },
+].map((p, position) => ({ ...p, position, varied: true, created_at: '' }))
+
+// Build a full 21-slot plan for testing: Base 1, Curry 2 and Subzi 3 in every meal.
 function buildFullPlan(): WeeklyPlan {
   const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const
   const slots = ['breakfast', 'lunch', 'dinner'] as const
@@ -23,10 +28,7 @@ function buildFullPlan(): WeeklyPlan {
       slots.map(meal_slot => ({
         day,
         meal_slot,
-        base_id: 1,
-        curry_id: 2,
-        subzi_id: 3,
-        extra_ids: [],
+        parts: { 1: [1], 2: [2], 3: [3], 4: [] },
       }))
     ),
   }
@@ -39,6 +41,9 @@ let mockProblems: PlanProblem[] = []
 let mockRuleIssues: RuleIssue[] = []
 let mockPaired: PairedSide[] = []
 let mockStoppedEarly = false
+let mockDroppedLocks = 0
+let mockLookupLoaded = true
+const mockDismissDroppedLocks = vi.fn()
 const mockInitFromDB = vi.fn()
 const mockGenerateFresh = vi.fn()
 const mockRegenerate = vi.fn()
@@ -58,6 +63,8 @@ vi.mock('@/stores/plan-store', () => ({
       currentWeekStart: '2026-03-23',
       problemsDismissed: false,
       locks: {},
+      droppedLocks: mockDroppedLocks,
+      dismissDroppedLocks: mockDismissDroppedLocks,
       initFromDB: mockInitFromDB,
       generateFresh: mockGenerateFresh,
       regenerate: mockRegenerate,
@@ -72,6 +79,14 @@ vi.mock('@/stores/plan-store', () => ({
 
 vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: vi.fn(() => mockAllComponents),
+}))
+
+// The board reads dishes and parts from the shared lookup (and shares it with the picker).
+vi.mock('@/components/library/LibraryLookup', () => ({
+  useLibraryLookup: (): Partial<LibraryLookup> => ({
+    dishes: mockLookupLoaded ? mockAllComponents : [], parts: mockLookupLoaded ? PARTS : [], tagGroups: [], loaded: mockLookupLoaded,
+  }),
+  ShareLibraryLookup: ({ children }: { children: React.ReactNode }) => children,
 }))
 
 vi.mock('./MealPickerSheet', () => ({
@@ -89,6 +104,9 @@ describe('PlanBoard', () => {
     mockRuleIssues = []
     mockPaired = []
     mockStoppedEarly = false
+    mockDroppedLocks = 0
+    mockLookupLoaded = true
+    mockDismissDroppedLocks.mockClear()
     mockInitFromDB.mockClear()
     mockGenerateFresh.mockClear()
     mockMealPickerSheet.mockClear()
@@ -154,277 +172,63 @@ describe('PlanBoard', () => {
     // Verify the grid renders: 7 day headers + 3 slot labels = a full grid
     expect(screen.getAllByText('Mon').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('Breakfast').length).toBeGreaterThanOrEqual(1)
-    // Lock buttons: 21 cells × 4 components = 84
-    const lockButtons = screen.getAllByRole('button', { name: /^Lock (Base|Curry|Subzi|Extras)$/ })
-    expect(lockButtons.length).toBe(84)
+    // One lock per dish: 21 cells × 3 dishes (besides the 7 Lock Day buttons)
+    expect(screen.getAllByRole('button', { name: /^Lock (?!Day$)/ }).length).toBe(63)
+    // One row per part in every cell
+    expect(screen.getAllByRole('group', { name: 'Dessert' }).length).toBe(21)
   })
 
-  it('opens MealPickerSheet on the clicked slot for extras', () => {
-    mockPlan = {
-      slots: [
-        {
-          day: 'monday',
-          meal_slot: 'lunch',
-          base_id: 101,
-          curry_id: 102,
-          subzi_id: 103,
-          extra_ids: [104],
-        },
-      ],
-    }
-    mockAllComponents = [
-      {
-        id: 101,
-        name: 'Plain Rice',
-        componentType: 'base',
-        base_type: 'rice-based',
-        base_category_id: 42,
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 102,
-        name: 'Dal',
-        componentType: 'curry',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 103,
-        name: 'Beans',
-        componentType: 'subzi',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 104,
-        name: 'Pickle',
-        componentType: 'extra',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-    ]
-
-    render(<PlanBoard />)
-    fireEvent.click(screen.getByText('Pickle'))
-
-    expect(mockMealPickerSheet).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        componentType: 'extras',
-        day: 'monday',
-        slot: 'lunch',
-      }),
-    )
+  it('waits for the parts before showing the week, then shows a row per part', () => {
+    mockPlan = buildFullPlan()
+    mockLookupLoaded = false
+    const { rerender } = render(<PlanBoard />)
+    expect(screen.getByText('Loading plan...')).toBeTruthy()
+    expect(screen.queryByRole('group', { name: 'Other' })).toBeNull()
+    mockLookupLoaded = true
+    rerender(<PlanBoard />)
+    expect(screen.getAllByRole('group', { name: 'Base' }).length).toBe(21)
+    expect(screen.queryByRole('group', { name: 'Other' })).toBeNull()
   })
 
-  it('opens MealPickerSheet on the clicked slot for curries', () => {
-    mockPlan = {
-      slots: [
-        {
-          day: 'monday',
-          meal_slot: 'lunch',
-          base_id: 101,
-          curry_id: 102,
-          subzi_id: 103,
-          extra_ids: [104],
-        },
-      ],
-    }
-    mockAllComponents = [
-      {
-        id: 101,
-        name: 'Plain Rice',
-        componentType: 'base',
-        base_type: 'rice-based',
-        base_category_id: 42,
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 102,
-        name: 'Dal',
-        componentType: 'curry',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 103,
-        name: 'Beans',
-        componentType: 'subzi',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 104,
-        name: 'Pickle',
-        componentType: 'extra',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-    ]
+  describe('the picker', () => {
+    const rec = (id: number, name: string) => ({ id, name }) as unknown as ComponentRecord
+    beforeEach(() => {
+      mockPlan = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [101], 2: [102], 4: [104, 105] } }] }
+      mockAllComponents = [rec(101, 'Plain Rice'), rec(102, 'Dal'), rec(104, 'Pickle'), rec(105, 'Papad')]
+    })
 
-    render(<PlanBoard />)
-    fireEvent.click(screen.getByText('Dal'))
+    it.each([
+      ['Plain Rice', 1, 101],
+      ['Dal', 2, 102],
+      ['Papad', 4, 105],
+    ])('opens on %s to swap it in its part', (name, part, replacing) => {
+      render(<PlanBoard />)
+      fireEvent.click(screen.getByText(name))
+      expect(mockMealPickerSheet).toHaveBeenLastCalledWith(expect.objectContaining({ day: 'monday', slot: 'lunch', part, replacing }))
+    })
 
-    expect(mockMealPickerSheet).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        componentType: 'curry',
-        day: 'monday',
-        slot: 'lunch',
-      }),
-    )
+    it('opens from "Add" on Dessert to add a Dessert dish', () => {
+      render(<PlanBoard />)
+      fireEvent.click(screen.getAllByRole('button', { name: 'Add Dessert' })[0])
+      expect(mockMealPickerSheet).toHaveBeenLastCalledWith(expect.objectContaining({ day: 'monday', slot: 'lunch', part: 5, replacing: undefined }))
+    })
   })
 
-  it('opens MealPickerSheet on the clicked slot for bases', () => {
-    mockPlan = {
-      slots: [
-        {
-          day: 'monday',
-          meal_slot: 'lunch',
-          base_id: 101,
-          curry_id: 102,
-          subzi_id: 103,
-          extra_ids: [104],
-        },
-      ],
-    }
-    mockAllComponents = [
-      {
-        id: 101,
-        name: 'Plain Rice',
-        componentType: 'base',
-        base_type: 'rice-based',
-        base_category_id: 42,
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 102,
-        name: 'Dal',
-        componentType: 'curry',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 103,
-        name: 'Beans',
-        componentType: 'subzi',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 104,
-        name: 'Pickle',
-        componentType: 'extra',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-    ]
-
+  it('says once that locks were let go, until dismissed', () => {
+    mockPlan = buildFullPlan()
+    mockDroppedLocks = 2
     render(<PlanBoard />)
-    fireEvent.click(screen.getByText('Plain Rice'))
-
-    expect(mockMealPickerSheet).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        componentType: 'base',
-        day: 'monday',
-        slot: 'lunch',
-      }),
-    )
-  })
-
-  it('opens MealPickerSheet on the clicked slot for subzis', () => {
-    mockPlan = {
-      slots: [
-        {
-          day: 'monday',
-          meal_slot: 'lunch',
-          base_id: 101,
-          curry_id: 102,
-          subzi_id: 103,
-          extra_ids: [104],
-        },
-      ],
-    }
-    mockAllComponents = [
-      {
-        id: 101,
-        name: 'Plain Rice',
-        componentType: 'base',
-        base_type: 'rice-based',
-        base_category_id: 42,
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 102,
-        name: 'Dal',
-        componentType: 'curry',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 103,
-        name: 'Beans',
-        componentType: 'subzi',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-      {
-        id: 104,
-        name: 'Pickle',
-        componentType: 'extra',
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
-        created_at: '2026-03-28T00:00:00.000Z',
-      },
-    ]
-
+    expect(screen.getByText(/2 locked dishes were unlocked/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss lock notice' }))
+    expect(mockDismissDroppedLocks).toHaveBeenCalled()
+    cleanup()
+    mockDroppedLocks = 0
     render(<PlanBoard />)
-    fireEvent.click(screen.getByText('Beans'))
-
-    expect(mockMealPickerSheet).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        componentType: 'subzi',
-        day: 'monday',
-        slot: 'lunch',
-      }),
-    )
+    expect(screen.queryByText(/locked dish/)).toBeNull()
   })
 
   it('explains broken rules in the banner and highlights the meal they are in', () => {
-    mockPlan = { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 101, extra_ids: [] }] }
+    mockPlan = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [101] } }] }
     mockAllComponents = [
       {
         id: 101,
@@ -469,8 +273,8 @@ describe('PlanBoard', () => {
     mockAllComponents = [rec(1, 'Pongal', 'base'), rec(2, 'Sambar', 'curry'), rec(3, 'Rice', 'base')]
     mockPlan = {
       slots: [
-        { day: 'monday', meal_slot: 'breakfast', base_id: 1, curry_id: 2, extra_ids: [] },
-        { day: 'tuesday', meal_slot: 'breakfast', base_id: 3, curry_id: 2, extra_ids: [] },
+        { day: 'monday', meal_slot: 'breakfast', parts: { 1: [1], 2: [2] } },
+        { day: 'tuesday', meal_slot: 'breakfast', parts: { 1: [3], 2: [2] } },
       ],
     }
     mockPaired = [{ day: 'monday', meal: 'breakfast', component: 2, by: 1 }]
@@ -479,15 +283,15 @@ describe('PlanBoard', () => {
     expect(screen.getAllByText('Sambar').length).toBe(2)
   })
 
-  it('labels a paired extra inside the extras list', () => {
+  it('labels a paired extra beside that extra only', () => {
     const rec = (id: number, name: string) => ({ id, name }) as unknown as ComponentRecord
     mockAllComponents = [rec(1, 'Pongal'), rec(4, 'Vada'), rec(5, 'Chutney')]
     mockPlan = {
-      slots: [{ day: 'monday', meal_slot: 'breakfast', base_id: 1, extra_ids: [4, 5] }],
+      slots: [{ day: 'monday', meal_slot: 'breakfast', parts: { 1: [1], 4: [4, 5] } }],
     }
     mockPaired = [{ day: 'monday', meal: 'breakfast', component: 4, by: 1 }]
     render(<PlanBoard />)
     expect(screen.getAllByText('with Pongal').length).toBe(1)
-    expect(screen.getByText('with Pongal').parentElement?.textContent).toBe('Vadawith Pongal, Chutney')
+    expect(screen.getByText('with Pongal').parentElement?.textContent).toBe('Vadawith Pongal')
   })
 })

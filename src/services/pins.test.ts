@@ -45,6 +45,11 @@ describe('pinsFromLocks', () => {
       .toEqual({ pins: { 'monday-lunch': { 1: [1] } }, dropped: 1 });
   });
 
+  it('counts a first-part dish locked twice as one lock, not a dropped one', () => {
+    expect(pinsFromLocks(plan, { 'monday-lunch': [1, 1, 2] }, dishes, parts))
+      .toEqual({ pins: { 'monday-lunch': { 1: [1], 2: [2] } }, dropped: 0 });
+  });
+
   it('drops a lock on a dish that no longer exists', () => {
     expect(pinsFromLocks(plan, { 'monday-lunch': [99, 2] }, dishes, parts))
       .toEqual({ pins: { 'monday-lunch': { 2: [2] } }, dropped: 1 });

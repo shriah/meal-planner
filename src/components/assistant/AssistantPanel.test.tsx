@@ -11,7 +11,8 @@ import { GeminiError, type GeminiCall, type GeminiEvent } from '@/assistant/gemi
 import { getApiKey, setApiKey } from '@/assistant/key-store';
 import { EMPTY_REPLY_TEXT } from '@/assistant/agent';
 import { MAX_INPUT_CHARS } from '@/assistant/limits';
-import { saveLegacyActivePlan as saveActivePlan } from '@/stores/legacy-plan';
+import { saveActivePlan } from '@/services/plan-db';
+import { legacyPartIds } from '@/db/parts';
 import { usePlanStore } from '@/stores/plan-store';
 import { AssistantPanel } from './AssistantPanel';
 
@@ -290,7 +291,8 @@ describe('AssistantPanel: plan and empty replies', () => {
 
   it('loads the stored plan when the plan store is not hydrated, so tools see it', async () => {
     const [base] = (await db.components.toArray()).filter((c) => c.componentType === 'base');
-    await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: base.id, extra_ids: [] }] }, locks: {} });
+    const first = legacyPartIds(await db.parts.toArray()).base;
+    await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [first]: [base.id] } }] }, locks: {} });
     expect(usePlanStore.getState().hydrated).toBe(false);
     const { gemini, calls } = fakeGemini([callTool('get_plan', {}), say('Here it is')]);
     render(<AssistantPanel gemini={gemini} />);

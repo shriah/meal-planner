@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { db, type RuleRecord } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import { legacyPartIds } from '@/db/parts';
 import { linkRule as buildLink } from '@/rules';
+import { legacyPartIds as legacyPartIds, type LegacyParts } from '@/db/parts';
 import { usePlanStore } from './plan-store';
-import { saveLegacyActivePlan as saveActivePlan, saveLegacyWeekPlan as saveWeekPlan } from './legacy-plan';
-import { toPartPlan } from '@/services/legacy-slots';
+import { saveActivePlan, saveWeekPlan } from '@/services/plan-db';
+import { toLegacySlot, toPartPlan } from '@/services/legacy-slots';
 import { getISOWeekStart, addWeeks } from '@/services/week-utils';
-import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
+import type { LegacyPlanSlot, LegacyWeeklyPlan, PlanSlot, WeeklyPlan } from '@/types/plan';
 import * as planningService from '@/services/planning';
 import { getParts } from '@/services/parts-db';
 
@@ -22,12 +22,16 @@ const linkRule = async (owner: { id: number; name: string }, link: Parameters<ty
   return buildLink(owner, { ...link, target: { ...link.target, part: parts[link.target.part - 1].id } }, parts);
 };
 
-// ─── Helper: make a minimal valid WeeklyPlan ───────────────────────────────────
+// ─── Helpers: weeks written as legacy meals, held by part ─────────────────────
 
-/** A legacy week as plan generation returns it, by the stored parts. */
-const byPart = async (plan: WeeklyPlan) => toPartPlan(plan, legacyPartIds(await db.parts.toArray()));
+/** The converted parts as stored (read in beforeEach). */
+let P: LegacyParts;
+/** A legacy week by the stored parts, as the store holds it. */
+const byPart = async (plan: LegacyWeeklyPlan): Promise<WeeklyPlan> => toPartPlan(plan, legacyPartIds(await db.parts.toArray()));
+/** A meal by part, read back as a legacy meal to compare. */
+const legacy = (s: PlanSlot): LegacyPlanSlot => toLegacySlot(s, P);
 
-function makePlan(): WeeklyPlan {
+function legacyPlan(): LegacyWeeklyPlan {
   const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
   const slots = ['breakfast', 'lunch', 'dinner'] as const;
   return {
@@ -42,12 +46,19 @@ function makePlan(): WeeklyPlan {
   };
 }
 
+/** Rice, dish 1, as a stored base, so a lock on it can be kept. */
+const storeRice = () => db.components.put({ id: 1, name: 'Rice', componentType: 'base', dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+
+/** Every meal Rice (dish 1) alone, by part. */
+const makePlan = (): WeeklyPlan => toPartPlan(legacyPlan(), P);
+
 // ─── beforeEach: reset store + clear DB ───────────────────────────────────────
 
 beforeEach(async () => {
   await db.transaction('rw', db.parts, db.tag_groups, () => ensurePartsAndTagGroups()); // the app creates them at start
   await db.active_plan.clear();
   await db.saved_plans.clear();
+  P = legacyPartIds(await db.parts.toArray());
   // Reset store to initial state
   usePlanStore.setState({
     plan: null,
@@ -56,6 +67,7 @@ beforeEach(async () => {
     ruleIssues: [],
     paired: [],
     stoppedEarly: false,
+    droppedLocks: 0,
     isGenerating: false,
     hydrated: false,
     problemsDismissed: false,
@@ -71,65 +83,46 @@ afterEach(() => {
 // ─── Store tests ──────────────────────────────────────────────────────────────
 
 describe('plan-store', () => {
-  it('setLock sets a lock key to true and persists to Dexie', async () => {
+  /** Monday lunch holds Rice, Dal and two extras (Papad 5, Pickle 6). */
+  const withExtras = (): WeeklyPlan => {
     const plan = makePlan();
-    usePlanStore.setState({ plan });
+    plan.slots[1] = { ...plan.slots[1], parts: { [P.base]: [1], [P.curry]: [2], [P.subzi]: [], [P.extra]: [5, 6] } };
+    return plan;
+  };
 
-    usePlanStore.getState().setLock('monday-breakfast-base', true);
+  it('setLock locks one dish of a meal and stores the lock by dish', async () => {
+    usePlanStore.setState({ plan: withExtras() });
 
-    expect(usePlanStore.getState().locks['monday-breakfast-base']).toBe(true);
+    usePlanStore.getState().setLock('monday-lunch', 6, true);
 
-    // Wait for async save to complete (setLock fires saveWeekPlan but doesn't await)
-    await new Promise(resolve => setTimeout(resolve, 50));
-
-    // Stored by dish: the locked base is held for that meal.
-    const record = await db.active_plan.get('current');
-    expect(record).toBeDefined();
-    expect(record!.locks['monday-breakfast']).toEqual([1]);
+    expect(usePlanStore.getState().locks).toEqual({ 'monday-lunch': [6] });
+    await vi.waitFor(async () => expect((await db.active_plan.get('current'))?.locks).toEqual({ 'monday-lunch': [6] }));
   });
 
-  it('lockDay sets all 12 lock keys for that day to true', () => {
-    const plan = makePlan();
-    usePlanStore.setState({ plan });
-
-    usePlanStore.getState().lockDay('tuesday');
-
-    const locks = usePlanStore.getState().locks;
-    const slots = ['breakfast', 'lunch', 'dinner'];
-    const components = ['base', 'curry', 'subzi', 'extras'];
-    for (const slot of slots) {
-      for (const comp of components) {
-        expect(locks[`tuesday-${slot}-${comp}`]).toBe(true);
-      }
-    }
+  it('setLock unlocks one dish and keeps the others of the meal locked', () => {
+    usePlanStore.setState({ plan: withExtras(), locks: { 'monday-lunch': [5, 6], 'monday-dinner': [1] } });
+    usePlanStore.getState().setLock('monday-lunch', 5, false);
+    expect(usePlanStore.getState().locks).toEqual({ 'monday-lunch': [6], 'monday-dinner': [1] });
+    usePlanStore.getState().setLock('monday-lunch', 6, false);
+    expect(usePlanStore.getState().locks).toEqual({ 'monday-dinner': [1] });
   });
 
-  it('unlockDay sets all 12 lock keys for that day to false', () => {
-    const plan = makePlan();
-    // Pre-lock tuesday
-    const initialLocks: Record<string, boolean> = {};
-    const slots = ['breakfast', 'lunch', 'dinner'];
-    const components = ['base', 'curry', 'subzi', 'extras'];
-    for (const slot of slots) {
-      for (const comp of components) {
-        initialLocks[`tuesday-${slot}-${comp}`] = true;
-      }
-    }
-    usePlanStore.setState({ plan, locks: initialLocks });
+  it('lockDay locks every dish of the day and unlockDay unlocks them', () => {
+    usePlanStore.setState({ plan: withExtras(), locks: { 'tuesday-lunch': [1] } });
 
-    usePlanStore.getState().unlockDay('tuesday');
+    usePlanStore.getState().lockDay('monday');
+    expect(usePlanStore.getState().locks).toEqual({
+      'monday-breakfast': [1], 'monday-lunch': [1, 2, 5, 6], 'monday-dinner': [1], 'tuesday-lunch': [1],
+    });
 
-    const locks = usePlanStore.getState().locks;
-    for (const slot of slots) {
-      for (const comp of components) {
-        expect(locks[`tuesday-${slot}-${comp}`]).toBe(false);
-      }
-    }
+    usePlanStore.getState().unlockDay('monday');
+    expect(usePlanStore.getState().locks).toEqual({ 'tuesday-lunch': [1] });
   });
 
   it('initFromDB loads plan and locks from Dexie active_plan table', async () => {
     const plan = makePlan();
-    const locks = { 'monday-breakfast-base': true };
+    const locks = { 'monday-breakfast': [1] };
+    await storeRice();
     await saveActivePlan({ plan, locks });
 
     await usePlanStore.getState().initFromDB();
@@ -138,6 +131,7 @@ describe('plan-store', () => {
     expect(state.plan).toEqual(plan);
     expect(state.locks).toEqual(locks);
     expect(state.hydrated).toBe(true);
+    expect(state.droppedLocks).toBe(0);
   });
 
   it('initFromDB sets hydrated to true even when no plan exists in DB', async () => {
@@ -148,6 +142,86 @@ describe('plan-store', () => {
     expect(state.hydrated).toBe(true);
     expect(state.plan).toBeNull();
     expect(state.locks).toEqual({});
+  });
+
+  describe('locks that can no longer be kept', () => {
+    // Rice (1) and Idli (3) are both bases; the stored lock holds both in Monday breakfast, and dish 99 is gone.
+    async function storeTwoBaseLocks() {
+      await db.components.clear();
+      const dish = (id: number, name: string, componentType: 'base' | 'curry') => ({ id, name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+      await db.components.bulkAdd([dish(1, 'Rice', 'base'), dish(3, 'Idli', 'base')]);
+      return { 'monday-breakfast': [1, 3], 'monday-lunch': [99] };
+    }
+
+    it('are counted once on load and let go, without saving', async () => {
+      const locks = await storeTwoBaseLocks();
+      await saveActivePlan({ plan: makePlan(), locks });
+
+      await usePlanStore.getState().initFromDB();
+
+      expect(usePlanStore.getState().droppedLocks).toBe(2);
+      expect(usePlanStore.getState().locks).toEqual({ 'monday-breakfast': [1] });
+      expect((await db.active_plan.get('current'))?.locks).toEqual(locks);
+
+      usePlanStore.getState().dismissDroppedLocks();
+      expect(usePlanStore.getState().droppedLocks).toBe(0);
+      // A Regenerate after that does not count them again.
+      vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: makePlan(), problems: [], ruleIssues: [], paired: [], stoppedEarly: false });
+      await usePlanStore.getState().regenerate();
+      expect(usePlanStore.getState().droppedLocks).toBe(0);
+    });
+
+    it('are counted by a Regenerate, which keeps only the locks it pinned', async () => {
+      usePlanStore.setState({ plan: makePlan(), locks: await storeTwoBaseLocks() });
+      const spy = vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: makePlan(), problems: [], ruleIssues: [], paired: [], stoppedEarly: false });
+
+      await usePlanStore.getState().regenerate();
+
+      expect(spy).toHaveBeenCalledWith({ pins: { 'monday-breakfast': { [P.base]: [1] } } });
+      expect(usePlanStore.getState().droppedLocks).toBe(2);
+      expect(usePlanStore.getState().locks).toEqual({ 'monday-breakfast': [1] });
+      usePlanStore.getState().dismissDroppedLocks();
+      await usePlanStore.getState().regenerate();
+      expect(usePlanStore.getState().droppedLocks).toBe(0);
+    });
+
+    it('are not counted on a past week, which cannot be planned again', async () => {
+      const pastWeek = addWeeks(getISOWeekStart(new Date()), -1);
+      await saveWeekPlan(pastWeek, makePlan(), await storeTwoBaseLocks());
+      await usePlanStore.getState().navigateToWeek(pastWeek);
+      expect(usePlanStore.getState().droppedLocks).toBe(0);
+    });
+  });
+
+  describe('swapDish', () => {
+    beforeEach(() => {
+      vi.spyOn(planningService, 'generatePlan').mockRejectedValue(new Error('no re-plan here'));
+    });
+    const lunch = () => usePlanStore.getState().plan!.slots[1].parts;
+
+    it('puts the pick in place of the dish it replaces', () => {
+      usePlanStore.setState({ plan: withExtras() });
+      usePlanStore.getState().swapDish('monday-lunch', P.extra, 7, 5);
+      expect(lunch()[P.extra]).toEqual([7, 6]);
+    });
+
+    it('adds the pick to the part without `replacing`', () => {
+      usePlanStore.setState({ plan: withExtras() });
+      usePlanStore.getState().swapDish('monday-lunch', P.extra, 7);
+      expect(lunch()[P.extra]).toEqual([5, 6, 7]);
+    });
+
+    it('adds a dish to a part the meal does not hold yet', () => {
+      usePlanStore.setState({ plan: withExtras() });
+      usePlanStore.getState().swapDish('monday-lunch', 42, 40);
+      expect(lunch()[42]).toEqual([40]);
+    });
+
+    it('lets go of the lock of the dish it replaces', () => {
+      usePlanStore.setState({ plan: withExtras(), locks: { 'monday-lunch': [5, 6] } });
+      usePlanStore.getState().swapDish('monday-lunch', P.extra, 7, 5);
+      expect(usePlanStore.getState().locks).toEqual({ 'monday-lunch': [6] });
+    });
   });
 
   it('re-plans only the meal whose base was picked by hand', async () => {
@@ -169,20 +243,20 @@ describe('plan-store', () => {
     await store(await linkRule({ id: chutney, name: 'Chutney' }, { mode: 'serve', target: LINK_TARGET.base_dish, values: [idli], strength: 'usually' }));
     await store(await linkRule({ id: chutney, name: 'Chutney' }, { mode: 'never', target: LINK_TARGET.extra_dish, values: [podi] }));
 
-    const plan = makePlan();
+    const plan = legacyPlan();
     plan.slots = plan.slots.map((s, i) => ({ ...s, base_id: rice, ...(i % 2 ? { curry_id: dal } : {}), extra_ids: i % 3 ? [] : [chutney] }));
     plan.slots[0] = { ...plan.slots[0], curry_id: dal, extra_ids: [] };
     plan.slots[3] = { ...plan.slots[3], curry_id: rasam, extra_ids: [] };
-    const before = plan.slots;
-    usePlanStore.setState({ plan, locks: { 'tuesday-breakfast-curry': true } });
+    usePlanStore.setState({ plan: toPartPlan(plan, P), locks: { 'tuesday-breakfast': [rasam] } });
+    const before = usePlanStore.getState().plan!.slots;
 
-    usePlanStore.getState().swapComponent('monday', 'breakfast', 'base', idli);
-    usePlanStore.getState().swapComponent('tuesday', 'breakfast', 'base', idli);
+    usePlanStore.getState().swapDish('monday-breakfast', P.base, idli, rice);
+    usePlanStore.getState().swapDish('tuesday-breakfast', P.base, idli, rice);
 
     const slots = () => usePlanStore.getState().plan!.slots;
     await vi.waitFor(() => {
-      expect(slots()[0]).toEqual({ day: 'monday', meal_slot: 'breakfast', base_id: idli, curry_id: sambar, extra_ids: [podi] });
-      expect(slots()[3]).toEqual({ day: 'tuesday', meal_slot: 'breakfast', base_id: idli, curry_id: rasam, extra_ids: [podi] });
+      expect(legacy(slots()[0])).toEqual({ day: 'monday', meal_slot: 'breakfast', base_id: idli, curry_id: sambar, extra_ids: [podi] });
+      expect(legacy(slots()[3])).toEqual({ day: 'tuesday', meal_slot: 'breakfast', base_id: idli, curry_id: rasam, extra_ids: [podi] });
     }, { timeout: 5000 });
     slots().forEach((s, i) => { if (i !== 0 && i !== 3) expect(s).toBe(before[i]); });
   }, 10_000);
@@ -200,18 +274,18 @@ describe('plan-store', () => {
       };
       const store = async (rule: Awaited<ReturnType<typeof linkRule>>) => { await db.rules.add({ ...rule, enabled: true, created_at: now } as RuleRecord); };
       await store(await linkRule({ id: ids.papad, name: 'Papad' }, { mode: 'serve', target: LINK_TARGET.curry_dish, values: [ids.sambar] }));
-      const plan = makePlan();
+      const plan = legacyPlan();
       plan.slots = plan.slots.map(s => ({ ...s, base_id: ids.rice, curry_id: ids.dal, extra_ids: [ids.chutney] }));
-      usePlanStore.setState({ plan, locks: {} });
-      return { ids, plan, store };
+      usePlanStore.setState({ plan: toPartPlan(plan, P), locks: {} });
+      return { ids, plan: usePlanStore.getState().plan!, store };
     }
-    const meal = () => usePlanStore.getState().plan!.slots[0];
+    const meal = () => legacy(usePlanStore.getState().plan!.slots[0]);
     const othersAsBefore = (before: WeeklyPlan) =>
       usePlanStore.getState().plan!.slots.forEach((s, i) => { if (i !== 0) expect(s).toBe(before.slots[i]); });
 
     it('a curry served with an extra brings it, and the meal keeps its other dishes', async () => {
       const { ids, plan } = await setup();
-      usePlanStore.getState().swapComponent('monday', 'breakfast', 'curry', ids.sambar);
+      usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.sambar, ids.dal);
       await vi.waitFor(() => expect(new Set(meal().extra_ids)).toEqual(new Set([ids.chutney, ids.papad])), { timeout: 5000 });
       expect(meal()).toMatchObject({ base_id: ids.rice, curry_id: ids.sambar });
       othersAsBefore(plan);
@@ -220,7 +294,7 @@ describe('plan-store', () => {
     it('a dish that brings nothing leaves the meal as it was', async () => {
       const { ids, plan } = await setup();
       const spy = vi.spyOn(planningService, 'generatePlan');
-      usePlanStore.getState().swapComponent('monday', 'breakfast', 'curry', ids.rasam);
+      usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.rasam, ids.dal);
       await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2), { timeout: 5000 });
       await vi.waitFor(() => expect(usePlanStore.getState().isGenerating).toBe(false));
       await spy.mock.results[1].value;
@@ -232,9 +306,9 @@ describe('plan-store', () => {
     it('keeps a curry picked beside a base that always brings another, and reports the base link', async () => {
       const { ids, plan, store } = await setup();
       await store(await linkRule({ id: ids.kootu, name: 'Kootu' }, { mode: 'serve', target: LINK_TARGET.base_dish, values: [ids.idli] }));
-      usePlanStore.setState({ plan: { slots: plan.slots.map((s, i) => (i === 0 ? { ...s, base_id: ids.idli, curry_id: ids.kootu } : s)) } });
+      usePlanStore.setState({ plan: { slots: plan.slots.map((s, i) => (i === 0 ? { ...s, parts: { ...s.parts, [P.base]: [ids.idli], [P.curry]: [ids.kootu] } } : s)) } });
       const before = usePlanStore.getState().plan!;
-      usePlanStore.getState().swapComponent('monday', 'breakfast', 'curry', ids.rasam);
+      usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.rasam, ids.kootu);
       await vi.waitFor(() => expect(usePlanStore.getState().problems.length).toBeGreaterThan(0), { timeout: 5000 });
       const { problems } = usePlanStore.getState();
       expect(problems.find(p => p.day === 'monday' && p.meal === 'breakfast' && /Idli/.test(p.message) && /Kootu/.test(p.message))).toBeDefined();
@@ -245,8 +319,8 @@ describe('plan-store', () => {
     it('keeps a locked part beside the pick', async () => {
       const { ids, plan } = await setup();
       const spy = vi.spyOn(planningService, 'generatePlan');
-      usePlanStore.setState({ locks: { 'monday-breakfast-extras': true } });
-      usePlanStore.getState().swapComponent('monday', 'breakfast', 'curry', ids.sambar);
+      usePlanStore.setState({ locks: { 'monday-breakfast': [ids.chutney] } });
+      usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.sambar, ids.dal);
       await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2), { timeout: 5000 });
       await spy.mock.results[1].value;
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -258,37 +332,37 @@ describe('plan-store', () => {
 
   it('keeps a curry picked by hand while its meal is being re-planned', async () => {
     let finish!: () => void;
-    const planned = makePlan();
+    const planned = legacyPlan();
     planned.slots[0] = { ...planned.slots[0], base_id: 2, curry_id: 30 };
     const plannedByPart = await byPart(planned);
     vi.spyOn(planningService, 'generatePlan').mockImplementation(() =>
       new Promise((resolve) => { finish = () => resolve({ plan: plannedByPart, problems: [], ruleIssues: [], paired: [] } as never); }));
     usePlanStore.setState({ plan: makePlan() });
 
-    usePlanStore.getState().swapComponent('monday', 'breakfast', 'base', 2);
-    usePlanStore.getState().swapComponent('monday', 'breakfast', 'curry', 40);
+    usePlanStore.getState().swapDish('monday-breakfast', P.base, 2, 1);
+    usePlanStore.getState().swapDish('monday-breakfast', P.curry, 40);
     // The re-plan reads the library before it plans.
     await vi.waitFor(() => expect(finish).toBeDefined());
     finish();
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(usePlanStore.getState().plan!.slots[0]).toMatchObject({ base_id: 2, curry_id: 40 });
+    expect(legacy(usePlanStore.getState().plan!.slots[0])).toMatchObject({ base_id: 2, curry_id: 40 });
   });
 
   it('applies the re-plan of a meal left as it was picked', async () => {
-    const planned = makePlan();
+    const planned = legacyPlan();
     planned.slots[0] = { ...planned.slots[0], base_id: 2, curry_id: 30 };
     vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: await byPart(planned), problems: [], ruleIssues: [], paired: [] } as never);
     usePlanStore.setState({ plan: makePlan() });
 
-    usePlanStore.getState().swapComponent('monday', 'breakfast', 'base', 2);
+    usePlanStore.getState().swapDish('monday-breakfast', P.base, 2, 1);
 
-    await vi.waitFor(() => expect(usePlanStore.getState().plan!.slots[0]).toMatchObject({ base_id: 2, curry_id: 30 }));
+    await vi.waitFor(() => expect(legacy(usePlanStore.getState().plan!.slots[0])).toMatchObject({ base_id: 2, curry_id: 30 }));
   });
 
   it('keeps the pairings of a generated plan', async () => {
     const paired = [{ day: 'monday', meal: 'breakfast', component: 30, by: 2 }];
-    vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: await byPart(makePlan()), problems: [], ruleIssues: [], paired } as never);
+    vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: makePlan(), problems: [], ruleIssues: [], paired } as never);
     usePlanStore.setState({ plan: makePlan() });
     await usePlanStore.getState().regenerate();
     expect(usePlanStore.getState().paired).toEqual(paired);
@@ -302,20 +376,19 @@ describe('plan-store', () => {
         { day: 'tuesday', meal: 'breakfast', component: 31, by: 2 },
       ],
     });
-    usePlanStore.getState().swapComponent('monday', 'breakfast', 'curry', 40);
+    usePlanStore.getState().swapDish('monday-breakfast', P.curry, 40);
     expect(usePlanStore.getState().paired).toEqual([{ day: 'tuesday', meal: 'breakfast', component: 31, by: 2 }]);
   });
 
-  it('swapComponent persists an explicitly selected incompatible curry unchanged', async () => {
+  it('swapDish persists an explicitly selected incompatible curry unchanged', async () => {
     vi.spyOn(planningService, 'generatePlan').mockRejectedValue(new Error('no re-plan here')); // 999 is no stored dish
-    const plan = makePlan();
-    usePlanStore.setState({ plan });
+    usePlanStore.setState({ plan: makePlan() });
 
-    usePlanStore.getState().swapComponent('monday', 'lunch', 'curry', 999);
+    usePlanStore.getState().swapDish('monday-lunch', P.curry, 999);
 
     expect(usePlanStore.getState().plan?.slots.find(
       slot => slot.day === 'monday' && slot.meal_slot === 'lunch',
-    )?.curry_id).toBe(999);
+    )?.parts[P.curry]).toEqual([999]);
 
     await new Promise(resolve => setTimeout(resolve, 50));
 
@@ -335,7 +408,7 @@ describe('plan-store', () => {
 
   it('regenerate pins locked incompatible curry selections unchanged', async () => {
     await storeLockedDishes();
-    const plan = makePlan();
+    const plan = legacyPlan();
     plan.slots = plan.slots.map((slot) => (
       slot.day === 'monday' && slot.meal_slot === 'lunch'
         ? { ...slot, curry_id: 999 }
@@ -350,13 +423,7 @@ describe('plan-store', () => {
       stoppedEarly: false,
     });
 
-    usePlanStore.setState({
-      plan,
-      locks: {
-        'monday-lunch-base': true,
-        'monday-lunch-curry': true,
-      },
-    });
+    usePlanStore.setState({ plan: await byPart(plan), locks: { 'monday-lunch': [1, 999] } });
 
     await usePlanStore.getState().regenerate();
 
@@ -373,7 +440,7 @@ describe('plan-store', () => {
 
   it('regenerate pins a locked curry even when the base itself is not locked', async () => {
     await storeLockedDishes();
-    const plan = makePlan();
+    const plan = legacyPlan();
     plan.slots = plan.slots.map((slot) => (
       slot.day === 'monday' && slot.meal_slot === 'lunch'
         ? { ...slot, curry_id: 999 }
@@ -388,12 +455,7 @@ describe('plan-store', () => {
       stoppedEarly: false,
     });
 
-    usePlanStore.setState({
-      plan,
-      locks: {
-        'monday-lunch-curry': true,
-      },
-    });
+    usePlanStore.setState({ plan: await byPart(plan), locks: { 'monday-lunch': [999] } });
 
     await usePlanStore.getState().regenerate();
 
@@ -426,7 +488,8 @@ describe('week navigation', () => {
     const thisWeek = getISOWeekStart(new Date());
     const pastWeek = addWeeks(thisWeek, -1);
     const plan = makePlan();
-    const locks = { 'monday-breakfast-base': true };
+    const locks = { 'monday-breakfast': [1] };
+    await storeRice();
     await saveActivePlan({ plan, locks });
 
     // Navigate away first
@@ -454,10 +517,10 @@ describe('week navigation', () => {
       const pongal = await add('Pongal', 'base');
       const sambar = await add('Sambar', 'curry');
       await db.rules.add({ ...await linkRule({ id: sambar, name: 'Sambar' }, { mode: 'serve', target: LINK_TARGET.base_dish, values: [pongal] }), enabled: true, created_at: '' } as RuleRecord);
-      const plan = makePlan();
+      const plan = legacyPlan();
       plan.slots = plan.slots.map((s) => ({ ...s, base_id: rice }));
       plan.slots[0] = { ...plan.slots[0], base_id: pongal, curry_id: sambar };
-      return { plan, expected: [{ day: 'monday', meal: 'breakfast', component: sambar, by: pongal, ruleId: expect.any(Number) }] };
+      return { plan: toPartPlan(plan, P), expected: [{ day: 'monday', meal: 'breakfast', component: sambar, by: pongal, ruleId: expect.any(Number) }] };
     }
 
     it('are worked out when the app loads the current plan', async () => {
@@ -497,6 +560,18 @@ describe('week navigation', () => {
     });
   });
 
+  it('shows a past week holding a dish of a part deleted since as stored, without failing', async () => {
+    const pastWeek = addWeeks(getISOWeekStart(new Date()), -1);
+    const plan = makePlan();
+    plan.slots[0] = { ...plan.slots[0], parts: { ...plan.slots[0].parts, 77: [5] } };
+    await saveWeekPlan(pastWeek, plan, {});
+
+    await usePlanStore.getState().navigateToWeek(pastWeek);
+
+    expect(usePlanStore.getState().plan).toEqual(plan);
+    expect(usePlanStore.getState().paired).toEqual([]);
+  });
+
   it('navigateToWeek to future week with no saved plan sets plan to null', async () => {
     const thisWeek = getISOWeekStart(new Date());
     const futureWeek = addWeeks(thisWeek, 2);
@@ -511,7 +586,7 @@ describe('week navigation', () => {
 });
 
 describe('stoppedEarly', () => {
-  const outcome = async (stoppedEarly: boolean) => ({ plan: await byPart(makePlan()), problems: [], ruleIssues: [], paired: [], stoppedEarly }) as never;
+  const outcome = async (stoppedEarly: boolean) => ({ plan: makePlan(), problems: [], ruleIssues: [], paired: [], stoppedEarly }) as never;
 
   it('is set by Generate and cleared by a following Regenerate', async () => {
     const spy = vi.spyOn(planningService, 'generatePlan').mockResolvedValueOnce(await outcome(true));
@@ -526,12 +601,12 @@ describe('stoppedEarly', () => {
     ['sets', false, true],
     ['clears', true, false],
   ])('a base picked by hand neither %s the note', async (_w, before, outcomeValue) => {
-    const planned = makePlan();
+    const planned = legacyPlan();
     planned.slots[0] = { ...planned.slots[0], base_id: 2, curry_id: 30 };
     vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: await byPart(planned), problems: [], ruleIssues: [], paired: [], stoppedEarly: outcomeValue } as never);
     usePlanStore.setState({ plan: makePlan(), stoppedEarly: before });
-    usePlanStore.getState().swapComponent('monday', 'breakfast', 'base', 2);
-    await vi.waitFor(() => expect(usePlanStore.getState().plan!.slots[0]).toMatchObject({ base_id: 2, curry_id: 30 }));
+    usePlanStore.getState().swapDish('monday-breakfast', P.base, 2, 1);
+    await vi.waitFor(() => expect(legacy(usePlanStore.getState().plan!.slots[0])).toMatchObject({ base_id: 2, curry_id: 30 }));
     expect(usePlanStore.getState().stoppedEarly).toBe(before);
   });
 
@@ -542,5 +617,26 @@ describe('stoppedEarly', () => {
     usePlanStore.setState({ stoppedEarly: true });
     await usePlanStore.getState().navigateToWeek(getISOWeekStart(new Date()));
     expect(usePlanStore.getState().stoppedEarly).toBe(false);
+  });
+});
+
+describe('exportPlan', () => {
+  it('lists each meal\'s dishes part by part in meal order, then dishes of parts deleted since', async () => {
+    // Dessert is placed second, after Base; part 77 was deleted.
+    const dessert = await db.parts.add({ name: 'Dessert', position: 0.5, varied: true, created_at: '' } as never) as number;
+    const plan = makePlan();
+    plan.slots[0] = { ...plan.slots[0], parts: { [P.extra]: [4], 77: [5], [dessert]: [3], [P.curry]: [2], [P.base]: [1] } };
+    usePlanStore.setState({ plan });
+    const fetchMock = vi.fn<(url: string, init: { body: string }) => Promise<Response>>(async () => new Response(new Blob(['png'])));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      // Only what is sent matters here (saving the image needs a browser).
+      await usePlanStore.getState().exportPlan({ 1: 'Rice', 2: 'Dal', 3: 'Kheer', 4: 'Papad', 5: 'Old dish' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.slots[0].text).toBe('Rice, Kheer, Dal, Papad, Old dish');
+    expect(body.slots[1].text).toBe('Rice');
   });
 });

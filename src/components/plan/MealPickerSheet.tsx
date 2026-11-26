@@ -2,62 +2,52 @@
 
 import { useState, useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { TagFilter } from '@/components/ui/TagFilter'
 import { getComponentsByPart } from '@/services/food-db'
-import { getParts } from '@/services/parts-db'
 import { filterComponents } from '@/lib/filter-components'
 import { usePlanStore } from '@/stores/plan-store'
 import { loadPlanningInput } from '@/services/planning'
 import { slotConflicts, type PlanProblem } from '@/services/plan-generation'
-import { toPartPlan, withPartEmptied } from '@/services/legacy-slots'
-import { legacyPartIds } from '@/db/parts'
+import { useLibraryLookup } from '@/components/library/LibraryLookup'
 import type { DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
-import type { ComponentType, DietaryTag, RegionalTag } from '@/types/component'
-
-const COMPONENT_TYPE_MAP: Record<'base' | 'curry' | 'subzi' | 'extras', ComponentType> = {
-  base: 'base',
-  curry: 'curry',
-  subzi: 'subzi',
-  extras: 'extra',  // 'extras' lock key maps to 'extra' ComponentType
-}
-
-const PICKER_TITLES: Record<'base' | 'curry' | 'subzi' | 'extras', string> = {
-  base: 'Pick Base',
-  curry: 'Pick Curry',
-  subzi: 'Pick Subzi',
-  extras: 'Pick Extras',
-}
+import type { ComponentRecord, DietaryTag, RegionalTag } from '@/types/component'
+import type { TagGroupRecord } from '@/types/tags'
 
 interface MealPickerSheetProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   day: DayOfWeek
   slot: MealSlot
-  componentType: 'base' | 'curry' | 'subzi' | 'extras'
+  /** The part picked for. */
+  part: number
+  /** The dish the pick takes the place of; without it the pick is added to the part. */
+  replacing?: number
 }
 
-export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }: MealPickerSheetProps) {
+/** A dish's tags as badge labels, group by group in the groups' order. */
+function tagLabels(dish: ComponentRecord, groups: readonly TagGroupRecord[]): { key: string; label: string }[] {
+  return groups.flatMap(g => (dish.tags?.[g.id] ?? []).flatMap(v => {
+    const value = g.values.find(x => x.id === v)
+    return value ? [{ key: `${g.id}-${v}`, label: value.name }] : []
+  }))
+}
+
+export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing }: MealPickerSheetProps) {
   const [searchText, setSearchText] = useState('')
   const [activeDietaryTags, setActiveDietaryTags] = useState<DietaryTag[]>([])
   const [activeRegionalTags, setActiveRegionalTags] = useState<RegionalTag[]>([])
-  const swapComponent = usePlanStore(s => s.swapComponent)
+  const swapDish = usePlanStore(s => s.swapDish)
   const plan = usePlanStore(s => s.plan)
   const planningInput = useLiveQuery(() => (open ? loadPlanningInput() : undefined), [open])
+  const lookup = useLibraryLookup()
+  const partName = lookup.parts.find(p => p.id === part)?.name
 
-  const dbComponentType = COMPONENT_TYPE_MAP[componentType]
-
-  // The dishes of the converted part of this slot's type (found by `legacy`).
-  const parts = useLiveQuery(() => getParts(), [], undefined)
-  const partId = parts?.find((p) => p.legacy === dbComponentType)?.id
-  const components = useLiveQuery(
-    () => (partId === undefined ? [] : getComponentsByPart(partId)),
-    [partId],
-    [],
-  )
+  // The dishes of the part.
+  const components = useLiveQuery(() => getComponentsByPart(part), [part], [])
 
   const filtered = useMemo(
     () => filterComponents(components ?? [], searchText, activeDietaryTags, activeRegionalTags),
@@ -68,12 +58,10 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
   // Scored over every component, not the filtered list, so typing in search does not re-score.
   const conflicts = useMemo(
     () => {
-      if (!planningInput || !plan || !components || partId === undefined) return new Map<number, PlanProblem[]>()
-      // Bridge until the board holds plans by part: a pick here takes the place of the whole part.
-      const byPart = withPartEmptied(toPartPlan(plan, legacyPartIds(planningInput.parts)), `${day}-${slot}`, partId, planningInput.parts[0].id)
-      return slotConflicts(planningInput, byPart, day, slot, partId, components.map(c => c.id))
+      if (!planningInput || !plan || !components || !planningInput.parts.some(p => p.id === part)) return new Map<number, PlanProblem[]>()
+      return slotConflicts(planningInput, plan, day, slot, part, components.map(c => c.id), replacing)
     },
-    [planningInput, plan, components, day, slot, partId],
+    [planningInput, plan, components, day, slot, part, replacing],
   )
 
   const sections = useMemo(() => {
@@ -103,7 +91,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
   }
 
   function handleSelect(componentId: number) {
-    swapComponent(day, slot, componentType, componentId)
+    swapDish(`${day}-${slot}`, part, componentId, replacing)
     // Reset filters and close
     setSearchText('')
     setActiveDietaryTags([])
@@ -115,13 +103,14 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" className="max-h-[70vh] flex flex-col">
         <SheetHeader>
-          <SheetTitle>{PICKER_TITLES[componentType]}</SheetTitle>
+          <SheetTitle>{partName ?? 'Pick a dish'}</SheetTitle>
+          <SheetDescription>{replacing === undefined ? 'Pick a dish to add.' : 'Pick a dish to swap in.'}</SheetDescription>
         </SheetHeader>
 
         <div className="px-4 pb-2 space-y-3">
           {/* Search */}
           <Input
-            placeholder={`Search ${dbComponentType}s...`}
+            placeholder="Search dishes..."
             value={searchText}
             onChange={e => setSearchText(e.target.value)}
             className="h-9"
@@ -139,7 +128,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
         <div className="flex-1 overflow-y-auto px-4 pb-4">
           {filtered.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">
-              No {dbComponentType}s match your filters. Try clearing a tag.
+              No dishes match your filters. Try clearing a tag.
             </p>
           ) : sections ? (
             <div className="space-y-4">
@@ -161,16 +150,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
                         ))}
                       </span>
                       <div className="flex gap-1 shrink-0">
-                        {c.dietary_tags.map(tag => (
-                          <Badge key={tag} variant="outline" className="text-xs">
-                            {tag}
-                          </Badge>
-                        ))}
-                        {c.regional_tags.map(tag => (
-                          <Badge key={tag} variant="outline" className="text-xs">
-                            {tag}
-                          </Badge>
-                        ))}
+                        <TagBadges dish={c} groups={lookup.tagGroups} />
                       </div>
                     </button>
                   ))}
@@ -187,16 +167,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
                 >
                   <span className="font-medium">{c.name}</span>
                   <div className="flex gap-1 shrink-0">
-                    {c.dietary_tags.map(tag => (
-                      <Badge key={tag} variant="outline" className="text-xs">
-                        {tag}
-                      </Badge>
-                    ))}
-                    {c.regional_tags.map(tag => (
-                      <Badge key={tag} variant="outline" className="text-xs">
-                        {tag}
-                      </Badge>
-                    ))}
+                    <TagBadges dish={c} groups={lookup.tagGroups} />
                   </div>
                 </button>
               ))}
@@ -206,4 +177,12 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
       </SheetContent>
     </Sheet>
   )
+}
+
+function TagBadges({ dish, groups }: { dish: ComponentRecord; groups: readonly TagGroupRecord[] }) {
+  return tagLabels(dish, groups).map(({ key, label }) => (
+    <Badge key={key} variant="outline" className="text-xs">
+      {label}
+    </Badge>
+  ))
 }

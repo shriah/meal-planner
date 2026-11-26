@@ -341,4 +341,12 @@ describe('planFromData over a part beyond the converted four', () => {
     expect(diffPlans(withDessert(40), withDessert(41), new Map([[1, 'Pulao'], [40, 'Payasam'], [41, 'Kheer']])))
       .toEqual([{ day: 'monday', meal: 'dinner', before: 'Pulao + Payasam', after: 'Pulao + Kheer', touchedByRule: false }]);
   });
+
+  it('names a changed meal\'s dishes in part order, by place in the parts list', () => {
+    const meal = (dessert: number): WeeklyPlan => ({ slots: [{ day: 'monday', meal_slot: 'dinner', parts: { 1: [1], [DESSERT]: [dessert] } }] });
+    // Dessert placed before Base.
+    const order = [{ id: DESSERT }, { id: 1 }];
+    expect(diffPlans(meal(40), meal(41), new Map([[1, 'Pulao'], [40, 'Payasam'], [41, 'Kheer']]), undefined, order))
+      .toEqual([{ day: 'monday', meal: 'dinner', before: 'Payasam + Pulao', after: 'Kheer + Pulao', touchedByRule: false }]);
+  });
 });

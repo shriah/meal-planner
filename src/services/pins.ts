@@ -8,7 +8,7 @@ type Dish = Pick<ComponentRecord, 'id' | 'part_id'>;
 /** The library's parts, in meal order: the first holds the meal's one first dish. */
 type Parts = readonly { id: number }[];
 
-/** A dish picked by hand for a part. With `replacing`, it takes that dish's place; without, it is added to the part. */
+/** A dish picked by hand for a part. With `replacing`, it takes that dish's place; without, it is added to the part's locked dishes. */
 export type MealPick = { part: number; id: number; replacing?: number };
 
 const keyOf = (s: PlanSlot): MealKey => `${s.day}-${s.meal_slot}`;
@@ -54,11 +54,12 @@ function lockedByPart(ids: readonly number[], partOf: ReadonlyMap<number, number
   let dropped = 0;
   for (const id of ids) {
     const part = partOf.get(id);
+    if (part !== undefined && pins[part]?.includes(id)) continue; // listed twice: one lock
     if (part === undefined || !known.has(part) || (part === first && pins[part]?.length)) {
       dropped++;
       continue;
     }
-    if (!pins[part]?.includes(id)) pins[part] = [...(pins[part] ?? []), id];
+    pins[part] = [...(pins[part] ?? []), id];
   }
   return { pins, dropped };
 }

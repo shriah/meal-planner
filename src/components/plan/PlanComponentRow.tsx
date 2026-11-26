@@ -1,34 +1,27 @@
 'use client'
 
-import type { ReactNode } from 'react'
 import { Lock, Unlock } from 'lucide-react'
-import { usePlanStore, type LockKey } from '@/stores/plan-store'
+import { usePlanStore } from '@/stores/plan-store'
 import { cn } from '@/lib/utils'
-import type { DayOfWeek } from '@/types/plan'
-import type { MealSlot } from '@/types/preferences'
-
-type LockableComponent = 'base' | 'curry' | 'subzi' | 'extras'
-
-const COMPONENT_LABELS: Record<LockableComponent, string> = {
-  base: 'Base', curry: 'Curry', subzi: 'Subzi', extras: 'Extras',
-}
+import type { MealKey } from '@/types/plan'
 
 interface PlanComponentRowProps {
-  day: DayOfWeek
-  slot: MealSlot
-  componentType: LockableComponent
-  displayName: ReactNode | null  // null means empty/unassigned
-  /** Name of the base this dish is served with, when a pairing brought it. */
+  meal: MealKey
+  dishId: number
+  name: string
+  /** Name of the dish this one is served with, when a pairing brought it. */
   pairedWith?: string
-  onPickerOpen: () => void
+  /** The dish of the meal's first part, shown larger. */
+  emphasis?: boolean
+  /** Opens the picker to swap this dish; absent on a week that cannot be changed. */
+  onPickerOpen?: () => void
 }
 
-export function PlanComponentRow({ day, slot, componentType, displayName, pairedWith, onPickerOpen }: PlanComponentRowProps) {
-  const lockKey: LockKey = `${day}-${slot}-${componentType}`
-  const isLocked = usePlanStore(s => !!s.locks[lockKey])
+/** One dish of a meal, with its own lock and swap. A locked dish cannot be swapped. */
+export function PlanComponentRow({ meal, dishId, name, pairedWith, emphasis, onPickerOpen }: PlanComponentRowProps) {
+  const isLocked = usePlanStore(s => !!s.locks[meal]?.includes(dishId))
   const setLock = usePlanStore(s => s.setLock)
-
-  const label = COMPONENT_LABELS[componentType]
+  const swap = isLocked ? undefined : onPickerOpen
 
   return (
     <div className={cn(
@@ -36,9 +29,9 @@ export function PlanComponentRow({ day, slot, componentType, displayName, paired
       isLocked ? 'bg-muted' : 'bg-card hover:bg-accent/10'
     )}>
       <button
-        onClick={() => setLock(lockKey, !isLocked)}
+        onClick={() => setLock(meal, dishId, !isLocked)}
         className="min-w-[44px] min-h-[44px] flex items-center justify-center shrink-0"
-        aria-label={isLocked ? `Unlock ${label}` : `Lock ${label}`}
+        aria-label={isLocked ? `Unlock ${name}` : `Lock ${name}`}
       >
         {isLocked
           ? <Lock className="h-4 w-4 text-primary" />
@@ -47,15 +40,16 @@ export function PlanComponentRow({ day, slot, componentType, displayName, paired
       <span
         className={cn(
           'text-sm flex-1',
-          isLocked ? 'text-muted-foreground' : 'text-foreground cursor-pointer',
-          componentType === 'base' && 'text-base font-medium',
+          isLocked ? 'text-muted-foreground' : 'text-foreground',
+          swap && 'cursor-pointer',
+          emphasis && 'text-base font-medium',
         )}
-        onClick={isLocked ? undefined : onPickerOpen}
-        role={isLocked ? undefined : 'button'}
-        tabIndex={isLocked ? undefined : 0}
-        onKeyDown={isLocked ? undefined : (e) => { if (e.key === 'Enter' || e.key === ' ') onPickerOpen() }}
+        onClick={swap}
+        role={swap ? 'button' : undefined}
+        tabIndex={swap ? 0 : undefined}
+        onKeyDown={swap ? (e) => { if (e.key === 'Enter' || e.key === ' ') swap() } : undefined}
       >
-        {displayName ?? '\u2014'}
+        {name}
         {pairedWith && <PairedNote base={pairedWith} />}
       </span>
     </div>

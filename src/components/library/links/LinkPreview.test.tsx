@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ownedChanges } from '@/rules';
-import { saveLegacyActivePlan as saveActivePlan } from '@/stores/legacy-plan';
+import { saveActivePlan as savePartPlan } from '@/services/plan-db';
+import { toPartPlan } from '@/services/legacy-slots';
 import { legacyPartIds } from '@/db/parts';
 import { upgradeSlot } from '@/db/plan-upgrade';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
@@ -33,6 +34,10 @@ function stubRun() {
   return { run, calls };
 }
 
+/** Stores a legacy week by part, with its locks by dish. */
+const saveActivePlan = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) =>
+  savePartPlan({ plan: toPartPlan(data.plan, legacyPartIds(await db.parts.toArray())), locks: data.locks });
+
 const NONE = { days: [], meals: [], neverAuto: false };
 
 afterEach(() => cleanup());
@@ -51,7 +56,7 @@ beforeEach(async () => {
 
 describe('LinkPreview', () => {
   it('shows the week before and after the unsaved changes, planned around the locks', async () => {
-    await saveActivePlan({ plan: week(2), locks: { 'monday-lunch-base': true } });
+    await saveActivePlan({ plan: week(2), locks: { 'monday-lunch': [1] } });
     const { run, calls } = stubRun();
     const changes = ownedChanges('curry', { ...NONE, neverAuto: true });
     render(<LinkPreview dishId={2} dishName="Paneer" changes={changes} run={run} />);

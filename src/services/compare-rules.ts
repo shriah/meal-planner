@@ -21,7 +21,7 @@ export async function compareRuleSets(
   const next = await run({ ...input, rules: after }, planOpts);
 
   const names = new Map(input.library.map((c) => [c.id, c.name]));
-  const changes = diffPlans(before.plan, next.plan, names, opts.touches);
+  const changes = diffPlans(before.plan, next.plan, names, opts.touches, input.parts);
   const seen = new Set(before.problems.filter((p) => p.level === 'hard').map(problemKey));
   const newHardProblems = next.problems.filter((p) => p.level === 'hard' && !seen.has(problemKey(p)));
   return {

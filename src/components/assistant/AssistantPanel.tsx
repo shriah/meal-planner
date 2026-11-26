@@ -9,7 +9,11 @@ import { MAX_INPUT_CHARS, clampMessage, createRateLimiter } from '@/assistant/li
 import type { AssistantData } from '@/assistant/retrieve'
 import type { AssistantEffect } from '@/assistant/types'
 import { loadPlanningInput } from '@/services/planning'
-import { legacyPinsFromLocks } from '@/stores/legacy-plan'
+import { pinsFromLocks } from '@/services/pins'
+import { toLegacyPlan } from '@/services/legacy-slots'
+import { legacyPartIds } from '@/db/parts'
+import type { PartRecord } from '@/types/part'
+import type { WeeklyPlan } from '@/types/plan'
 import { usePlanStore } from '@/stores/plan-store'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -17,6 +21,18 @@ import { ComparisonView } from './ComparisonView'
 import { DraftSheets, type Review } from './DraftSheets'
 import { KeyPrompt } from './KeyPrompt'
 import { ChatText } from './ChatText'
+
+/**
+ * Until the assistant reads plans by part (Stage 4, Task 6): the week as legacy meals, or none when a meal does not fit
+ * one (two curries, say), so the turn still runs. Dishes of other parts are left out.
+ */
+function assistantPlan(plan: WeeklyPlan, parts: readonly PartRecord[]) {
+  try {
+    return toLegacyPlan(plan, legacyPartIds(parts))
+  } catch {
+    return undefined
+  }
+}
 
 type Entry =
   | { id: number; role: 'user' | 'error'; text: string }
@@ -37,6 +53,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
   const [text, setText] = useState('')
   const [running, setRunning] = useState(false)
   const [names, setNames] = useState<Map<number, string>>(() => new Map())
+  const [parts, setParts] = useState<PartRecord[]>([])
   const [review, setReview] = useState<Review | null>(null)
 
   // Text-only turns of this open panel; dropped when the panel closes.
@@ -70,9 +87,11 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
       // Opened straight on /rules, nothing has loaded the plan yet; the tools need it.
       if (!usePlanStore.getState().hydrated) await usePlanStore.getState().initFromDB()
       const { plan, locks } = usePlanStore.getState()
-      const data: AssistantData = plan ? { ...input, plan } : input
+      const shown = plan && assistantPlan(plan, input.parts)
+      const data: AssistantData = shown ? { ...input, plan: shown } : input
       setNames(new Map(input.library.map((c) => [c.id, c.name])))
-      const compare = makeCompare(data, plan ? legacyPinsFromLocks(plan, locks, input) : undefined)
+      setParts(input.parts)
+      const compare = makeCompare(data, plan ? pinsFromLocks(plan, locks, input.library, input.parts).pins : undefined)
       const events = runAssistant(
         { message, history: history.current, data, apiKey, signal: controller.signal },
         { gemini, limiter: limiter.current, compare },
@@ -181,7 +200,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
                     </Button>
                   </div>
                 )}
-                {effect.kind === 'comparison' && <ComparisonView comparison={effect.comparison} names={names} />}
+                {effect.kind === 'comparison' && <ComparisonView comparison={effect.comparison} names={names} parts={parts} />}
               </div>
             ))}
           </div>

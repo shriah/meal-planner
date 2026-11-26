@@ -16,7 +16,7 @@ flowchart TD
 
     subgraph Store["Zustand plan-store"]
         Gen["generateFresh / regenerate"]
-        Edit["setLock / lockDay / swapComponent"]
+        Edit["setLock / lockDay / swapDish"]
         Nav["navigateToWeek"]
         Exp["exportPlan"]
     end
@@ -183,7 +183,7 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
   legacy weeks throw on a custom library.
 - **Files that still name base, curry, subzi or extras** (the legacy list): `src/db/parts.ts`, `src/db/seed.tsx`, `src/db/seed-data.ts`,
   `src/db/legacy-rules.ts`, `src/db/legacy-v14.ts`, `src/db/rules-over-parts.ts`, `src/rules/legacy-parts.ts`, `src/rules/defaults.ts`, `src/rule-cases/run.ts`,
-  `src/components/rules/presets.ts` (finds Subzi and Curry by `legacy`), `src/services/legacy-slots.ts`, `src/services/pins.ts`, `src/services/plan-generation.ts` (until Stage 5), `src/stores/plan-store.ts` (its `held` lock keys), `src/assistant` (`PART_OF`, `resolveCategory('base'|'extra')`, the `legacy === componentType` lookup, and prompt wording), the upgrades,
+  `src/components/rules/presets.ts` (finds Subzi and Curry by `legacy`), `src/services/legacy-slots.ts`, `src/services/pins.ts`, `src/services/plan-generation.ts` (until Stage 5), `src/assistant` (`PART_OF`, `resolveCategory('base'|'extra')`, the `legacy === componentType` lookup, and prompt wording), the upgrades,
   `src/rules/legacy-parts.ts` also holds `appSingleParts` and `convertedPartIds` (until Stage 5). The assistant's rule and link drafts work over parts; its dish drafts keep the old fields (until Stage 4).
 - **Stage 3b** closed the list that Stage 3a left open (next section). Removal does not cascade to an orphaned side until polish, as before.
 
@@ -219,7 +219,7 @@ picker now read parts. Unlike Stage 3a, two planner fixes move weeks, only where
     lower sides; the scorer charges the missing Always pairing as a hard problem, no longer suppressed, including a pinned or hand-picked lower dish brought by a lower part's link
     (`two-links-bring-a-subzi` and the locked-subzi case). A conditional Always link is never hard, so against a locked lower dish it stays a soft problem (`locked-lower-subzi-meets-a-conditional-higher-link`).
   - `pivotPart` keeps the joint move and `lockNudge`. `repair.snapshot.test.ts` is untouched.
-- **What stays.** No removal cascade (removing a dish leaves a side it brought). An extras pick pins the extras list to that dish, as a swap does today.
+- **What stays.** No removal cascade (removing a dish leaves a side it brought). Since Stage 4 a pick replaces one dish of its part (or, from "Add", joins it) instead of the whole part.
 - **Closed from the Stage 3a list:** link warnings over cap rules, the assistant, the joint part, a flipped subzi to curry link where the higher part's link wins and the lower one is reported, and the picker bringing for a hand-picked dish. Condition editor fields and presets over parts were already done before this branch.
 
 Rules that are invalid or refer to deleted components or categories are skipped and named, never
@@ -240,9 +240,12 @@ is in the meal, the dish is added. Served with the first part is how a side is a
 its served-with dishes (see **Pairings as units** below); picking a base by hand on the plan re-plans only that meal through the
 planner: `pinsForMeal` in `src/services/pins.ts` pins every other meal exactly, every part (a part with no dish pinned
 to `[]`), so the meal's sides follow every rule and locked dishes stay. Pins and locks work by part and dish
-(`pinsFromLocks` groups each locked dish by the part it is in now); the store still holds legacy meals and role locks
-and converts at its edge (`src/stores/legacy-plan.ts`) until the board holds plans by part. The re-plan is applied only if the meal is still as
-picked, and a replaced base takes the sides it brought with it.
+(`pinsFromLocks` groups each locked dish by the part it is in now). The store and the board hold plans by part and locks by
+dish: each dish has its own lock and swap, each part row an "Add", and dishes under a part deleted since show in an "Other" row
+with no lock, swap or add. A lock `pinsFromLocks` cannot keep (a dish gone, a second dish in the first part) is let go after a load
+or Regenerate and counted in `droppedLocks`, so the board says so once. The re-plan is applied only if the meal is still as
+picked, and a replaced base takes the sides it brought with it. Meals list their dishes in part order (by position), then Other
+(`src/services/meal-order.ts`): the board, export, `diffPlans` and `ComparisonView`.
 
 Strength is one set of words, `STRENGTH_WORDS` in `src/rules/levels.ts`: **Always** (`must`), **Usually**, **Often** and
 **Sometimes** (`prefer` with cost 10, 6 or 3). Links, the Rules page cost select and the assistant all use it. A stored cost

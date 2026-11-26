@@ -9,6 +9,7 @@ import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import { legacyPartIds, withPart } from '@/db/parts';
 import { legacySlotCaps } from './legacy-slots';
+import { mealDishIds } from './meal-order';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
 
@@ -308,14 +309,13 @@ export function slotConflicts(
   return out;
 }
 
-/** Every dish of a meal, part by part in part-id order. */
-const slotIds = (s: PlanSlot | undefined): number[] =>
-  s ? Object.keys(s.parts).map(Number).sort((a, b) => a - b).flatMap((part) => s.parts[part]) : [];
+/** Every dish of a meal, part by part in the order of `parts` (meal order), then parts not listed by id. */
+const slotIds = (s: PlanSlot | undefined, parts: readonly { id: number }[] = []): number[] => (s ? mealDishIds(s, parts) : []);
 
 /** Ids the plan uses that are no longer in the library, sorted. */
 export function missingDishIds(input: PlanningInput, plan: WeeklyPlan): number[] {
   const known = new Set(input.library.map((c) => c.id));
-  const used = plan.slots.flatMap(slotIds);
+  const used = plan.slots.flatMap((s) => slotIds(s));
   return [...new Set(used.filter((id) => !known.has(id)))].sort((a, b) => a - b);
 }
 
@@ -333,23 +333,24 @@ export function explainPlan(input: PlanningInput, plan: WeeklyPlan): PlanProblem
 
 
 /**
- * Slots whose dishes differ between two plans, in day-then-meal order, with the dishes named.
- * `touches` says whether a dish is one a rule is about; a change is touched when any dish in
- * either version of the slot is.
+ * Slots whose dishes differ between two plans, in day-then-meal order, with the dishes named in the order of `parts`
+ * (meal order; without it, by part id). `touches` says whether a dish is one a rule is about; a change is touched when
+ * any dish in either version of the slot is.
  */
 export function diffPlans(
   before: WeeklyPlan,
   after: WeeklyPlan,
   names: ReadonlyMap<number, string>,
   touches: (id: number) => boolean = () => false,
+  parts: readonly { id: number }[] = [],
 ): SlotChange[] {
   const find = (p: WeeklyPlan, day: DayOfWeek, meal: Meal) => p.slots.find((s) => s.day === day && s.meal_slot === meal);
   const text = (ids: number[]) => (ids.length ? ids.map((id) => names.get(id) ?? `dish ${id}`).join(' + ') : 'nothing');
   const out: SlotChange[] = [];
   for (const day of ALL_DAYS) {
     for (const meal of MEALS) {
-      const b = slotIds(find(before, day, meal));
-      const a = slotIds(find(after, day, meal));
+      const b = slotIds(find(before, day, meal), parts);
+      const a = slotIds(find(after, day, meal), parts);
       if (b.join(',') === a.join(',')) continue;
       out.push({ day, meal, before: text(b), after: text(a), touchedByRule: [...b, ...a].some(touches) });
     }

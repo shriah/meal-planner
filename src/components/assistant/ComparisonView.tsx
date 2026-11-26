@@ -3,23 +3,27 @@
 import { DAYS, MEALS } from '@/planner'
 import type { Comparison } from '@/assistant/types'
 import type { PlanSlot, WeeklyPlan } from '@/types/plan'
+import { mealDishIds } from '@/services/meal-order'
 import { cn } from '@/lib/utils'
+
+/** The meal's parts, in meal order. */
+type Parts = readonly { id: number }[]
 
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
-function slotText(slot: PlanSlot | undefined, names: Map<number, string>): string {
+/** Every dish of the meal, part by part in meal order, then those of parts deleted since. */
+function slotText(slot: PlanSlot | undefined, names: Map<number, string>, parts: Parts): string {
   if (!slot) return '—'
   const name = (id: number) => names.get(id) ?? `#${id}`
-  // Bridge until Task 6: every part's dishes, in part-id order (the converted parts' order).
-  const ids = Object.keys(slot.parts).map(Number).sort((a, b) => a - b).flatMap((part) => slot.parts[part])
-  return ids.map(name).join(', ') || '—'
+  return mealDishIds(slot, parts).map(name).join(', ') || '—'
 }
 
-function WeekTable({ title, plan, changed, names }: {
+function WeekTable({ title, plan, changed, names, parts }: {
   title: string
   plan: WeeklyPlan
   changed: Set<string>
   names: Map<number, string>
+  parts: Parts
 }) {
   const slots = new Map(plan.slots.map((s) => [`${s.day}-${s.meal_slot}`, s]))
   return (
@@ -43,7 +47,7 @@ function WeekTable({ title, plan, changed, names }: {
                   data-changed={isChanged ? 'true' : undefined}
                   className={cn('p-1 align-top break-words', isChanged && 'bg-amber-100 font-medium dark:bg-amber-900/40')}
                 >
-                  {slotText(slots.get(`${d}-${m}`), names)}
+                  {slotText(slots.get(`${d}-${m}`), names, parts)}
                 </td>
               )
             })}
@@ -55,7 +59,7 @@ function WeekTable({ title, plan, changed, names }: {
 }
 
 /** The sample week with and without the draft rule, side by side. Shown for review only; it never blocks saving. */
-export function ComparisonView({ comparison, names }: { comparison: Comparison; names: Map<number, string> }) {
+export function ComparisonView({ comparison, names, parts }: { comparison: Comparison; names: Map<number, string>; parts: Parts }) {
   const changed = new Set(comparison.changes.map((c) => `${c.day}-${c.meal}`))
   const count = comparison.changes.length
   return (
@@ -70,8 +74,8 @@ export function ComparisonView({ comparison, names }: { comparison: Comparison; 
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        <WeekTable title="Before" plan={comparison.before} changed={changed} names={names} />
-        <WeekTable title="After" plan={comparison.after} changed={changed} names={names} />
+        <WeekTable title="Before" plan={comparison.before} changed={changed} names={names} parts={parts} />
+        <WeekTable title="After" plan={comparison.after} changed={changed} names={names} parts={parts} />
       </div>
     </div>
   )
