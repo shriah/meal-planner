@@ -1,5 +1,5 @@
 import { all, is, type PartSlot } from '@/planner';
-import { bringMode, LEVELS, linkRule, mealRule } from '@/rules';
+import { bringMode, linkRule, mealRule, STRENGTH_COST } from '@/rules';
 import type { BaseRecord, ComponentRecord, CurryRecord, ExtraRecord } from '@/types/component';
 import { everyPartMeal, partDishes, ruleIssueNamed, atLeastPicked, eachPlanned, everyPicked, mealsPicked, mostPicked, nonePicked, someWeekPicks, type Pick, everyMealWith, everyMealWithOneOf, idsOf, nearNoRulesCount, neverWith, noHardProblems, notRarerThanNoRules, plannedAtLeast, yieldsTo } from '../expect';
 import type { LegacyPlanSlot } from '@/types/plan';
@@ -842,14 +842,15 @@ const spiceOwner = (name: string) => {
   return { id: d.id, name: d.name, part_id: d.part_id };
 };
 const isHot = (id: number) => SPICE_LIBRARY.dishes.find((d) => d.id === id)?.tags?.[SPICE]?.includes(2) ?? false;
-const STRONGLY = LEVELS.find((l) => l.label === 'Strongly')!.weight;
+/** The firmest soft strength, "Usually". */
+const USUALLY = STRENGTH_COST.usually;
 
 const BREAKFAST_SIDE: CaseRule = { name: 'Breakfast has a Side', spec: { template: 'require', params: { match: is('part', SIDE), min: 1, scope: { meals: ['breakfast'] }, strength: 'must' } } };
 const ONE_SIDE: CaseRule = { name: 'At most one Side per meal', spec: { template: 'limit', params: { match: is('part', SIDE), per: 'meal', max: 1, strength: 'must' } } };
 const DINNER_DESSERT: CaseRule = { name: 'Dinner has a Dessert', spec: { template: 'require', params: { match: is('part', DESSERT), min: 1, scope: { meals: ['dinner'] }, strength: 'must' } } };
 const NO_HOT_BREAKFAST_SIDE: CaseRule = {
   name: 'Avoid Hot Sides at breakfast',
-  spec: { template: 'prefer', params: { match: all(is('part', SIDE), is('tags', HOT), is('meal', 'breakfast')), direction: 'avoid', weight: STRONGLY } },
+  spec: { template: 'exclude', params: { match: all(is('part', SIDE), is('tags', HOT)), scope: { meals: ['breakfast'] }, strength: 'prefer', cost: USUALLY } },
 };
 const noHotBreakfastSide = () => everyPartMeal('No breakfast Side is Hot', (s) => s.meal_slot === 'breakfast', (s) => !partDishes(s, SIDE).some(isHot));
 
@@ -859,7 +860,7 @@ const SPICE_CASES: RuleCase[] = [
     id: 'main-side-dessert-with-spice-level',
     group: 'Pairings',
     name: 'A Main/Side/Dessert library plans with rules on its own parts and its own tag group',
-    why: 'Stage 4 acceptance: a library with no converted part or tag group (Main, Side and Dessert, and a "Spice level" group of Mild and Hot) plans with a rule on a part ("Dinner has a Dessert", Always) and a rule on a tag of a group the user made ("Avoid Hot Sides at breakfast", Strongly). Every dinner holds one Dessert, no breakfast Side is Hot though three of the seven Sides are, and no hard rule is broken. The Side is capped at one per meal (see the known case below for why).',
+    why: 'Stage 4 acceptance: a library with no converted part or tag group (Main, Side and Dessert, and a "Spice level" group of Mild and Hot) plans with a rule on a part ("Dinner has a Dessert", Always) and a rule on a tag of a group the user made ("Avoid Hot Sides at breakfast": never include them at breakfast, Usually). Every dinner holds one Dessert, no breakfast Side is Hot though three of the seven Sides are, and no hard rule is broken. The Side is capped at one per meal; the case below plans the same rule with no cap.',
     library: SPICE_LIBRARY,
     given: () => [BREAKFAST_SIDE, ONE_SIDE],
     rules: () => [DINNER_DESSERT, NO_HOT_BREAKFAST_SIDE],
@@ -873,9 +874,8 @@ const SPICE_CASES: RuleCase[] = [
     kind: 'plan',
     id: 'avoided-dish-in-an-uncapped-required-part',
     group: 'Pairings',
-    name: 'A Strongly avoided Side is swapped out of a breakfast that must have a Side, with no cap on Sides',
-    why: 'Found writing the Stage 4 acceptance case: with no "at most one Side per meal" cap, breakfast must have a Side and Hot Sides are Strongly avoided at breakfast, yet some breakfast keeps a Hot Side while a Mild one would cost less (seed 2: Sunday holds Pepper Fry, soft 126; Cucumber Salad there scores 124). A part with no cap holds many dishes like the extras, and the search only adds or removes such a dish: removing the Hot Side breaks the must, adding a Mild one first costs a second Side, so no single step improves and the search stops on a plateau.',
-    known: 'The search never swaps one dish for another in a part with no cap, so a costly dish in a part a rule requires stays.',
+    name: 'Hot Sides kept out of breakfast at Usually stay out, with no cap on Sides',
+    why: 'Found writing the Stage 4 acceptance case: with no "at most one Side per meal" cap, a Side part holds many dishes like the extras, and the search only adds or removes such a dish, never swaps one. Breakfast must have a Side and Hot Sides are kept out of breakfast at Usually: removing the Hot Side alone breaks the must, so the search must first add a Mild Side at a cost and then remove the Hot one. At Usually the cost of the Hot Side is high enough that it does, and no breakfast keeps a Hot Side. (At Sometimes it does not: a breakfast keeps a Hot Side though a Mild one would cost less.)',
     library: SPICE_LIBRARY,
     given: () => [BREAKFAST_SIDE],
     rules: () => [NO_HOT_BREAKFAST_SIDE],

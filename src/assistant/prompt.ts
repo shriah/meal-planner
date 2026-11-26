@@ -3,6 +3,9 @@
 import { TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
 import type { FieldKey } from '@/planner';
 
+import { TOOL_DECLARATIONS } from './tools';
+import type { Slice } from './retrieve';
+
 /**
  * Fields the assistant may match on. Not the rule editor's `CONDITION_FIELDS`: the assistant's summary names tag groups
  * and values but not their ids, so it cannot yet write a `tags` leaf, and keeps the old tag fields.
@@ -10,8 +13,6 @@ import type { FieldKey } from '@/planner';
 const ASSISTANT_MATCH_FIELDS = [
   'part', 'id', 'category', 'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags', 'frequency',
 ] as const satisfies readonly FieldKey[];
-import { TOOL_DECLARATIONS } from './tools';
-import type { Slice } from './retrieve';
 
 export const REFUSAL = 'I can only help with your rules, dishes and meal plans here; ask me about those.';
 
