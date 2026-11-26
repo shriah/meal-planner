@@ -26,7 +26,7 @@ interface PlanStore {
   stoppedEarly: boolean
   /**
    * How many locks the last load or generation could not keep (a dish gone, or a second dish in the first part).
-   * The board says so once: those locks are let go, and `dismissDroppedLocks` clears the count.
+   * The board says so once: those locks are let go, and `dismissDroppedLocks` clears the count and saves the locks.
    */
   droppedLocks: number
   isGenerating: boolean
@@ -229,7 +229,9 @@ export const usePlanStore = create<PlanStore>((set, get) => {
         const input = await loadPlanningInput()
         const { pins, dropped } = pinsFromLocks(plan, locks, input.library, input.parts)
         const outcome = await generatePlan({ pins })
-        applyOutcome(outcome, currentWeekStart, keptLocks(pins), dropped)
+        // A lock changed meanwhile stays as the user left it.
+        const now = get().locks
+        applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
       } catch {
         set({ isGenerating: false })
       }
@@ -248,7 +250,12 @@ export const usePlanStore = create<PlanStore>((set, get) => {
 
     dismissProblems: () => set({ problemsDismissed: true }),
 
-    dismissDroppedLocks: () => set({ droppedLocks: 0 }),
+    // Dismissing accepts the locks let go on load, so they are saved and the board does not say so again.
+    dismissDroppedLocks: () => {
+      set({ droppedLocks: 0 })
+      const { plan, locks, currentWeekStart, isReadOnly } = get()
+      if (plan && !isReadOnly) saveWeekPlan(currentWeekStart, plan, locks)
+    },
 
     navigateToWeek: async (weekStart: string) => {
       const thisWeek = getISOWeekStart(new Date())

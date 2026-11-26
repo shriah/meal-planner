@@ -171,6 +171,32 @@ describe('plan-store', () => {
       expect(usePlanStore.getState().droppedLocks).toBe(0);
     });
 
+    it('once dismissed, are not counted again when the plan is loaded again', async () => {
+      await saveActivePlan({ plan: makePlan(), locks: await storeTwoBaseLocks() });
+      await usePlanStore.getState().initFromDB();
+      expect(usePlanStore.getState().droppedLocks).toBe(2);
+
+      usePlanStore.getState().dismissDroppedLocks();
+      await vi.waitFor(async () => expect((await db.active_plan.get('current'))?.locks).toEqual({ 'monday-breakfast': [1] }));
+
+      await usePlanStore.getState().initFromDB();
+      expect(usePlanStore.getState().droppedLocks).toBe(0);
+    });
+
+    it('a lock changed while Regenerate runs is kept', async () => {
+      usePlanStore.setState({ plan: makePlan(), locks: { 'monday-breakfast': [1] } });
+      await storeRice();
+      let finish!: () => void;
+      vi.spyOn(planningService, 'generatePlan').mockImplementation(() =>
+        new Promise((resolve) => { finish = () => resolve({ plan: makePlan(), problems: [], ruleIssues: [], paired: [], stoppedEarly: false }); }));
+      const running = usePlanStore.getState().regenerate();
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      usePlanStore.getState().setLock('monday-breakfast', 1, false);
+      finish();
+      await running;
+      expect(usePlanStore.getState().locks).toEqual({});
+    });
+
     it('are counted by a Regenerate, which keeps only the locks it pinned', async () => {
       usePlanStore.setState({ plan: makePlan(), locks: await storeTwoBaseLocks() });
       const spy = vi.spyOn(planningService, 'generatePlan').mockResolvedValue({ plan: makePlan(), problems: [], ruleIssues: [], paired: [], stoppedEarly: false });
@@ -314,6 +340,19 @@ describe('plan-store', () => {
       expect(problems.find(p => p.day === 'monday' && p.meal === 'breakfast' && /Idli/.test(p.message) && /Kootu/.test(p.message))).toBeDefined();
       expect(meal()).toMatchObject({ base_id: ids.idli, curry_id: ids.rasam });
       othersAsBefore(before);
+    }, 10_000);
+
+    it('a curry added beside the one there re-plans the meal and reports the one-curry cap, without failing', async () => {
+      const { ids } = await setup();
+      const spy = vi.spyOn(planningService, 'generatePlan');
+      usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.rasam);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2), { timeout: 5000 });
+      await expect(spy.mock.results[1].value).resolves.toBeDefined();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const lunch = usePlanStore.getState().plan!.slots[0];
+      expect(lunch.parts[P.curry]).toEqual([ids.dal, ids.rasam]);
+      expect(usePlanStore.getState().problems.filter(p => p.level === 'hard').map(p => p.message))
+        .toEqual(['A stored meal holds one curry: on Monday breakfast has 2, must be at most 1']);
     }, 10_000);
 
     it('keeps a locked part beside the pick', async () => {
