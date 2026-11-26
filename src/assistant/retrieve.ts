@@ -80,7 +80,7 @@ export function searchLibrary(message: string, data: AssistantData): ComponentRe
 }
 
 export function namesFor(data: AssistantData): Names {
-  return libraryNames({ dishes: data.library, categories: data.categories, parts: data.parts });
+  return libraryNames({ dishes: data.library, categories: data.categories, parts: data.parts, tagGroups: data.tagGroups });
 }
 
 /** A dish's part, by name. */

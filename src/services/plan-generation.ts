@@ -3,10 +3,11 @@ import {
   bringsWith, broughtScore, buildModel, compareBrought, candidateWeight, chooseCandidate, explain, fromPartSlots, mealBrings, partPosition, planWeek, score, slotIndex, slotPairs,
   MEALS, type Brings, type Justification, type Meal, type ModelInput, type PlanState, type WeekPartPins,
 } from '@/planner';
-import { compileRules, describeSpec, libraryNames, parseSpec, partsOfDishes, type Names, type RuleIssue, type RuleRecord } from '@/rules';
+import { compileRules, describeSpec, libraryNames, parseSpec, partsOfDishes, tagIdsOf, type Names, type RuleIssue, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
+import type { TagGroupRecord } from '@/types/tags';
 import { legacyPartIds, withPart } from '@/db/parts';
 import { mealDishIds } from './meal-order';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
@@ -18,6 +19,8 @@ export interface PlanningInput {
   rules: RuleRecord[];
   /** The library's parts, in meal order. */
   parts: PartRecord[];
+  /** The tag groups, so a rule naming a deleted tag value is skipped. */
+  tagGroups?: TagGroupRecord[];
 }
 
 export interface PlanningOptions {
@@ -79,12 +82,13 @@ function modelFromData(input: PlanningInput) {
     categories: new Set(categories.map((c) => c.id)),
     parts: new Set(parts.map((p) => p.id)),
     partOf: partsOfDishes(library),
+    ...(input.tagGroups && { tags: tagIdsOf(input.tagGroups) }),
     categoryPart: new Map(categories.flatMap((c) => (c.part_id === undefined ? [] : [[c.id, c.part_id] as const]))),
   };
   const { constraints, issues } = compileRules(rules, known, { list: parts, legacy });
   const componentName = new Map(library.map((c) => [c.id, c.name]));
   const partName = new Map(parts.map((p) => [p.id, p.name.toLowerCase()]));
-  const names: Names = libraryNames({ dishes: library, categories, parts });
+  const names: Names = libraryNames({ dishes: library, categories, parts, tagGroups: input.tagGroups });
   const ruleById = new Map(rules.map((r) => [r.id, r]));
 
   /** Rule problems read as the rule's description; anything else keeps the planner's own wording. */

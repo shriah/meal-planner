@@ -6,17 +6,18 @@ import { planFromData, type PlanningInput, type PlanningOptions, type PlanningOu
 
 export async function loadPlanningInput(): Promise<PlanningInput> {
   // Read-only (it runs inside live queries); `runSeed` makes sure the parts exist.
-  const [partRows, stored, categories, rules] = await Promise.all([
+  const [partRows, stored, categories, rules, tagGroups] = await Promise.all([
     db.parts.toArray(),
     db.components.toArray(),
     db.categories.toArray(),
     db.rules.toArray(),
+    db.tag_groups.toArray(),
   ]);
   // A dish saved by a path that did not give it a part is placed by its type.
   const parts = [...partRows].sort((a, b) => a.position - b.position);
   const partOf = legacyPartIds(parts); // throws an Error naming a missing part
   const library = stored.map((c) => withPart(c, partOf));
-  return { library, categories, rules, parts };
+  return { library, categories, rules, parts, tagGroups };
 }
 
 function runInWorker(input: PlanningInput, opts: PlanningOptions): Promise<PlanningOutcome> {

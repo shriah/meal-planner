@@ -50,11 +50,13 @@ interface Named { id: number; name: string }
  * Names for describing rules over a library: dishes, categories and parts by id, with the parts in meal order. The
  * categories of the curry types read before the noun ("lentil curries"), as `curry_category` did.
  */
-export function libraryNames(lib: { dishes: readonly Named[]; categories: readonly (Named & { kind?: string; part_id?: number })[]; parts: readonly Named[] }): Names {
+export function libraryNames(lib: { dishes: readonly Named[]; categories: readonly (Named & { kind?: string; part_id?: number })[]; parts: readonly Named[]; tagGroups?: readonly (Named & { values: readonly Named[] })[] }): Names {
   const dish = new Map(lib.dishes.map((d) => [d.id, d.name]));
   const category = new Map(lib.categories.map((c) => [c.id, c.name]));
   const categoryPart = new Map(lib.categories.flatMap((c) => (c.part_id === undefined ? [] : [[c.id, c.part_id] as const])));
   const part = new Map(lib.parts.map((p) => [p.id, p.name]));
+  const tagGroup = new Map((lib.tagGroups ?? []).map((g) => [g.id, g.name]));
+  const tagValue = new Map((lib.tagGroups ?? []).map((g) => [g.id, new Map(g.values.map((v) => [v.id, v.name]))]));
   const types = new Set(lib.categories.filter((c) => c.kind === 'curry').map((c) => c.id));
   return {
     component: (id) => dish.get(id),
@@ -64,6 +66,8 @@ export function libraryNames(lib: { dishes: readonly Named[]; categories: readon
     category: (id) => category.get(id),
     categoryPart: (id) => categoryPart.get(id),
     categoryIsType: (id) => types.has(id),
+    tag: (group, value) => tagValue.get(group)?.get(value),
+    tagGroup: (group) => tagGroup.get(group),
     ...(lib.parts.length > 0 && { firstPart: lib.parts[0].id }),
   };
 }

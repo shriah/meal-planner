@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { legacyPartIds } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import { addCategory } from '@/services/category-db';
+import { addCategory, getCategoriesByPart } from '@/services/category-db';
 import type { PartRecord } from '@/types/part';
 
 beforeEach(async () => {
@@ -26,5 +26,17 @@ describe('addCategory', () => {
     const stored = await db.categories.get(await addCategory({ part_id: dessert, name: 'Cold' }));
     expect(stored?.part_id).toBe(dessert);
     expect(stored && 'kind' in stored).toBe(false);
+  });
+});
+
+describe('getCategoriesByPart', () => {
+  it('lists the categories of one part by name', async () => {
+    const P = legacyPartIds(await db.parts.toArray());
+    await addCategory({ part_id: P.base, name: 'Wheat' });
+    await addCategory({ part_id: P.base, name: 'Millet' });
+    await addCategory({ part_id: P.extra, name: 'Pickle' });
+    expect((await getCategoriesByPart(P.base)).map((c) => c.name)).toEqual(['Millet', 'Wheat']);
+    expect((await getCategoriesByPart(P.extra)).map((c) => c.name)).toEqual(['Pickle']);
+    expect(await getCategoriesByPart(9999)).toEqual([]);
   });
 });

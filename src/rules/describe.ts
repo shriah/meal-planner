@@ -15,6 +15,10 @@ export interface Names {
   firstPart?: number;
   /** Whether a category names a type of dish, read before the noun ("lentil curries"), as the curry types do. */
   categoryIsType?: (id: number) => boolean;
+  /** A tag value's name within its group. */
+  tag?: (group: number, value: number) => string | undefined;
+  /** A tag group's name. */
+  tagGroup?: (group: number) => string | undefined;
 }
 
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -45,6 +49,25 @@ export const partNames = (ids: readonly unknown[], names: Names): string[] =>
     return name === undefined ? `part #${id}` : pluralNoun(name);
   });
 
+/** A `"<group>:<value>"` tag as its value's name, or "tag #g:v" when it cannot be named. */
+function tagText(value: unknown, names: Names): string {
+  const [group, id] = String(value).split(':').map(Number);
+  return names.tag?.(group, id) ?? `tag #${value}`;
+}
+
+/** Tag values as "Spice level is Hot" or "Spice level is any of Mild, Hot"; values of other groups are told apart. */
+function tagsText(values: readonly unknown[], names: Names): string {
+  const byGroup = new Map<number, string[]>();
+  for (const v of values) {
+    const group = Number(String(v).split(':')[0]);
+    byGroup.set(group, [...(byGroup.get(group) ?? []), tagText(v, names)]);
+  }
+  return [...byGroup].map(([group, vs]) => {
+    const name = names.tagGroup?.(group) ?? `tag group #${group}`;
+    return vs.length === 1 ? `${name} is ${vs[0]}` : `${name} is any of ${vs.join(', ')}`;
+  }).join(' or ');
+}
+
 function valueText(field: string, value: unknown, names: Names): string {
   const id = value as number;
   if (field === 'id') return names.component?.(id) ?? `component #${id}`;
@@ -52,6 +75,7 @@ function valueText(field: string, value: unknown, names: Names): string {
   if (field === 'extra_category_id') return names.extraCategory?.(id) ?? `extra category #${id}`;
   if (field === 'category') return names.category?.(id) ?? `category #${id}`;
   if (field === 'part') return names.part?.(id) ?? `part #${id}`;
+  if (field === 'tags') return tagText(value, names);
   return String(value);
 }
 
@@ -123,6 +147,10 @@ function structural(m: Matcher, names: Names): string {
   if (isLeaf(m)) {
     const vs = (Array.isArray(m.value) ? m.value : [m.value]).map((v) => valueText(m.field, v, names));
     if (m.field === 'id') return m.op === 'neq' ? `anything but ${vs.join(' or ')}` : vs.join(' or ');
+    if (m.field === 'tags') {
+      const text = tagsText(vs.length === 0 ? [] : (Array.isArray(m.value) ? m.value : [m.value]), names);
+      return m.op === 'hasAll' && vs.length > 1 ? text.replace(/ is any of /g, ' includes all of ') : text;
+    }
     const label = FIELDS[m.field].label.toLowerCase();
     if (m.op === 'neq') return `${label} is not ${vs.join(' or ')}`;
     return `${label} ${m.op === 'hasAll' ? 'includes' : 'is'} ${vs.join(m.op === 'hasAll' ? ' and ' : ' or ')}`;

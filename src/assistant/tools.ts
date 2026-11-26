@@ -1,7 +1,7 @@
 // Tool registry for the rules assistant: declarations sent to the model plus a never-throwing dispatcher.
 import { z } from 'zod';
 import { MEALS, type Meal } from '@/planner';
-import { bringMode, describeLink, describeWhen, offersLink, pluralNoun, readLink, describeSpec, linkSlotOf, linkWarnings, missingReferences, parseSpec, partsOfDishes, readOwned, RuleSpecSchema, singleParts, singularNoun, STRENGTH_WORDS, HAND_TEMPLATE_IDS, OWNED_ONLY_TEMPLATES, TYPE_FIELDS, validateDraft, type DishLink, type KnownIds, type LinkStrength, type RuleRecord, type RuleSpec } from '@/rules';
+import { bringMode, describeLink, describeWhen, offersLink, pluralNoun, readLink, describeSpec, linkSlotOf, linkWarnings, missingReferences, parseSpec, partsOfDishes, tagIdsOf, readOwned, RuleSpecSchema, singleParts, singularNoun, STRENGTH_WORDS, HAND_TEMPLATE_IDS, OWNED_ONLY_TEMPLATES, TYPE_FIELDS, validateDraft, type DishLink, type KnownIds, type LinkStrength, type RuleRecord, type RuleSpec } from '@/rules';
 import { explainPlan, missingDishIds, broughtByBase, pairedSides, slotConflicts, type PlanProblem } from '@/services/plan-generation';
 import { mealDishIds, mealRows } from '@/services/meal-order';
 import { FREQUENCIES, type ComponentRecord } from '@/types/component';
@@ -205,12 +205,13 @@ function checkSpec(raw: unknown): { ok: true; spec: RuleSpec } | { ok: false; er
   return { ok: true, spec: r.data };
 }
 
-const knownIds = ({ library, categories, parts }: AssistantData): KnownIds => ({
+const knownIds = ({ library, categories, parts, tagGroups }: AssistantData): KnownIds => ({
   components: new Set(library.map((c) => c.id)),
   categories: new Set(categories.map((c) => c.id)),
   parts: new Set(parts.map((p) => p.id)),
   // A dish saved without a part has the part planning gives it.
   partOf: partsOfDishes(dishesWithParts(library, parts)),
+  tags: tagIdsOf(tagGroups),
 });
 
 const normName = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();

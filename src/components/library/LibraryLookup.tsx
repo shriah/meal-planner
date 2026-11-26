@@ -70,7 +70,7 @@ export function useLibraryLookup(): LibraryLookup {
 
 /** Names for describing links, from the lookup: dishes, every category (curry types read before the noun) and the parts in meal order. */
 export function linkNames(lookup: LibraryLookup): Names {
-  return libraryNames({ dishes: lookup.dishes, categories: lookup.categories, parts: lookup.parts })
+  return libraryNames({ dishes: lookup.dishes, categories: lookup.categories, parts: lookup.parts, tagGroups: lookup.tagGroups })
 }
 
 /** The part a dish is in: its own `part_id`, or for a dish saved without one, the converted part of its type. */

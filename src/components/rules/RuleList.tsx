@@ -6,7 +6,7 @@ import { db } from '@/db/client'
 import { dishesWithParts } from '@/db/parts'
 import { getRules, restoreDefaultRules } from '@/services/food-db'
 import { parseHash, useUrlHash } from '@/lib/hash-target'
-import { describeSpec, groupRules, libraryNames, partsOfDishes, parseSpec, type KnownIds, type Names } from '@/rules'
+import { describeSpec, groupRules, libraryNames, partsOfDishes, tagIdsOf, parseSpec, type KnownIds, type Names } from '@/rules'
 import type { RuleRecord } from '@/db/client'
 import { RuleRow } from './RuleRow'
 import { RuleEmptyState } from './RuleEmptyState'
@@ -23,21 +23,24 @@ export function RuleList() {
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
   // Undefined until loaded, so the defaults (which name parts) are never flagged as referring to missing ones.
   const parts = useLiveQuery(() => db.parts.toArray())
+  const tagGroups = useLiveQuery(() => db.tag_groups.toArray())
   const [query, setQuery] = useState('')
   const [restoreMessage, setRestoreMessage] = useState<string | null>(null)
 
   // Names for descriptions, and the ids that exist, so rules pointing at deleted items are flagged.
   const { names, known } = useMemo(() => {
-    const names: Names = libraryNames({ dishes: components, categories, parts: parts ?? [] })
+    const names: Names = libraryNames({ dishes: components, categories, parts: parts ?? [], tagGroups: tagGroups ?? [] })
     const known: KnownIds = {
       components: new Set(components.map((c) => c.id)),
       categories: new Set(categories.map((c) => c.id)),
       parts: new Set((parts ?? []).map((p) => p.id)),
       // A dish saved without a part has the part planning gives it.
       partOf: partsOfDishes(dishesWithParts(components, parts)),
+      // Undefined until loaded, so a rule is never flagged as naming a missing tag before the groups are read.
+      ...(tagGroups && { tags: tagIdsOf(tagGroups) }),
     }
     return { names, known }
-  }, [components, categories, parts])
+  }, [components, categories, parts, tagGroups])
 
   const groups = useMemo(() => groupRules(rules ?? []), [rules])
 

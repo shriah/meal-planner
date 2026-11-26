@@ -32,3 +32,27 @@ describe('describeScope', () => {
     expect(describeScope(undefined)).toBe('');
   });
 });
+
+describe('tags', () => {
+  const tagNames = {
+    ...names,
+    tagGroup: (g: number) => ({ 5: 'Spice level' })[g],
+    tag: (g: number, v: number) => (g === 5 ? ({ 1: 'Mild', 2: 'Hot' })[v] : undefined),
+  };
+  const t = (m: Parameters<typeof describeMatcher>[0]) => describeMatcher(m, tagNames);
+
+  it('words one value and several', () => {
+    expect(t(is('tags', '5:2'))).toBe('Spice level is Hot');
+    expect(t(oneOf('tags', ['5:1', '5:2']))).toBe('Spice level is any of Mild, Hot');
+  });
+
+  it('names a value or group it cannot find', () => {
+    expect(t(is('tags', '5:9'))).toBe('Spice level is tag #5:9');
+    expect(t(is('tags', '7:1'))).toBe('tag group #7 is tag #7:1');
+  });
+
+  it('keeps values of different groups apart and reads a negation', () => {
+    expect(t(oneOf('tags', ['5:1', '7:1']))).toBe('Spice level is Mild or tag group #7 is tag #7:1');
+    expect(t(not(is('tags', '5:2')))).toBe('not (Spice level is Hot)');
+  });
+});

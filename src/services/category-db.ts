@@ -9,6 +9,11 @@ export async function getCategoriesByKind(kind: CategoryKind): Promise<CategoryR
   return db.categories.where('kind').equals(kind).sortBy('name');
 }
 
+/** The categories of one part, by name. */
+export async function getCategoriesByPart(partId: number): Promise<CategoryRecord[]> {
+  return db.categories.where('part_id').equals(partId).sortBy('name');
+}
+
 /** Every category, of every part, by name. */
 export async function getAllCategories(): Promise<CategoryRecord[]> {
   return db.categories.orderBy('name').toArray();
