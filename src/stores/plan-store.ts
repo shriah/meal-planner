@@ -1,6 +1,6 @@
 'use client'
 import { create } from 'zustand'
-import type { WeeklyPlan, DayOfWeek } from '@/types/plan'
+import type { LegacyWeeklyPlan as WeeklyPlan, DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
 import { getActivePlan } from '@/services/plan-db'
 import { saveWeekPlan, getWeekPlan } from '@/services/plan-db'

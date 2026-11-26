@@ -7,7 +7,7 @@ import {
   COMPONENT_TYPES, CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS,
   type ComponentRecord, type ComponentType,
 } from '@/types/component';
-import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
+import { ALL_DAYS, type DayOfWeek, type LegacyPlanSlot as PlanSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import type { ToolDeclaration } from './gemini';
 import { MAX_LIST_ITEMS } from './limits';
 import { dishesWithParts } from '@/db/parts';

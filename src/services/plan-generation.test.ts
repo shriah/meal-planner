@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { is } from '@/planner';
 import { dayRule, defaultRules, exclusionRule, linkRule as buildLink, type RuleRecord } from '@/rules';
 import type { ComponentRecord } from '@/types/component';
-import type { PlanSlot, WeeklyPlan } from '@/types/plan';
+import type { LegacyPlanSlot as PlanSlot, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { diffPlans, explainPlan, missingDishIds, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
 import { capRecords, TEST_PART_RECORDS, withParts } from './test-input';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';

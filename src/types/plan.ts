@@ -21,7 +21,24 @@ export const ALL_DAYS: DayOfWeek[] = [
   'sunday',
 ];
 
+export type MealKey = `${DayOfWeek}-${MealSlot}`;
+
+/** One meal of a stored plan: the dish ids in each part, keyed by part id. */
 export interface PlanSlot {
+  day: DayOfWeek;
+  meal_slot: MealSlot;
+  parts: Record<number, number[]>;
+}
+
+export interface WeeklyPlan {
+  slots: PlanSlot[];
+}
+
+/** Locked dishes by meal. A locked dish stays when the week is planned again. */
+export type DishLocks = Partial<Record<MealKey, number[]>>;
+
+/** A meal as plans stored it before v25 (one base, curry and subzi, many extras). For upgrades and the rule-case harness. */
+export interface LegacyPlanSlot {
   day: DayOfWeek;
   meal_slot: MealSlot;
   base_id: number;
@@ -30,6 +47,7 @@ export interface PlanSlot {
   extra_ids: number[];
 }
 
-export interface WeeklyPlan {
-  slots: PlanSlot[];
+/** A week of legacy meals. The app still plans and shows this shape until its services read plans by part. */
+export interface LegacyWeeklyPlan {
+  slots: LegacyPlanSlot[];
 }

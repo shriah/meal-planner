@@ -4,7 +4,7 @@ import type { PlanningInput } from '@/services/plan-generation';
 import {
   CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS, type ComponentRecord,
 } from '@/types/component';
-import type { WeeklyPlan } from '@/types/plan';
+import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { MAX_LIST_ITEMS } from './limits';
 
 export interface AssistantData extends PlanningInput {

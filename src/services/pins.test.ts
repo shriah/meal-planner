@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PlanSlot, WeeklyPlan } from '@/types/plan';
+import type { LegacyPlanSlot as PlanSlot, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { pinsForMeal, pinsFromLocks, settleMeal } from './pins';
 
 const plan: WeeklyPlan = {

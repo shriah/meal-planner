@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { db, type RuleRecord } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { legacyPartIds } from '@/db/parts';
 import { linkRule as buildLink } from '@/rules';
 import { usePlanStore } from './plan-store';
 import { saveActivePlan, saveWeekPlan } from '@/services/plan-db';
 import { getISOWeekStart, addWeeks } from '@/services/week-utils';
-import type { WeeklyPlan } from '@/types/plan';
+import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import * as planningService from '@/services/planning';
 import { getParts } from '@/services/parts-db';
 
@@ -77,9 +78,10 @@ describe('plan-store', () => {
     // Wait for async save to complete (setLock fires saveWeekPlan but doesn't await)
     await new Promise(resolve => setTimeout(resolve, 50));
 
+    // Stored by dish: the locked base is held for that meal.
     const record = await db.active_plan.get('current');
     expect(record).toBeDefined();
-    expect(record!.locks['monday-breakfast-base']).toBe(true);
+    expect(record!.locks['monday-breakfast']).toEqual([1]);
   });
 
   it('lockDay sets all 12 lock keys for that day to true', () => {
@@ -310,10 +312,11 @@ describe('plan-store', () => {
 
     await new Promise(resolve => setTimeout(resolve, 50));
 
+    const curry = legacyPartIds(await db.parts.toArray()).curry;
     const record = await db.active_plan.get('current');
     expect(record?.plan.slots.find(
       slot => slot.day === 'monday' && slot.meal_slot === 'lunch',
-    )?.curry_id).toBe(999);
+    )?.parts[curry]).toEqual([999]);
   });
 
   it('regenerate pins locked incompatible curry selections unchanged', async () => {

@@ -10,7 +10,7 @@ import type { PartRecord } from '@/types/part';
 import { legacyPartIds, withPart } from '@/db/parts';
 import { fromLegacySlot, legacySlotCaps, toLegacySlot, toWeekPartPins } from './legacy-slots';
 import type { LegacyPins } from './pins';
-import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
+import { ALL_DAYS, type DayOfWeek, type LegacyPlanSlot as PlanSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
 
 export interface PlanningInput {

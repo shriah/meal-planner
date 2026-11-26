@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { PlanBoard } from './PlanBoard'
 import type { ComponentRecord } from '@/types/component'
-import type { WeeklyPlan } from '@/types/plan'
+import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan'
 import type { PlanProblem, PairedSide } from '@/services/plan-generation'
 import type { RuleIssue } from '@/rules'
 

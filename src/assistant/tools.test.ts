@@ -7,7 +7,7 @@ import type { AssistantData } from './retrieve';
 import { TOOL_DECLARATIONS, problemsForSlot, runTool } from './tools';
 import type { PlanProblem } from '@/services/plan-generation';
 import { dayRule, linkRule as buildLink, HAND_TEMPLATE_IDS } from '@/rules';
-import { ALL_DAYS, type WeeklyPlan } from '@/types/plan';
+import { ALL_DAYS, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { MEALS } from '@/planner';
 import type { ToolContext } from './types';
 import { withParts } from '@/services/test-input';

@@ -7,7 +7,7 @@ import {
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
-import type { WeeklyPlan } from '@/types/plan';
+import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { planFromData } from '@/services/plan-generation';
 import * as legacy from './legacy-rules';
 import { convertRuleSpec, curryTypesNamed, type ConvertRulesContext } from './rules-over-parts';

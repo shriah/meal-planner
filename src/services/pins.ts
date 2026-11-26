@@ -1,7 +1,7 @@
 // Turns the locked parts of a plan into pins, so a re-plan keeps them and plans around them. Pins keep today's
 // shape (base, curry, subzi, extras); the planner gets them by part through `toWeekPartPins`.
 import type { Day, Meal } from '@/planner';
-import type { DayOfWeek, PlanSlot, WeeklyPlan } from '@/types/plan';
+import type { DayOfWeek, LegacyPlanSlot as PlanSlot, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import type { MealSlot } from '@/types/preferences';
 import type { PairedSide } from './plan-generation';
 

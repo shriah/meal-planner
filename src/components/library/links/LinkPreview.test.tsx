@@ -11,7 +11,7 @@ import { saveActivePlan } from '@/services/plan-db';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
 import { usePlanStore } from '@/stores/plan-store';
 import type { ComponentRecord } from '@/types/component';
-import type { WeeklyPlan } from '@/types/plan';
+import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { LinkPreview } from './LinkPreview';
 
 const dish = (id: number, name: string, componentType: string) =>

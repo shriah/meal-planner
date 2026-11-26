@@ -2,7 +2,8 @@
 import type { LegacyParts } from '@/db/parts';
 import type { CountConstraint, PartPins, PartSlot, PlannerPart, WeekPartPins } from '@/planner';
 import type { LegacyPins, SlotPins } from './pins';
-import type { PlanSlot } from '@/types/plan';
+import type { LegacyPlanSlot } from '@/types/plan';
+import { upgradeSlot } from '@/db/plan-upgrade';
 
 /**
  * Built-in caps that hold the Curry and Subzi parts to one dish per meal whatever the user's rules say, since a stored
@@ -20,7 +21,7 @@ export function legacySlotCaps(parts: readonly PlannerPart[], legacy: LegacyPart
 }
 
 /** A legacy slot holds one dish in Base, Curry and Subzi and many extras. Throws when a part slot does not fit. */
-export function toLegacySlot(s: PartSlot, legacy: LegacyParts): PlanSlot {
+export function toLegacySlot(s: PartSlot, legacy: LegacyParts): LegacyPlanSlot {
   const one = (partId: number, required: boolean): number | undefined => {
     const ids = s.parts[partId] ?? [];
     if (ids.length > 1) throw new Error(`a legacy slot holds one dish in part ${partId}, got ${ids.length}`);
@@ -39,17 +40,8 @@ export function toLegacySlot(s: PartSlot, legacy: LegacyParts): PlanSlot {
   };
 }
 
-export function fromLegacySlot(s: PlanSlot, legacy: LegacyParts): PartSlot {
-  return {
-    day: s.day,
-    meal_slot: s.meal_slot,
-    parts: {
-      [legacy.base]: [s.base_id],
-      [legacy.curry]: s.curry_id === undefined ? [] : [s.curry_id],
-      [legacy.subzi]: s.subzi_id === undefined ? [] : [s.subzi_id],
-      [legacy.extra]: [...s.extra_ids],
-    },
-  };
+export function fromLegacySlot(s: LegacyPlanSlot, legacy: LegacyParts): PartSlot {
+  return upgradeSlot(s, legacy);
 }
 
 /** Pins by part: `undefined` is free, `null` curry or subzi is locked empty, extras lock to their list. */

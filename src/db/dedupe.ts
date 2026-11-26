@@ -1,6 +1,6 @@
 // Merging duplicate categories and dishes (a library seeded twice holds two of each). The lowest id is kept;
 // everything that pointed at a removed copy is pointed at the kept one instead.
-import type { PlanSlot } from '@/types/plan';
+import type { LegacyPlanSlot } from '@/types/plan';
 
 /** Removed id → kept id, for rows that share a key; the lowest id in each group is kept. */
 export function duplicateIds<T extends { id: number }>(rows: readonly T[], key: (row: T) => string): Map<number, number> {
@@ -16,7 +16,7 @@ export function duplicateIds<T extends { id: number }>(rows: readonly T[], key: 
 }
 
 /** A copy of plan slots with every dish id mapped through `map`. */
-export function remapSlots(slots: readonly PlanSlot[], map: Map<number, number>): PlanSlot[] {
+export function remapSlots(slots: readonly LegacyPlanSlot[], map: Map<number, number>): LegacyPlanSlot[] {
   const one = (id: number | undefined) => (id === undefined ? id : map.get(id) ?? id);
   return slots.map((s) => ({
     ...s,

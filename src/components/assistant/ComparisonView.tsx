@@ -2,7 +2,7 @@
 
 import { DAYS, MEALS } from '@/planner'
 import type { Comparison } from '@/assistant/types'
-import type { PlanSlot, WeeklyPlan } from '@/types/plan'
+import type { LegacyPlanSlot as PlanSlot, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan'
 import { cn } from '@/lib/utils'
 
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)

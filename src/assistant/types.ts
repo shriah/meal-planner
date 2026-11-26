@@ -3,7 +3,7 @@ import type { Meal } from '@/planner';
 import type { DishLink, Draft, RuleSpecInput } from '@/rules';
 import type { PlanProblem } from '@/services/plan-generation';
 import type { ComponentRecord, ComponentType } from '@/types/component';
-import type { DayOfWeek, WeeklyPlan } from '@/types/plan';
+import type { DayOfWeek, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import type { AssistantData } from './retrieve';
 
 export type SlotChange = { day: DayOfWeek; meal: Meal; before: string; after: string; touchedByRule: boolean };
