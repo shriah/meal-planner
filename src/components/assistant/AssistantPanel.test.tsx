@@ -11,7 +11,7 @@ import { GeminiError, type GeminiCall, type GeminiEvent } from '@/assistant/gemi
 import { getApiKey, setApiKey } from '@/assistant/key-store';
 import { EMPTY_REPLY_TEXT } from '@/assistant/agent';
 import { MAX_INPUT_CHARS } from '@/assistant/limits';
-import { saveActivePlan } from '@/services/plan-db';
+import { saveLegacyActivePlan as saveActivePlan } from '@/stores/legacy-plan';
 import { usePlanStore } from '@/stores/plan-store';
 import { AssistantPanel } from './AssistantPanel';
 

@@ -9,7 +9,7 @@ import { MAX_INPUT_CHARS, clampMessage, createRateLimiter } from '@/assistant/li
 import type { AssistantData } from '@/assistant/retrieve'
 import type { AssistantEffect } from '@/assistant/types'
 import { loadPlanningInput } from '@/services/planning'
-import { pinsFromLocks } from '@/services/pins'
+import { legacyPinsFromLocks } from '@/stores/legacy-plan'
 import { usePlanStore } from '@/stores/plan-store'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -72,7 +72,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
       const { plan, locks } = usePlanStore.getState()
       const data: AssistantData = plan ? { ...input, plan } : input
       setNames(new Map(input.library.map((c) => [c.id, c.name])))
-      const compare = makeCompare(data, plan ? pinsFromLocks(plan, locks) : undefined)
+      const compare = makeCompare(data, plan ? legacyPinsFromLocks(plan, locks, input) : undefined)
       const events = runAssistant(
         { message, history: history.current, data, apiKey, signal: controller.signal },
         { gemini, limiter: limiter.current, compare },

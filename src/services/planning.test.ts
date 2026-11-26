@@ -8,6 +8,10 @@ import { addRule } from '@/services/food-db';
 import { planFromData, slotConflicts } from './plan-generation';
 import { generatePlan, loadPlanningInput } from './planning';
 import { getParts } from '@/services/parts-db';
+import { legacyPartIds } from '@/db/parts';
+
+/** The stored converted parts' ids, by legacy name. */
+const partIds = async () => legacyPartIds(await getParts());
 
 // The converted parts by place, 1 to 4 (Base, Curry, Subzi, Extras), as link targets.
 const LINK_TARGET = {
@@ -38,14 +42,16 @@ describe('generatePlan (seeded database, in-thread)', () => {
     const riceId = categories.find((c) => c.name === 'rice-based')!.id;
     const components = await db.components.toArray();
     const riceBases = new Set(components.filter((c) => c.base_category_id === riceId).map((c) => c.id));
-    for (const slot of outcome.plan.slots.filter((s) => riceBases.has(s.base_id))) expect(slot.meal_slot).toBe('lunch');
+    const P = await partIds();
+    for (const slot of outcome.plan.slots.filter((s) => riceBases.has(s.parts[P.base][0]))) expect(slot.meal_slot).toBe('lunch');
   });
 
   it('keeps locked choices and plans around them', async () => {
     await runSeed();
     const idli = (await db.components.toArray()).find((c) => c.name === 'Idli')!;
-    const outcome = await generatePlan({ seed: 2, pins: { 'friday-breakfast': { base_id: idli.id } } });
-    expect(outcome.plan.slots.find((s) => s.day === 'friday' && s.meal_slot === 'breakfast')?.base_id).toBe(idli.id);
+    const P = await partIds();
+    const outcome = await generatePlan({ seed: 2, pins: { 'friday-breakfast': { [P.base]: [idli.id] } } });
+    expect(outcome.plan.slots.find((s) => s.day === 'friday' && s.meal_slot === 'breakfast')?.parts[P.base]).toEqual([idli.id]);
   });
 });
 
@@ -57,7 +63,7 @@ describe('planFromData', () => {
     await addRule({ name: 'No Idli', enabled: true, created_at: '', spec: { template: 'exclude', params: { match: is('id', idli.id) } } });
     await addRule({ name: 'Ghost rule', enabled: true, created_at: '', spec: { template: 'exclude', params: { match: is('id', 4242) } } });
 
-    const outcome = planFromData(await loadPlanningInput(), { seed: 3, pins: { 'monday-breakfast': { base_id: idli.id } } });
+    const outcome = planFromData(await loadPlanningInput(), { seed: 3, pins: { 'monday-breakfast': { [(await partIds()).base]: [idli.id] } } });
 
     expect(outcome.problems.filter((p) => p.level === 'hard')).toEqual([
       expect.objectContaining({
@@ -88,7 +94,7 @@ describe('planFromData', () => {
     });
     const input = await loadPlanningInput();
     const extras = input.library.filter((c) => c.componentType === 'extra').map((c) => c.id);
-    const outcome = planFromData(input, { seed: 4, pins: { 'monday-lunch': { extra_ids: extras.slice(0, 2) } } });
+    const outcome = planFromData(input, { seed: 4, pins: { 'monday-lunch': { [legacyPartIds(input.parts).extra]: extras.slice(0, 2) } } });
     expect(outcome.problems).toContainEqual(expect.objectContaining({ level: 'hard', day: 'monday', meal: 'lunch', reason: 'Extras: at most 1 per meal at lunch', message: 'Extras: at most 1 per meal at lunch — Monday lunch' }));
   });
 });
@@ -133,9 +139,10 @@ describe('loadPlanningInput parts', () => {
 describe('sides', () => {
   it('leaves curries, subzis and extras out unless a rule asks for them', async () => {
     await runSeed();
+    const P = await partIds();
     for (const seed of [1, 2]) {
       const { plan } = await generatePlan({ seed });
-      expect(plan.slots.filter((s) => s.curry_id || s.subzi_id || s.extra_ids.length)).toEqual([]);
+      expect(plan.slots.filter((s) => s.parts[P.curry].length || s.parts[P.subzi].length || s.parts[P.extra].length)).toEqual([]);
     }
   });
 
@@ -146,12 +153,13 @@ describe('sides', () => {
     const sambar = library.find((c) => c.name === 'Sambar')!;
     await addRule({ name: 'Sambar with Dosa', enabled: true, created_at: '', spec: { template: 'require_with', params: { when: is('id', dosa.id), components: [sambar.id], strength: 'must' } } });
 
-    const { plan } = await generatePlan({ seed: 1, pins: { 'monday-breakfast': { base_id: dosa.id } } });
+    const P = await partIds();
+    const { plan } = await generatePlan({ seed: 1, pins: { 'monday-breakfast': { [P.base]: [dosa.id] } } });
     for (const slot of plan.slots) {
-      if (slot.base_id === dosa.id) expect(slot.curry_id).toBe(sambar.id);
-      else expect(slot.curry_id).toBeUndefined();
-      expect(slot.subzi_id).toBeUndefined();
-      expect(slot.extra_ids).toEqual([]);
+      if (slot.parts[P.base][0] === dosa.id) expect(slot.parts[P.curry]).toEqual([sambar.id]);
+      else expect(slot.parts[P.curry]).toEqual([]);
+      expect(slot.parts[P.subzi]).toEqual([]);
+      expect(slot.parts[P.extra]).toEqual([]);
     }
   });
 });
@@ -164,10 +172,11 @@ describe('served with', () => {
     const sambar = library.find((c) => c.name === 'Sambar')!;
     await db.rules.add({ ...await linkRule(sambar, { mode: 'serve', target: LINK_TARGET.base_dish, values: [dosa.id] }), enabled: true, created_at: '' });
 
-    const { plan } = await generatePlan({ seed: 1, pins: { 'monday-breakfast': { base_id: dosa.id } } });
-    const dosaMeals = plan.slots.filter((s) => s.base_id === dosa.id);
+    const P = await partIds();
+    const { plan } = await generatePlan({ seed: 1, pins: { 'monday-breakfast': { [P.base]: [dosa.id] } } });
+    const dosaMeals = plan.slots.filter((s) => s.parts[P.base][0] === dosa.id);
     expect(dosaMeals.length).toBeGreaterThan(0);
-    for (const slot of dosaMeals) expect(slot.curry_id).toBe(sambar.id);
+    for (const slot of dosaMeals) expect(slot.parts[P.curry]).toEqual([sambar.id]);
   });
 });
 
@@ -186,15 +195,16 @@ describe('links to specific dishes', () => {
     // Sides are left out unless a rule asks for them, so ask for this curry wherever it fits.
     await addRule({ name: 'This curry when it fits', enabled: true, created_at: now, spec: { template: 'require', params: { match: is('id', curry.id), strength: 'prefer' } } });
 
+    const P = legacyPartIds(input.parts);
     let seen = 0;
     for (const seed of [1, 2, 3]) {
       const { plan, problems } = await generatePlan({ seed });
       expect(problems.filter((p) => p.level === 'hard')).toEqual([]);
-      const withCurry = plan.slots.filter((s) => s.curry_id === curry.id);
+      const withCurry = plan.slots.filter((s) => s.parts[P.curry].includes(curry.id));
       seen += withCurry.length;
       for (const slot of withCurry) {
-        expect(slot.base_id).toBe(onlyBase.id);
-        expect(slot.extra_ids).not.toContain(avoided.id);
+        expect(slot.parts[P.base]).toEqual([onlyBase.id]);
+        expect(slot.parts[P.extra]).not.toContain(avoided.id);
       }
     }
     expect(seen).toBeGreaterThan(0);
@@ -208,10 +218,11 @@ describe('slotConflicts', () => {
     const { plan } = planFromData(input, { seed: 1 });
     const byName = (name: string) => input.library.find((c) => c.name === name)!.id;
     const riceId = input.categories.find((c) => c.name === 'rice-based')!.id;
+    const P = legacyPartIds(input.parts);
     const riceLunch = plan.slots.find((s) => s.meal_slot === 'lunch'
-      && input.library.find((c) => c.id === s.base_id)?.base_category_id === riceId)!;
+      && input.library.find((c) => c.id === s.parts[P.base][0])?.base_category_id === riceId)!;
 
-    const conflicts = slotConflicts(input, plan, riceLunch.day, 'lunch', 'curry', [byName('Sambar'), byName('Chole'), byName('Rasam')]);
+    const conflicts = slotConflicts(input, plan, riceLunch.day, 'lunch', P.curry, [byName('Sambar'), byName('Chole'), byName('Rasam')], riceLunch.parts[P.curry][0]);
 
     expect([...conflicts.keys()]).toEqual([byName('Chole'), byName('Rasam')]);
     expect(conflicts.get(byName('Chole'))).toEqual([
@@ -224,11 +235,12 @@ describe('slotConflicts', () => {
     const input = await loadPlanningInput();
     const { plan } = planFromData(input, { seed: 1 });
     const chole = input.library.find((c) => c.name === 'Chole')!.id;
-    const riceLunch = plan.slots.find((s) => s.meal_slot === 'lunch' && input.library.find((c) => c.id === s.base_id)?.base_category_id === input.categories.find((c) => c.name === 'rice-based')!.id)!;
-    const reasons = slotConflicts(input, plan, riceLunch.day, 'lunch', 'curry', [chole]).get(chole)!.map((p) => p.reason);
+    const P = legacyPartIds(input.parts);
+    const riceLunch = plan.slots.find((s) => s.meal_slot === 'lunch' && input.library.find((c) => c.id === s.parts[P.base][0])?.base_category_id === input.categories.find((c) => c.name === 'rice-based')!.id)!;
+    const reasons = slotConflicts(input, plan, riceLunch.day, 'lunch', P.curry, [chole], riceLunch.parts[P.curry][0]).get(chole)!.map((p) => p.reason);
     expect(reasons).toEqual(['Chole only with bread-based bases']);
 
-    const broken = planFromData(input, { seed: 2, pins: { 'monday-lunch': { curry_id: input.library.filter((c) => c.componentType === 'curry')[0].id, subzi_id: input.library.find((c) => c.componentType === 'base')!.id } } });
+    const broken = planFromData(input, { seed: 2, pins: { 'monday-lunch': { [P.curry]: [input.library.filter((c) => c.componentType === 'curry')[0].id], [P.subzi]: [input.library.find((c) => c.componentType === 'base')!.id] } } });
     const builtin = broken.problems.find((p) => p.reason === 'Component used in the wrong role');
     expect(builtin?.message).toContain('has 1, must be at most 0');
     for (const p of broken.problems.filter((p) => p.ruleId !== undefined)) expect(p.message, p.reason).not.toMatch(/must be|should be|has \d/);

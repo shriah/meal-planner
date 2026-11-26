@@ -7,7 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ownedChanges } from '@/rules';
-import { saveActivePlan } from '@/services/plan-db';
+import { saveLegacyActivePlan as saveActivePlan } from '@/stores/legacy-plan';
+import { legacyPartIds } from '@/db/parts';
+import { upgradeSlot } from '@/db/plan-upgrade';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
 import { usePlanStore } from '@/stores/plan-store';
 import type { ComponentRecord } from '@/types/component';
@@ -25,7 +27,8 @@ function stubRun() {
   const run = async (input: PlanningInput, opts: PlanningOptions): Promise<PlanningOutcome> => {
     calls.push({ input, opts });
     const excluded = input.rules.some((r) => r.owner_component_id === 2 && r.spec.template === 'exclude');
-    return { plan: week(excluded ? 3 : 2), problems: [], ruleIssues: [], paired: [], stoppedEarly: false } as PlanningOutcome;
+    const plan = { slots: week(excluded ? 3 : 2).slots.map((s) => upgradeSlot(s, legacyPartIds(input.parts))) };
+    return { plan, problems: [], ruleIssues: [], paired: [], stoppedEarly: false };
   };
   return { run, calls };
 }
@@ -59,7 +62,7 @@ describe('LinkPreview', () => {
     expect(screen.getByRole('table', { name: 'Before' })).toHaveTextContent('Pulao, Paneer');
     expect(screen.getByText(/1 meal changes/)).toBeInTheDocument();
     expect(calls).toHaveLength(2);
-    expect(calls[0].opts.pins).toEqual({ 'monday-lunch': { base_id: 1 } });
+    expect(calls[0].opts.pins).toEqual({ 'monday-lunch': { [legacyPartIds(await db.parts.toArray()).base]: [1] } });
     expect(calls[1].input.rules.some((r) => r.id === -1)).toBe(true);
   });
 

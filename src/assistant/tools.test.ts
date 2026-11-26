@@ -394,7 +394,7 @@ describe('simulate_with_rule', () => {
   const spec = { template: 'exclude', params: { match: is('id', 2) } };
   const slot = (i: number) => ({ day: 'monday' as const, meal: 'lunch' as const, before: `A${i}`, after: `B${i}`, touchedByRule: i % 2 === 0 });
   const comparison = (n: number) => {
-    const plan: WeeklyPlan = { slots: [] };
+    const plan = { slots: [] };
     return { before: plan, after: plan, changes: Array.from({ length: n }, (_, i) => slot(i)), identical: n === 0, worse: false, newHardProblems: [] };
   };
   const withCompare = (n: number, calls: unknown[] = []): ToolContext => ({

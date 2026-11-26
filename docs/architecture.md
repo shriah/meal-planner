@@ -238,8 +238,10 @@ comes. A curry, subzi or extra may also be
 **served with** specific dishes or categories of a higher part (`serve:<target>`, a `require_with` rule the dish owns): whenever one of them
 is in the meal, the dish is added. Served with the first part is how a side is added to a base (see Stage 3a for the part-based shapes). The planner plans a base together with
 its served-with dishes (see **Pairings as units** below); picking a base by hand on the plan re-plans only that meal through the
-planner: `pinsForMeal` in `src/services/pins.ts` pins every other meal exactly (and holds a part empty with `null` in
-`SlotPins`), so the meal's sides follow every rule and locked parts stay. The re-plan is applied only if the meal is still as
+planner: `pinsForMeal` in `src/services/pins.ts` pins every other meal exactly, every part (a part with no dish pinned
+to `[]`), so the meal's sides follow every rule and locked dishes stay. Pins and locks work by part and dish
+(`pinsFromLocks` groups each locked dish by the part it is in now); the store still holds legacy meals and role locks
+and converts at its edge (`src/stores/legacy-plan.ts`) until the board holds plans by part. The re-plan is applied only if the meal is still as
 picked, and a replaced base takes the sides it brought with it.
 
 Strength is one set of words, `STRENGTH_WORDS` in `src/rules/levels.ts`: **Always** (`must`), **Usually**, **Often** and

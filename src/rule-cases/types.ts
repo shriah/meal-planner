@@ -1,7 +1,7 @@
 // The rule case model: a situation written in code (dishes, stored-style rules, the outcome it must
 // produce). Cases cover the rule engine and the planner only; nothing here touches app UI code.
 import type { Justification, PartSlot, PlannerPart } from '@/planner';
-import type { LegacyPins } from '@/services/pins';
+import type { LegacyPins } from '@/services/legacy-slots';
 import type { LegacyPlanSlot } from '@/types/plan';
 import type { RuleIssue, RuleRecord } from '@/rules';
 import type { DishWithPart } from '@/db/parts';

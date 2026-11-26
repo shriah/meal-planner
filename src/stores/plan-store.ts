@@ -2,13 +2,18 @@
 import { create } from 'zustand'
 import type { LegacyWeeklyPlan as WeeklyPlan, DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
-import { getActivePlan } from '@/services/plan-db'
-import { saveWeekPlan, getWeekPlan } from '@/services/plan-db'
 import { getISOWeekStart, addWeeks, formatWeekLabel } from '@/services/week-utils'
 import { generatePlan, loadPlanningInput } from '@/services/planning'
-import { pairedSides, type PlanningOutcome, type PlanProblem, type PairedSide } from '@/services/plan-generation'
-import { pinsForMeal, pinsFromLocks, settleMeal, type MealPick } from '@/services/pins'
-import type { RuleIssue } from '@/rules'
+import { pairedSides, type PlanProblem, type PairedSide } from '@/services/plan-generation'
+import { mealPins, pinsForMeal, settleMeal, type MealPick } from '@/services/pins'
+import { singleParts, type RuleIssue } from '@/rules'
+import { legacyPartIds } from '@/db/parts'
+import { upgradeLocks, upgradeSlot } from '@/db/plan-upgrade'
+import { toPartPlan } from '@/services/legacy-slots'
+import {
+  getLegacyActivePlan as getActivePlan, getLegacyWeekPlan as getWeekPlan, legacyPinsFromLocks, saveLegacyWeekPlan as saveWeekPlan,
+  storedLegacyParts, toLegacyOutcome, type LegacyOutcome,
+} from './legacy-plan'
 import type { ExportPlanPayload } from '@/services/export-template'
 
 type LockableComponent = 'base' | 'curry' | 'subzi' | 'extras'
@@ -49,7 +54,7 @@ const ALL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner']
 const ALL_LOCKABLE: LockableComponent[] = ['base', 'curry', 'subzi', 'extras']
 
 export const usePlanStore = create<PlanStore>((set, get) => {
-  function applyOutcome(outcome: PlanningOutcome, weekStart: string) {
+  function applyOutcome(outcome: LegacyOutcome, weekStart: string) {
     set({ plan: outcome.plan, problems: outcome.problems, ruleIssues: outcome.ruleIssues, paired: outcome.paired, stoppedEarly: outcome.stoppedEarly, isGenerating: false })
     saveWeekPlan(weekStart, outcome.plan, get().locks)
   }
@@ -60,7 +65,8 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     if (!plan) return
     let paired: PairedSide[]
     try {
-      paired = pairedSides(await loadPlanningInput(), plan)
+      const input = await loadPlanningInput()
+      paired = pairedSides(input, toPartPlan(plan, legacyPartIds(input.parts)))
     } catch {
       return
     }
@@ -72,23 +78,33 @@ export const usePlanStore = create<PlanStore>((set, get) => {
   // A dish picked by hand re-plans its meal with the pick pinned, so the dishes it brings follow every rule. Other
   // meals and locked parts stay. A picked base frees the meal's other parts. Any other pick keeps them as they were
   // and adds only what the pick brings: a first pass finds what it brings, a second pins the meal as settled.
-  async function replanMeal(day: DayOfWeek, slot: MealSlot, pick: MealPick) {
+  async function replanMeal(day: DayOfWeek, slot: MealSlot, part: LockableComponent, id: number) {
     const { plan, locks, currentWeekStart } = get()
     if (!plan) return
     const i = plan.slots.findIndex(s => s.day === day && s.meal_slot === slot)
     // The meal as picked by hand: any later change to it (or a whole new plan) makes this re-plan stale.
     const picked = plan.slots[i]
     if (!picked) return
-    let outcome: PlanningOutcome
+    let outcome: LegacyOutcome
     try {
-      outcome = await generatePlan({ pins: pinsForMeal(plan, locks, day, slot, pick) })
-      if (pick.part !== 'base') {
-        const prefix = `${day}-${slot}`
-        const found = outcome.plan.slots.find(s => s.day === day && s.meal_slot === slot)
-        const settled = found ? settleMeal(picked, pick, found, outcome.paired) : picked
-        const held = { ...locks, [`${prefix}-curry`]: true, [`${prefix}-subzi`]: true, [`${prefix}-extras`]: true }
-        outcome = await generatePlan({ pins: pinsForMeal({ slots: plan.slots.map((s, j) => (j === i ? settled : s)) }, held, day, slot) })
+      // Bridge: the store holds legacy meals and role locks; pins and plans work by part and dish locks.
+      const input = await loadPlanningInput()
+      const legacy = legacyPartIds(input.parts)
+      const byPart = toPartPlan(plan, legacy)
+      const dishLocks = upgradeLocks(locks, plan.slots)
+      const key = `${day}-${slot}` as const
+      // The swap already put the pick in its part, so the pick is added to what is locked there.
+      const pick: MealPick = { part: legacy[part === 'extras' ? 'extra' : part], id }
+      let found = await generatePlan({ pins: pinsForMeal(byPart, dishLocks, input.library, input.parts, key, pick) })
+      if (part !== 'base') {
+        const meal = found.plan.slots.find(s => s.day === day && s.meal_slot === slot)
+        const mine = upgradeSlot(picked, legacy)
+        const settled = meal ? settleMeal(mine, pick, meal, found.paired, singleParts(input.parts, input.rules)) : mine
+        // The second pass holds the settled meal exactly, every part.
+        const settledPlan = { slots: byPart.slots.map((s, j) => (j === i ? settled : s)) }
+        found = await generatePlan({ pins: { ...pinsForMeal(settledPlan, dishLocks, input.library, input.parts, key), [key]: mealPins(settled, input.parts) } })
       }
+      outcome = toLegacyOutcome(found, legacy)
     } catch {
       return
     }
@@ -184,7 +200,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       const newPlan = { slots: updatedSlots }
       set({ plan: newPlan, paired: get().paired.filter(p => !(p.day === day && p.meal === slot)) })
       saveWeekPlan(currentWeekStart, newPlan, locks)
-      void replanMeal(day, slot, { part: componentType, id: componentId })
+      void replanMeal(day, slot, componentType, componentId)
     },
 
     regenerate: async () => {
@@ -193,7 +209,9 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       set({ isGenerating: true, problemsDismissed: false })
       try {
         // Locked parts of the current plan are pinned: the planner keeps them and plans around them.
-        applyOutcome(await generatePlan({ pins: pinsFromLocks(plan, locks) }), currentWeekStart)
+        const input = await loadPlanningInput()
+        const outcome = await generatePlan({ pins: legacyPinsFromLocks(plan, locks, input) })
+        applyOutcome(toLegacyOutcome(outcome, legacyPartIds(input.parts)), currentWeekStart)
       } catch {
         set({ isGenerating: false })
       }
@@ -203,7 +221,8 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       const currentWeekStart = get().currentWeekStart
       set({ isGenerating: true, problemsDismissed: false })
       try {
-        applyOutcome(await generatePlan(), currentWeekStart)
+        const outcome = await generatePlan()
+        applyOutcome(toLegacyOutcome(outcome, await storedLegacyParts()), currentWeekStart)
       } catch {
         set({ isGenerating: false })
       }

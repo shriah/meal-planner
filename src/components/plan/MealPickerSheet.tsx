@@ -12,6 +12,8 @@ import { filterComponents } from '@/lib/filter-components'
 import { usePlanStore } from '@/stores/plan-store'
 import { loadPlanningInput } from '@/services/planning'
 import { slotConflicts, type PlanProblem } from '@/services/plan-generation'
+import { toPartPlan, withPartEmptied } from '@/services/legacy-slots'
+import { legacyPartIds } from '@/db/parts'
 import type { DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
 import type { ComponentType, DietaryTag, RegionalTag } from '@/types/component'
@@ -65,10 +67,13 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, componentType }
   // Choices that would break a hard rule in this plan are still offered, as overrides.
   // Scored over every component, not the filtered list, so typing in search does not re-score.
   const conflicts = useMemo(
-    () => (planningInput && plan && components
-      ? slotConflicts(planningInput, plan, day, slot, componentType, components.map(c => c.id))
-      : new Map<number, PlanProblem[]>()),
-    [planningInput, plan, components, day, slot, componentType],
+    () => {
+      if (!planningInput || !plan || !components || partId === undefined) return new Map<number, PlanProblem[]>()
+      // Bridge until the board holds plans by part: a pick here takes the place of the whole part.
+      const byPart = withPartEmptied(toPartPlan(plan, legacyPartIds(planningInput.parts)), `${day}-${slot}`, partId, planningInput.parts[0].id)
+      return slotConflicts(planningInput, byPart, day, slot, partId, components.map(c => c.id))
+    },
+    [planningInput, plan, components, day, slot, partId],
   )
 
   const sections = useMemo(() => {

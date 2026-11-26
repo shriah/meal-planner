@@ -2,7 +2,7 @@
 
 import { DAYS, MEALS } from '@/planner'
 import type { Comparison } from '@/assistant/types'
-import type { LegacyPlanSlot as PlanSlot, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan'
+import type { PlanSlot, WeeklyPlan } from '@/types/plan'
 import { cn } from '@/lib/utils'
 
 const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
@@ -10,7 +10,8 @@ const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 function slotText(slot: PlanSlot | undefined, names: Map<number, string>): string {
   if (!slot) return '—'
   const name = (id: number) => names.get(id) ?? `#${id}`
-  const ids = [slot.base_id, slot.curry_id, slot.subzi_id, ...slot.extra_ids].filter((id): id is number => id !== undefined)
+  // Bridge until Task 6: every part's dishes, in part-id order (the converted parts' order).
+  const ids = Object.keys(slot.parts).map(Number).sort((a, b) => a - b).flatMap((part) => slot.parts[part])
   return ids.map(name).join(', ') || '—'
 }
 

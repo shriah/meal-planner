@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { upgradeLocks, upgradeSlot } from './plan-upgrade';
+import { roleLocksOf, upgradeLocks, upgradeSlot } from './plan-upgrade';
 import type { LegacyPlanSlot } from '@/types/plan';
 
 const LEGACY = { base: 1, curry: 2, subzi: 3, extra: 4 };
@@ -30,5 +30,18 @@ describe('upgradeLocks', () => {
 
   it('drops a key whose meal has no slot', () => {
     expect(upgradeLocks({ 'tuesday-dinner-base': true }, [slot()])).toEqual({});
+  });
+});
+
+describe('roleLocksOf', () => {
+  it('locks a role when it holds a dish and every dish it holds is locked', () => {
+    const s = slot({ curry_id: 7, extra_ids: [20, 21] });
+    expect(roleLocksOf({ 'monday-lunch': [1, 7, 20] }, [s])).toEqual({ 'monday-lunch-base': true, 'monday-lunch-curry': true });
+  });
+
+  it('gives back the role locks upgradeLocks took, except a lock on an empty role', () => {
+    const s = slot({ curry_id: 7, extra_ids: [20] });
+    const roles = { 'monday-lunch-curry': true, 'monday-lunch-extras': true, 'monday-lunch-subzi': true };
+    expect(roleLocksOf(upgradeLocks(roles, [s]), [s])).toEqual({ 'monday-lunch-curry': true, 'monday-lunch-extras': true });
   });
 });

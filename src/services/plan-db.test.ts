@@ -4,8 +4,7 @@ import { saveActivePlan, getActivePlan } from '@/services/plan-db';
 import { saveWeekPlan, getWeekPlan } from '@/services/plan-db';
 import { getISOWeekStart } from '@/services/week-utils';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import { legacyPartIds } from '@/db/parts';
-import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
+import type { WeeklyPlan } from '@/types/plan';
 
 // ─── Helper: make a minimal valid WeeklyPlan ──────────────────────────────────
 
@@ -17,8 +16,7 @@ function makePlan(baseId = 1): WeeklyPlan {
       slots.map(meal_slot => ({
         day,
         meal_slot,
-        base_id: baseId,
-        extra_ids: [],
+        parts: { 1: [baseId], 2: [], 3: [], 4: [] },
       }))
     ),
   };
@@ -42,31 +40,11 @@ describe('getActivePlan / saveActivePlan', () => {
 
   it('saves and retrieves active plan', async () => {
     const plan = makePlan();
-    await saveActivePlan({ plan, locks: { 'monday-breakfast-base': true } });
+    await saveActivePlan({ plan, locks: { 'monday-breakfast': [1] } });
     const result = await getActivePlan();
     expect(result).toBeDefined();
     expect(result!.plan).toEqual(plan);
-    expect(result!.locks['monday-breakfast-base']).toBe(true);
-  });
-});
-
-describe('plans stored by part, locks by dish', () => {
-  it('stores each meal by part and each role lock as the dishes it holds', async () => {
-    const legacy = legacyPartIds(await db.parts.toArray());
-    const plan = { slots: [{ day: 'monday' as const, meal_slot: 'lunch' as const, base_id: 1, curry_id: 7, extra_ids: [20, 21] }] };
-    await saveActivePlan({ plan, locks: { 'monday-lunch-curry': true, 'monday-lunch-extras': true } });
-
-    const stored = await db.active_plan.get('current');
-    expect(stored!.plan.slots).toEqual([{ day: 'monday', meal_slot: 'lunch', parts: { [legacy.base]: [1], [legacy.curry]: [7], [legacy.subzi]: [], [legacy.extra]: [20, 21] } }]);
-    expect(stored!.locks).toEqual({ 'monday-lunch': [7, 20, 21] });
-    expect((await getActivePlan())!.locks).toEqual({ 'monday-lunch-curry': true, 'monday-lunch-extras': true });
-  });
-
-  it('a lock on a role with no dish holds nothing, so it does not come back', async () => {
-    const plan = { slots: [{ day: 'monday' as const, meal_slot: 'lunch' as const, base_id: 1, extra_ids: [] }] };
-    await saveActivePlan({ plan, locks: { 'monday-lunch-base': true, 'monday-lunch-curry': true, 'monday-lunch-extras': true } });
-
-    expect((await getActivePlan())!.locks).toEqual({ 'monday-lunch-base': true });
+    expect(result!.locks['monday-breakfast']).toEqual([1]);
   });
 });
 
@@ -75,7 +53,7 @@ describe('plans stored by part, locks by dish', () => {
 describe('saveWeekPlan / getWeekPlan', () => {
   it('saveWeekPlan stores and getWeekPlan retrieves by week_start key', async () => {
     const plan = makePlan();
-    const locks = { 'monday-lunch-base': true };
+    const locks = { 'monday-lunch': [1] };
     await saveWeekPlan('2026-03-16', plan, locks);
 
     const record = await getWeekPlan('2026-03-16');
@@ -94,13 +72,13 @@ describe('saveWeekPlan / getWeekPlan', () => {
     const plan1 = makePlan(1);
     const plan2 = makePlan(2);
     await saveWeekPlan('2026-03-16', plan1, {});
-    await saveWeekPlan('2026-03-16', plan2, { 'tuesday-dinner-base': true });
+    await saveWeekPlan('2026-03-16', plan2, { 'tuesday-dinner': [2] });
 
     const record = await getWeekPlan('2026-03-16');
     expect(record).toBeDefined();
     // Should have the second plan's data
-    expect(record!.slots.slots[0].base_id).toBe(2);
-    expect(record!.locks['tuesday-dinner-base']).toBe(true);
+    expect(record!.slots.slots[0].parts[1]).toEqual([2]);
+    expect(record!.locks['tuesday-dinner']).toEqual([2]);
 
     // Only one record should exist in the table
     const count = await db.saved_plans.count();
@@ -110,7 +88,7 @@ describe('saveWeekPlan / getWeekPlan', () => {
   it('saveWeekPlan for current week writes through to active_plan', async () => {
     const currentWeekStart = getISOWeekStart(new Date());
     const plan = makePlan(42);
-    const locks = { 'friday-breakfast-base': true };
+    const locks = { 'friday-breakfast': [42] };
 
     await saveWeekPlan(currentWeekStart, plan, locks);
 

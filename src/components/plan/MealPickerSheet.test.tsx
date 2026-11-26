@@ -8,7 +8,10 @@ const mockGetComponentsByType = vi.fn()
 const mockFilterComponents = vi.fn((...args: unknown[]) => args[0])
 const mockSlotConflicts = vi.fn<(...args: unknown[]) => Map<number, { level: string; reason: string; message: string }[]>>(() => new Map())
 const plan = { slots: [] }
-const planningInput = { library: [], categories: [], rules: [] }
+// The dishes are read by part: each converted part's id is its type's position + 1.
+const PART_TYPES = ['base', 'curry', 'subzi', 'extra']
+const PARTS = PART_TYPES.map((legacy, i) => ({ id: i + 1, name: legacy, position: i, varied: true, legacy, created_at: '' }))
+const planningInput = { library: [], categories: [], rules: [], parts: PARTS }
 
 vi.mock('@/stores/plan-store', () => ({
   usePlanStore: vi.fn((selector) => selector({ swapComponent: mockSwapComponent, plan })),
@@ -26,14 +29,12 @@ vi.mock('dexie-react-hooks', () => ({
   useLiveQuery: vi.fn((query) => query()),
 }))
 
-// The dishes are read by part: each converted part's id is its type's position + 1.
-const PART_TYPES = ['base', 'curry', 'subzi', 'extra']
 vi.mock('@/services/food-db', () => ({
   getComponentsByPart: (partId: number) => mockGetComponentsByType(PART_TYPES[partId - 1]),
 }))
 
 vi.mock('@/services/parts-db', () => ({
-  getParts: () => PART_TYPES.map((legacy, i) => ({ id: i + 1, name: legacy, position: i, varied: true, legacy, created_at: '' })),
+  getParts: () => PARTS,
 }))
 
 vi.mock('@/lib/filter-components', () => ({
@@ -169,7 +170,8 @@ describe('MealPickerSheet', () => {
   it('asks the planner which choices break a rule in this slot of the current plan', () => {
     render(<MealPickerSheet {...defaultProps} componentType="curry" />)
 
-    expect(mockSlotConflicts).toHaveBeenCalledWith(planningInput, plan, 'monday', 'lunch', 'curry', [1, 2, 3])
+    // The current plan by part, and the Curry part (2).
+    expect(mockSlotConflicts).toHaveBeenCalledWith(planningInput, { slots: [] }, 'monday', 'lunch', 2, [1, 2, 3])
   })
 
   it('groups choices that fit the rules apart from overrides, showing what each override breaks', () => {

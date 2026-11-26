@@ -1,16 +1,15 @@
 // Pure plan generation: data in, plan and its problems out. Runs in a Web Worker or in-thread.
 import {
   bringsWith, broughtScore, buildModel, compareBrought, candidateWeight, chooseCandidate, explain, fromPartSlots, mealBrings, partPosition, planWeek, score, slotIndex, slotPairs,
-  MEALS, type Brings, type Justification, type Meal, type ModelInput, type PlanState,
+  MEALS, type Brings, type Justification, type Meal, type ModelInput, type PlanState, type WeekPartPins,
 } from '@/planner';
 import { compileRules, describeSpec, libraryNames, parseSpec, partsOfDishes, type Names, type RuleIssue, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import { legacyPartIds, withPart } from '@/db/parts';
-import { fromLegacySlot, legacySlotCaps, toLegacySlot, toWeekPartPins } from './legacy-slots';
-import type { LegacyPins } from './pins';
-import { ALL_DAYS, type DayOfWeek, type LegacyPlanSlot as PlanSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
+import { legacySlotCaps } from './legacy-slots';
+import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
 
 export interface PlanningInput {
@@ -22,7 +21,8 @@ export interface PlanningInput {
 }
 
 export interface PlanningOptions {
-  pins?: LegacyPins;
+  /** Locked parts by meal: a pinned part is exactly its list. */
+  pins?: WeekPartPins;
   seed?: number;
   /** Safety cap on the search, in ms. For tests; the default is the planner's own cap. */
   timeLimitMs?: number;
@@ -131,39 +131,35 @@ function modelFromData(input: PlanningInput) {
     return out;
   };
 
-  // Plans are stored in today's shape, one curry and one subzi a meal, even when the user's caps are gone.
+  // The app still shows one curry and one subzi a meal, even when the user's caps are gone.
   const model: ModelInput = { library, parts, constraints: [...constraints, ...legacySlotCaps(parts, legacy)] };
-  /** A stored plan as the planner's week. */
-  const stateOf = (plan: WeeklyPlan): PlanState => fromPartSlots(plan.slots.map((s) => fromLegacySlot(s, legacy)), parts);
-  return { model, legacy, stateOf, issues, problemOf, problemsOf, ruleById };
+  /** A stored plan as the planner's week. A part the model does not have is ignored. */
+  const stateOf = (plan: WeeklyPlan): PlanState => fromPartSlots(plan.slots, parts);
+  return { model, legacy, library, stateOf, issues, problemOf, problemsOf, ruleById };
 }
 
 export function planFromData(input: PlanningInput, opts: PlanningOptions = {}): PlanningOutcome {
-  const { model, legacy, issues, problemOf, problemsOf, ruleById } = modelFromData(input);
+  const { model, library, issues, problemOf, problemsOf, ruleById } = modelFromData(input);
   const result = planWeek(model, {
-    pins: opts.pins && toWeekPartPins(opts.pins, legacy),
+    pins: opts.pins,
     seed: opts.seed ?? Math.floor(Math.random() * 2 ** 31),
     timeLimitMs: opts.timeLimitMs,
   });
-  const slots = result.slots.map((s) => toLegacySlot(s, legacy));
-  const typeOf = new Map(input.library.map((c) => [c.id, c.componentType]));
-  /** Whether the caller fixed (or held empty) the role the paired dish would fill in this meal. */
-  const pinnedRole = (j: Justification): boolean => {
+  const slots: PlanSlot[] = result.slots;
+  const partOf = new Map(library.map((c) => [c.id, c.part_id]));
+  /** Whether the caller fixed (or held empty) the part the paired dish would fill in this meal. A first dish is never paired in. */
+  const pinnedPart = (j: Justification): boolean => {
     const { day, meal, componentId } = j.group;
     if (!day || !meal || componentId === undefined || j.ruleId === undefined) return false;
     const template = ruleById.get(j.ruleId)?.spec.template;
     if (template !== 'require_with' && template !== 'comes_with') return false;
-    const pin = opts.pins?.[`${day}-${meal}`];
-    switch (typeOf.get(componentId)) {
-      case 'curry': return pin?.curry_id !== undefined;
-      case 'subzi': return pin?.subzi_id !== undefined;
-      case 'extra': return pin?.extra_ids !== undefined;
-      default: return false;
-    }
+    const part = partOf.get(componentId);
+    if (part === undefined || part === input.parts[0]?.id) return false;
+    return opts.pins?.[`${day}-${meal}`]?.[part] !== undefined;
   };
   const problems = problemsOf(result.justifications, (j) => {
     const p = problemOf(j);
-    return j.level === 'hard' && pinnedRole(j) ? { ...p, message: `${p.message} — replaced by your pick` } : p;
+    return j.level === 'hard' && pinnedPart(j) ? { ...p, message: `${p.message} — replaced by your pick` } : p;
   });
   return {
     plan: { slots },
@@ -177,10 +173,10 @@ export function planFromData(input: PlanningInput, opts: PlanningOptions = {}): 
 /** Every candidate of a dish's wants, unit or asked. */
 const candidatesOf = (b: Brings): number[] => [...new Set(b.wants.flatMap((w) => w.of))];
 
-/** Ids of the dishes that placing this base in a meal may bring with it (unit or asked). */
+/** Ids of the dishes that placing this first-part dish in a meal may bring with it (unit or asked). */
 export function broughtByBase(input: PlanningInput, id: number, day: DayOfWeek, meal: Meal): number[] {
-  const { model, legacy } = modelFromData(input);
-  return candidatesOf(bringsWith(buildModel(model), id, legacy.base, slotIndex(day, meal)));
+  const { model } = modelFromData(input);
+  return candidatesOf(bringsWith(buildModel(model), id, model.parts[0].id, slotIndex(day, meal)));
 }
 
 /** The sides in each meal that a pairing brought (the candidate present), whether a unit member or only asked for. */
@@ -205,33 +201,36 @@ export function pairedSides(input: PlanningInput, plan: WeeklyPlan): PairedSide[
   return out;
 }
 
-export type SlotPart = 'base' | 'curry' | 'subzi' | 'extras';
-
 /**
  * Hard problems that putting each candidate into one part of one slot would add to the plan, keyed
- * by component id; candidates that break nothing are left out. Problems the plan already has
- * without that part filled are not counted against any candidate.
+ * by component id; candidates that break nothing are left out. In the first part a candidate takes the place of the
+ * dish there; in any other it takes the place of `replacing`, or is added. Problems the plan already has without the
+ * candidate (and without `replacing`) are not counted against any candidate.
  */
 export function slotConflicts(
   input: PlanningInput,
   plan: WeeklyPlan,
   day: DayOfWeek,
   meal: Meal,
-  part: SlotPart,
+  part: number,
   candidates: readonly number[],
+  replacing?: number,
 ): Map<number, PlanProblem[]> {
-  const { model, legacy, stateOf, problemOf } = modelFromData(input);
+  const { model, stateOf, problemOf } = modelFromData(input);
   const m = buildModel(model);
   const state = stateOf(plan);
   const i = slotIndex(day, meal);
   const slot = state[i];
   /** Position of each dish's own part, or -1. */
   const ownPart = (c: number) => partPosition(m, m.byId.get(c)?.part_id);
-  const k = partPosition(m, legacy[part === 'extras' ? 'extra' : part]);
+  const k = partPosition(m, part);
+  if (k < 0) throw new Error(`no part ${part} in the meal`);
   const original = slot.parts.slice();
   /** Puts the meal's parts back as `to` holds them (a part's array is never changed in place). */
   const reset = (to: readonly number[][]) => { for (let j = 0; j < to.length; j++) slot.parts[j] = to[j]; };
-  const put = (id: number | undefined) => { slot.parts[k] = id === undefined ? [] : [id]; };
+  // The part without the dish a candidate replaces; a candidate joins what is left.
+  const kept = original[k].filter((id) => id !== replacing);
+  const put = (id: number | undefined) => { slot.parts[k] = id === undefined || kept.includes(id) ? kept : [...kept, id]; };
   const inMeal = (c: number) => slot.parts.some((d) => d.includes(c));
   const hasConditional = m.constraints.some((c) => c.kind === 'pair' && !!c.inMeal?.length);
   // A base is planned with the sides it brings; there are no pins here, so every part is free. The sides
@@ -300,20 +299,24 @@ export function slotConflicts(
   const out = new Map<number, PlanProblem[]>();
   for (const id of candidates) {
     reset(original);
-    if (part === 'base') putBase(id);
+    if (k === 0) putBase(id);
     else put(id);
     const added = hard().filter((j) => j.units > (baseline.get(key(j)) ?? 0));
     if (added.length) out.set(id, added.map(problemOf));
   }
-  if (part === 'base') reset(original);
+  if (k === 0) reset(original);
   return out;
 }
+
+/** Every dish of a meal, part by part in part-id order. */
+const slotIds = (s: PlanSlot | undefined): number[] =>
+  s ? Object.keys(s.parts).map(Number).sort((a, b) => a - b).flatMap((part) => s.parts[part]) : [];
 
 /** Ids the plan uses that are no longer in the library, sorted. */
 export function missingDishIds(input: PlanningInput, plan: WeeklyPlan): number[] {
   const known = new Set(input.library.map((c) => c.id));
-  const used = plan.slots.flatMap((s) => [s.base_id, s.curry_id, s.subzi_id, ...s.extra_ids]);
-  return [...new Set(used.filter((id): id is number => id !== undefined && !known.has(id)))].sort((a, b) => a - b);
+  const used = plan.slots.flatMap(slotIds);
+  return [...new Set(used.filter((id) => !known.has(id)))].sort((a, b) => a - b);
 }
 
 /**
@@ -328,8 +331,6 @@ export function explainPlan(input: PlanningInput, plan: WeeklyPlan): PlanProblem
   return problemsOf(score(buildModel(model), state, true).justifications);
 }
 
-const slotIds = (s: PlanSlot | undefined): number[] =>
-  s ? [s.base_id, s.curry_id, s.subzi_id, ...s.extra_ids].filter((id): id is number => id !== undefined) : [];
 
 /**
  * Slots whose dishes differ between two plans, in day-then-meal order, with the dishes named.

@@ -2,7 +2,8 @@
 import { z } from 'zod';
 import { MEALS, type Meal } from '@/planner';
 import { bringMode, describeLink, describeWhen, offersLink, pluralNoun, readLink, describeSpec, linkSlotOf, linkWarnings, missingReferences, parseSpec, partsOfDishes, readOwned, RuleSpecSchema, singleParts, singularNoun, STRENGTH_WORDS, HAND_TEMPLATE_IDS, OWNED_ONLY_TEMPLATES, TYPE_FIELDS, validateDraft, type DishLink, type KnownIds, type LinkStrength, type RuleRecord, type RuleSpec } from '@/rules';
-import { explainPlan, missingDishIds, broughtByBase, pairedSides, slotConflicts, type PlanProblem, type SlotPart } from '@/services/plan-generation';
+import { explainPlan, missingDishIds, broughtByBase, pairedSides, slotConflicts, type PlanProblem } from '@/services/plan-generation';
+import { toPartPlan, withPartEmptied } from '@/services/legacy-slots';
 import {
   COMPONENT_TYPES, CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS,
   type ComponentRecord, type ComponentType,
@@ -10,7 +11,7 @@ import {
 import { ALL_DAYS, type DayOfWeek, type LegacyPlanSlot as PlanSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import type { ToolDeclaration } from './gemini';
 import { MAX_LIST_ITEMS } from './limits';
-import { dishesWithParts } from '@/db/parts';
+import { dishesWithParts, legacyPartIds } from '@/db/parts';
 import type { PartRecord } from '@/types/part';
 import { namesFor, searchLibrary, type AssistantData } from './retrieve';
 import type { AssistantEffect, ToolContext } from './types';
@@ -432,7 +433,10 @@ function pairingConflict(data: AssistantData, self: { id?: number; name: string;
     .find((w) => w.blocking && w.link >= stored.length)?.message;
 }
 
-const PART_OF: Record<ComponentType, SlotPart> = { base: 'base', curry: 'curry', subzi: 'subzi', extra: 'extras' };
+const PART_OF: Record<ComponentType, 'base' | 'curry' | 'subzi' | 'extras'> = { base: 'base', curry: 'curry', subzi: 'subzi', extra: 'extras' };
+
+/** Bridge until the assistant reads plans by part: the store's legacy week as the services read it. */
+const byPart = (plan: WeeklyPlan, data: AssistantData) => toPartPlan(plan, legacyPartIds(data.parts));
 
 /** The plan without dishes that are no longer in the library, so scoring never meets an unknown id. */
 function knownOnly(plan: WeeklyPlan, data: AssistantData): WeeklyPlan {
@@ -458,7 +462,10 @@ function whyNot(dish: ComponentRecord, day: DayOfWeek, meal: Meal, plan: WeeklyP
   const slot = plan.slots.find((s) => s.day === day && s.meal_slot === meal);
   const inSlot = slot && [slot.base_id, slot.curry_id, slot.subzi_id, ...slot.extra_ids].includes(dish.id);
   if (inSlot) return { dish: ref, part, blockedBy: [], note: `${dish.name} is already in this slot.` };
-  const added = slotConflicts(data, knownOnly(plan, data), day, meal, part, [dish.id]).get(dish.id) ?? [];
+  // As the meal picker does, the dish takes the place of the whole part.
+  const partId = legacyPartIds(data.parts)[type];
+  const week = withPartEmptied(byPart(knownOnly(plan, data), data), `${day}-${meal}`, partId, mealParts(data)[0].id);
+  const added = slotConflicts(data, week, day, meal, partId, [dish.id]).get(dish.id) ?? [];
   return {
     dish: ref,
     part,
@@ -486,7 +493,7 @@ function pairedWith(data: AssistantData, plan: WeeklyPlan, day: DayOfWeek, meal:
   const name = (id: number) => data.library.find((c) => c.id === id)?.name ?? `dish ${id}`;
   // The rule that brought the side says how: a served-with rule belongs to the side, a comes-with rule to the dish named in `by`.
   const ruleOf = (ruleId: number | undefined) => data.rules.find((r) => r.id === ruleId);
-  return pairedSides(data, knownOnly(plan, data))
+  return pairedSides(data, byPart(knownOnly(plan, data), data))
     .filter((p) => p.day === day && p.meal === meal)
     .map((p) => ({
       dish: name(p.component),
@@ -527,7 +534,7 @@ const HANDLERS: Record<string, Handler> = {
     const parsed = parseSpec(rule.spec);
     const missing = parsed.ok ? missingReferences(parsed.spec, knownIds(data)) : [];
     const { plan } = data;
-    const broken = plan ? explainPlan(data, plan).filter((p) => p.ruleId === rule.id) : [];
+    const broken = plan ? explainPlan(data, byPart(plan, data)).filter((p) => p.ruleId === rule.id) : [];
     const status = !rule.enabled
       ? 'switched off, so the planner ignores it'
       : !parsed.ok
@@ -563,8 +570,8 @@ const HANDLERS: Record<string, Handler> = {
       if (!found.ok) return found;
       why = whyNot(found.dish, day, meal, plan, data);
     }
-    const problems = problemsForSlot(explainPlan(data, plan), day, meal);
-    const missing = missingDishIds(data, plan);
+    const problems = problemsForSlot(explainPlan(data, byPart(plan, data)), day, meal);
+    const missing = missingDishIds(data, byPart(plan, data));
     return {
       ok: true,
       data: {

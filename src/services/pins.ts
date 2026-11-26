@@ -1,80 +1,106 @@
-// Turns the locked parts of a plan into pins, so a re-plan keeps them and plans around them. Pins keep today's
-// shape (base, curry, subzi, extras); the planner gets them by part through `toWeekPartPins`.
-import type { Day, Meal } from '@/planner';
-import type { DayOfWeek, LegacyPlanSlot as PlanSlot, LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
-import type { MealSlot } from '@/types/preferences';
+// Turns the locked dishes of a plan into pins by part, so a re-plan keeps them and plans around them.
+import type { PartPins, WeekPartPins } from '@/planner';
+import type { ComponentRecord } from '@/types/component';
+import type { DishLocks, MealKey, PlanSlot, WeeklyPlan } from '@/types/plan';
 import type { PairedSide } from './plan-generation';
 
-/** A dish picked by hand, with the legacy name of the part it was picked for. */
-export type MealPick = { part: 'base' | 'curry' | 'subzi' | 'extras'; id: number };
+type Dish = Pick<ComponentRecord, 'id' | 'part_id'>;
+/** The library's parts, in meal order: the first holds the meal's one first dish. */
+type Parts = readonly { id: number }[];
+
+/** A dish picked by hand for a part. With `replacing`, it takes that dish's place; without, it is added to the part. */
+export type MealPick = { part: number; id: number; replacing?: number };
+
+const keyOf = (s: PlanSlot): MealKey => `${s.day}-${s.meal_slot}`;
 
 /**
  * The meal as picked, plus only what the pick brings. `found` is a plan of the meal with its other parts free:
- * a side counts when a pairing on the pick brings it, or on a side the pick brought (chain through `by`). Sides
- * the base or a freely chosen dish brought stay out, and the meal's other dishes stay as they were.
+ * a dish counts when a pairing on the pick brings it, or on a dish the pick brought (chain through `by`). Dishes
+ * the first dish or a freely chosen dish brought stay out, and the meal's other dishes stay as they were. A brought
+ * dish takes the place of the dish in a part of `single` (parts that hold one dish a meal), and joins any other part.
  */
-export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, paired: PairedSide[]): PlanSlot {
+export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, paired: PairedSide[], single: ReadonlySet<number>): PlanSlot {
   const brought = new Set([pick.id]);
-  const mine = paired.filter(p => p.day === picked.day && p.meal === picked.meal_slot);
+  const mine = paired.filter((p) => p.day === picked.day && p.meal === picked.meal_slot);
   for (let grew = true; grew;) {
     grew = false;
     for (const p of mine) if (brought.has(p.by) && !brought.has(p.component)) { brought.add(p.component); grew = true; }
   }
-  const settled = { ...picked };
-  if (pick.part !== 'curry' && found.curry_id != null && brought.has(found.curry_id)) settled.curry_id = found.curry_id;
-  if (pick.part !== 'subzi' && found.subzi_id != null && brought.has(found.subzi_id)) settled.subzi_id = found.subzi_id;
-  if (pick.part !== 'extras') settled.extra_ids = [...picked.extra_ids, ...found.extra_ids.filter(id => brought.has(id) && !picked.extra_ids.includes(id))];
-  return settled;
-}
-
-/** Locked values for one slot. The planner never moves a pinned value. A `null` curry or subzi holds that part empty. */
-export interface SlotPins {
-  base_id?: number;
-  curry_id?: number | null;
-  subzi_id?: number | null;
-  extra_ids?: number[];
-}
-export type LegacyPins = Partial<Record<`${Day}-${Meal}`, SlotPins>>;
-
-export function pinsFromLocks(plan: WeeklyPlan, locks: Record<string, boolean>): LegacyPins {
-  const pins: LegacyPins = {};
-  for (const planSlot of plan.slots) {
-    const prefix = `${planSlot.day}-${planSlot.meal_slot}` as keyof LegacyPins;
-    const slotPins: NonNullable<LegacyPins[keyof LegacyPins]> = {};
-    if (locks[`${prefix}-base`]) slotPins.base_id = planSlot.base_id;
-    if (locks[`${prefix}-curry`] && planSlot.curry_id !== undefined) slotPins.curry_id = planSlot.curry_id;
-    if (locks[`${prefix}-subzi`] && planSlot.subzi_id !== undefined) slotPins.subzi_id = planSlot.subzi_id;
-    if (locks[`${prefix}-extras`]) slotPins.extra_ids = planSlot.extra_ids;
-    if (Object.keys(slotPins).length) pins[prefix] = slotPins;
+  const parts: Record<number, number[]> = { ...picked.parts };
+  for (const [key, ids] of Object.entries(found.parts)) {
+    const part = Number(key);
+    if (part === pick.part) continue;
+    const had = picked.parts[part] ?? [];
+    const add = ids.filter((id) => brought.has(id) && !had.includes(id));
+    if (!add.length) continue;
+    parts[part] = single.has(part) ? add.slice(0, 1) : [...had, ...add];
   }
-  return pins;
+  return { ...picked, parts };
+}
+
+/** One meal pinned exactly as it is: every part, `[]` where it holds no dish. Part ids not in `parts` are left out. */
+export function mealPins(s: PlanSlot, parts: Parts): PartPins {
+  return Object.fromEntries(parts.map((p) => [p.id, [...(s.parts[p.id] ?? [])]]));
 }
 
 /**
- * Pins for re-planning one meal: every other meal is pinned exactly as it is (an empty curry or subzi
- * held empty), and in this meal only the base and the locked parts are pinned. A dish picked by hand is pinned in
- * its part too (`extras` as the one extra, as a swap writes it); the meal's other unlocked parts stay free.
+ * The locked dishes of one meal, grouped by the part each dish is in now. A lock is dropped when its dish is gone
+ * (or in no part of `parts`), or when it would be a second dish in the first part; the one listed first stays.
  */
-export function pinsForMeal(
-  plan: WeeklyPlan, locks: Record<string, boolean>, day: DayOfWeek, meal: MealSlot,
-  picked?: MealPick,
-): LegacyPins {
-  const pins: LegacyPins = {};
-  for (const s of plan.slots) {
-    const prefix = `${s.day}-${s.meal_slot}` as const;
-    if (s.day !== day || s.meal_slot !== meal) {
-      pins[prefix] = { base_id: s.base_id, curry_id: s.curry_id ?? null, subzi_id: s.subzi_id ?? null, extra_ids: [...s.extra_ids] };
+function lockedByPart(ids: readonly number[], partOf: ReadonlyMap<number, number | undefined>, parts: Parts) {
+  const known = new Set(parts.map((p) => p.id));
+  const first = parts[0]?.id;
+  const pins: Record<number, number[]> = {};
+  let dropped = 0;
+  for (const id of ids) {
+    const part = partOf.get(id);
+    if (part === undefined || !known.has(part) || (part === first && pins[part]?.length)) {
+      dropped++;
       continue;
     }
-    const slotPins: SlotPins = { base_id: s.base_id };
-    if (locks[`${prefix}-curry`]) slotPins.curry_id = s.curry_id ?? null;
-    if (locks[`${prefix}-subzi`]) slotPins.subzi_id = s.subzi_id ?? null;
-    if (locks[`${prefix}-extras`]) slotPins.extra_ids = [...s.extra_ids];
-    if (picked?.part === 'base') slotPins.base_id = picked.id;
-    else if (picked?.part === 'curry') slotPins.curry_id = picked.id;
-    else if (picked?.part === 'subzi') slotPins.subzi_id = picked.id;
-    else if (picked?.part === 'extras') slotPins.extra_ids = [picked.id];
-    pins[prefix] = slotPins;
+    if (!pins[part]?.includes(id)) pins[part] = [...(pins[part] ?? []), id];
+  }
+  return { pins, dropped };
+}
+
+const partsOf = (dishes: readonly Dish[]) => new Map(dishes.map((d) => [d.id, d.part_id ?? undefined]));
+
+/** Pins for a re-plan: each meal's locked dishes, pinned in their parts (a pinned part is exactly its locked dishes). */
+export function pinsFromLocks(plan: WeeklyPlan, locks: DishLocks, dishes: readonly Dish[], parts: Parts): { pins: WeekPartPins; dropped: number } {
+  const partOf = partsOf(dishes);
+  const pins: WeekPartPins = {};
+  let dropped = 0;
+  for (const s of plan.slots) {
+    const key = keyOf(s);
+    const mine = lockedByPart(locks[key] ?? [], partOf, parts);
+    dropped += mine.dropped;
+    if (Object.keys(mine.pins).length) pins[key] = mine.pins;
+  }
+  return { pins, dropped };
+}
+
+/**
+ * Pins for re-planning one meal: every other meal is pinned exactly as it is, every part. In this meal the first part
+ * and the locked dishes are pinned; a dish picked by hand sets its part (in the first part it takes the place of the
+ * dish there). The meal's other parts stay free.
+ */
+export function pinsForMeal(
+  plan: WeeklyPlan, locks: DishLocks, dishes: readonly Dish[], parts: Parts, key: MealKey, pick?: MealPick,
+): WeekPartPins {
+  const pins: WeekPartPins = {};
+  const first = parts[0]?.id;
+  for (const s of plan.slots) {
+    if (keyOf(s) !== key) {
+      pins[keyOf(s)] = mealPins(s, parts);
+      continue;
+    }
+    const mine: Record<number, number[]> = { ...lockedByPart(locks[key] ?? [], partsOf(dishes), parts).pins };
+    if (first !== undefined) mine[first] = [...(s.parts[first] ?? [])];
+    if (pick) {
+      const held = pick.part === first ? [] : (mine[pick.part] ?? []).filter((id) => id !== pick.replacing && id !== pick.id);
+      mine[pick.part] = [...held, pick.id];
+    }
+    pins[key] = mine;
   }
   return pins;
 }
