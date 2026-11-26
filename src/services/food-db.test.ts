@@ -469,11 +469,18 @@ describe('restoreDefaultRules and the cap rules', () => {
     expect(await getRules()).toHaveLength(before + 1);
   });
 
-  it('counts a disabled cap as missing and adds an enabled one', async () => {
+  it('leaves a disabled cap and an edited cap alone, without a duplicate', async () => {
     await runSeed();
-    const subziCap = (await caps()).find((r) => r.name === 'At most one Subzi per meal')!;
+    const [curryCap, subziCap] = [(await caps()).find((r) => r.name.includes('Curry'))!, (await caps()).find((r) => r.name.includes('Subzi'))!];
     await updateRule(subziCap.id, { enabled: false });
-    expect(await restoreDefaultRules()).toBe(1);
+    const edited = { ...curryCap.spec, params: { ...(curryCap.spec.params as object), max: 2 } } as RuleRecord['spec'];
+    await updateRule(curryCap.id, { spec: edited });
+    const before = (await getRules()).length;
+
+    expect(await restoreDefaultRules()).toBe(0);
+    expect(await getRules()).toHaveLength(before);
+    expect((await db.rules.get(curryCap.id))?.spec).toEqual(edited);
+    expect((await db.rules.get(subziCap.id))?.enabled).toBe(false);
   });
 });
 

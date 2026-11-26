@@ -44,7 +44,8 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
   // Undefined until loaded: the form waits for the parts, so it never shows "part #n" for a moment.
   const loadedParts = useLiveQuery(getParts)
-  const rules = useLiveQuery(() => db.rules.toArray(), [], [])
+  // Undefined until loaded: which parts the stored caps hold to one dish is unknown before, so the form waits for it too.
+  const rules = useLiveQuery(() => db.rules.toArray())
   const data: EditorData = useMemo(() => {
     const parts = loadedParts ?? []
     return {
@@ -87,7 +88,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
   /** Switching type keeps the main condition when both types have one. */
   const changeTemplate = (template: TemplateId) => {
     // A new rule starts as it did when the parts were fixed: the varied parts counted, the capped parts left out.
-    const next = newSpec(template, { parts: data.parts, capped: cappedOf({ parts: data.parts, rules }) }) as { template: TemplateId; params: Record<string, unknown> }
+    const next = newSpec(template, { parts: data.parts, capped: cappedOf({ parts: data.parts, rules: rules ?? [] }) }) as { template: TemplateId; params: Record<string, unknown> }
     for (const key of ['match', 'when'] as const) {
       const carried = params.match ?? params.when
       if (key in next.params && carried) next.params[key] = carried
@@ -222,12 +223,12 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       case 'categories':
         return (
           <MultiPicker label={field.label} value={(v as number[]) ?? []} onChange={(x) => setParam(field.key, x)}
-            options={categoryChoices(field.part ?? 'uncapped', data.parts, data.categories, singleParts(data.parts, rules)).map((c) => ({ value: c.id, label: c.label }))} />
+            options={categoryChoices(field.part ?? 'uncapped', data.parts, data.categories, singleParts(data.parts, rules ?? [])).map((c) => ({ value: c.id, label: c.label }))} />
         )
     }
   }
 
-  if (!loadedParts) return null
+  if (!loadedParts || !rules) return null
 
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void save() }}>

@@ -308,6 +308,35 @@ describe('RuleEditor', () => {
       expect(await optionsOf('Add and an extra from')).toEqual(['Gravy (Curry)', 'Liquid (Extras)']);
     });
 
+    it('offers no curry category before the rules have loaded, and none once the stored cap has', async () => {
+      const { parts } = await ensurePartsAndTagGroups();
+      const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
+      await db.categories.bulkAdd([
+        { kind: 'curry', name: 'Gravy', part_id: partOf('curry'), created_at: '' },
+        { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
+      ] as never);
+      await db.rules.clear();
+      for (const cap of capRules(parts)) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
+      // The rules answer only when released.
+      const real = db.rules.toArray.bind(db.rules);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const spy = vi.spyOn(db.rules, 'toArray').mockImplementation((async () => { await gate; return real(); }) as never);
+      try {
+        const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };
+        render(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(screen.queryByRole('button', { name: /^(Add rule|Save changes)$/ })).not.toBeInTheDocument();
+        expect(screen.queryByText('Gravy (Curry)')).not.toBeInTheDocument();
+        release();
+        await screen.findByRole('button', { name: /^(Add rule|Save changes)$/ });
+        expect(await optionsOf('Add and an extra from')).toEqual(['Liquid']);
+      } finally {
+        release();
+        spy.mockRestore();
+      }
+    });
+
     it('saves a stored requirement unchanged when nothing was edited', async () => {
       const { parts } = await ensurePartsAndTagGroups();
       const cat = (await db.categories.add({ kind: 'extra', name: 'Liquid', part_id: parts.find((p) => p.legacy === 'extra')!.id, created_at: '' })) as number;
