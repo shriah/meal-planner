@@ -10,6 +10,7 @@ import { CategoryManager } from './CategoryManager'
 import { ComponentTab } from './ComponentTab'
 import { dishPart } from './LibraryLookup'
 import { PartsManager } from './PartsManager'
+import { TagGroupsManager } from './TagGroupsManager'
 
 export function ComponentLibrary() {
   // One tab per part, in part order.
@@ -37,6 +38,7 @@ export function ComponentLibrary() {
         <div className="flex flex-wrap gap-2">
           <PartsManager />
           <CategoryManager />
+          <TagGroupsManager />
         </div>
       </div>
       {parts && tab !== undefined && (
