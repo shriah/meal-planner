@@ -113,7 +113,7 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
   rewrites them only when a source field changed); `addCategory` sets `part_id`; `deleteCategory` clears `category_id` with the old reference.
 - **Settled in Stage 4.** The seed and every dish save (not only the seed) match parts, tag groups, tag values and curry categories by name
   (`loadConvertLookup` in `src/db/parts-store.ts`). Renaming a part would make the next save create a second one. A save also rewrites a
-  dish's whole `tags` map, but only when a source field changed. Both must be revisited when the new fields become the source of truth.
+  dish's whole `tags` map, but only when a source field changed. Stage 4 made the new fields the source of truth: saves write them directly, and the old fields are derived by `legacyFields`.
 
 ### Meal parts (Stage 2)
 
@@ -189,7 +189,7 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
 Design: `docs/superpowers/specs`, plan `docs/superpowers/plans/2026-11-24-meal-parts-rules-b.md`. Link warnings, the rule form, the assistant and the
 picker now read parts. Unlike Stage 3a, two planner fixes move weeks, only where the conflicts below occur (decided 2026-11-25).
 
-- **Warnings over capped parts.** `link-warnings.ts` reasons about `singleParts(parts, rules)`: the parts a cap rule holds to one dish per meal, (`appSingleParts` was removed in Stage 4, so only cap rules count). The assistant uses the same
+- **Warnings over capped parts.** `link-warnings.ts` reasons about `singleParts(parts, rules)`: the parts a cap rule holds to one dish per meal (since Stage 4 only cap rules count; `appSingleParts` is gone). The assistant uses the same
   function. Messages use part names. A dish without `part_id` gets no link warnings.
 - **Rule form categories.** The category field of a rule offers categories by part: `pairs_with` takes the first part's categories; `require_with`
   takes the uncapped parts after the first (converted libraries: Extras only), labelled with the part only when more than one part offers categories.
@@ -256,8 +256,8 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
 - **Assistant.** `propose_dish` takes a part, category and tags by name or id and stores them; the old dish fields are gone from drafts. It cannot yet write `tags` leaves in rules.
 - **Still legacy.** `src/services/legacy-slots.ts` converters, `LegacyPlanSlot`/`LegacyPins` and the rule-case harness's legacy-shaped weeks and pins; the saved-meals table
   (`meals`, `src/types/meal.ts`); the old dish fields (derived); `retrieve`, the picker and the tab filters, which still read the old tag fields; `convertedPartIds`.
-- **Known solver gap.** With no cap, a part has no replace move, so an avoided dish stays when a cheaper one exists. Tracked as the known rule cases
-  `avoided-dish-in-an-uncapped-required-part` and `avoided-dish-in-an-uncapped-part-at-sometimes` (a solver change would move converted weeks).
+- **Known solver gap.** With no cap, a part has no replace move, so an avoided dish stays when a cheaper one exists. Tracked as the known rule case
+  `avoided-dish-in-an-uncapped-part-at-sometimes`; its passing sibling `avoided-dish-in-an-uncapped-required-part` shows the gap appears only at Sometimes (a solver change would move converted weeks).
 
 Rules that are invalid or refer to deleted components or categories are skipped and named, never
 applied with a changed meaning.

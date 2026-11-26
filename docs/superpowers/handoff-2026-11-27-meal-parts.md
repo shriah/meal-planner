@@ -37,7 +37,7 @@ After it merges: `git checkout main && git pull`.
 ## What remains: Stage 5
 
 1. **Rule-case harness on part slots.** The harness keeps legacy-shaped weeks and pins (`LegacyPlanSlot`, `LegacyPins`) converted by
-   `src/services/legacy-slots.ts`. Migrate the ~116 cases to part slots (mechanical).
+   `src/services/legacy-slots.ts`. Migrate the 59 cases (118 tests) to part slots (mechanical).
 2. **Converters and old fields removed.** Delete `legacy-slots.ts`, `LegacyPlanSlot`, `convertedPartIds`, `legacyFields` consumers, then the old dish fields
    (`componentType`, `base_category_id`, `extra_category_id`, `curry_category`, the four tag arrays, `base_type`, `extra_category`) with a final additive-safe upgrade
    and its `rule-migration.test.ts` test. `retrieve`, the picker and the tab filters still read the old tag fields: move them to `tags` first.
@@ -46,8 +46,8 @@ After it merges: `git checkout main && git pull`.
    Once nothing finds parts by `legacy`, the delete refusal (`deleteRefusal` in `parts-edit.ts` and `tag-groups-db.ts`) can go.
 5. **The lock-nudge question (still open).** With only Papad locked, `lockNudge` can push the meal off Rice. Options: nudge only when Rice is also locked, also pull toward
    Rice, or keep the current behaviour. A solver change moves weeks, so it needs the user's decision.
-6. **Known solver gap.** In a part with no cap there is no replace move, so an avoided dish stays when a cheaper one exists. Known cases:
-   `avoided-dish-in-an-uncapped-required-part` and `avoided-dish-in-an-uncapped-part-at-sometimes` (`src/rule-cases/cases/comes-with.ts`). Fixing it
+6. **Known solver gap.** In a part with no cap there is no replace move, so an avoided dish stays when a cheaper one exists. Known case:
+   `avoided-dish-in-an-uncapped-part-at-sometimes` (its passing sibling `avoided-dish-in-an-uncapped-required-part` shows the gap appears only at Sometimes) (`src/rule-cases/cases/comes-with.ts`). Fixing it
    moves converted weeks, so it needs the user's decision on the snapshot.
 7. **Assistant cannot write `tags` leaves in rules** (`ASSISTANT_MATCH_FIELDS`; the summary lacks tag ids). Dish drafts already carry part, category and tags.
 8. **Acceptance test from the spec:** a Main/Side/Dessert library with a "Spice level" tag group, built in the UI, plans correctly, and no source outside conversion and seed names a part.
@@ -61,7 +61,7 @@ when a first-part dish moves, `LinkPreview` ignoring a pending part move, auto-n
 - **Per task:** an implementer subagent (task brief and `common.md` under `.superpowers/sdd/<plan>/`), then a reviewer. Fix rounds resume the implementer, with a scoped re-review.
 - **End of a stage:** a final review, one fix wave, then `superpowers:finishing-a-development-branch`; the user asks for a PR each time.
 - **Ledger:** `.superpowers/sdd/<plan>/progress.md`, every ruling recorded; the Stage 4 one is in the repo folder.
-- **Weeks:** unchanged unless the user decides otherwise. Guards: `repair.snapshot.test.ts` and `npm run rule-cases` (116 cases at Stage 4's end).
+- **Weeks:** unchanged unless the user decides otherwise. Guards: `repair.snapshot.test.ts` and `npm run rule-cases` (59 cases, 1 of them known; 118 tests, as each case runs twice, at Stage 4's end).
 - **Speed:** at most 10% slower than `main` (seeded library, seeds 1-8, median of 5). Measure with
   `MEASURE_BUDGET=1 npx vitest run src/rule-cases/measure-budget.test.ts -t "generate time" --silent=false` in a `main` worktree and on the branch, interleaved.
 - **Rule cases, forms, commits:** as in `CLAUDE.md`.
