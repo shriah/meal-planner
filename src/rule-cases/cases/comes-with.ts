@@ -852,6 +852,11 @@ const NO_HOT_BREAKFAST_SIDE: CaseRule = {
   name: 'Avoid Hot Sides at breakfast',
   spec: { template: 'exclude', params: { match: all(is('part', SIDE), is('tags', HOT)), scope: { meals: ['breakfast'] }, strength: 'prefer', cost: USUALLY } },
 };
+/** The same rule at Sometimes, the softest strength. */
+const NO_HOT_BREAKFAST_SIDE_SOMETIMES: CaseRule = {
+  name: 'Avoid Hot Sides at breakfast (Sometimes)',
+  spec: { template: 'exclude', params: { match: all(is('part', SIDE), is('tags', HOT)), scope: { meals: ['breakfast'] }, strength: 'prefer', cost: STRENGTH_COST.sometimes } },
+};
 const noHotBreakfastSide = () => everyPartMeal('No breakfast Side is Hot', (s) => s.meal_slot === 'breakfast', (s) => !partDishes(s, SIDE).some(isHot));
 
 const SPICE_CASES: RuleCase[] = [
@@ -879,6 +884,18 @@ const SPICE_CASES: RuleCase[] = [
     library: SPICE_LIBRARY,
     given: () => [BREAKFAST_SIDE],
     rules: () => [NO_HOT_BREAKFAST_SIDE],
+    expect: [noHotBreakfastSide(), noHardProblems()],
+  },
+  {
+    kind: 'plan',
+    id: 'avoided-dish-in-an-uncapped-part-at-sometimes',
+    group: 'Pairings',
+    name: 'Hot Sides kept out of breakfast at Sometimes stay out, with no cap on Sides',
+    why: 'Found writing the Stage 4 acceptance case: as the case above, with Hot Sides kept out of breakfast at Sometimes (cost 3). The solver has no move that replaces a dish in a part with no cap: such a part holds many dishes like the extras, and the search only adds or removes one, and the final descent changes only one-dish parts. Removing the Hot Side alone breaks "Breakfast has a Side"; adding a Mild one first costs more than Sometimes saves, so no step improves and the search stops on a plateau. In 6 of 8 weeks a breakfast keeps a Hot Side though a Mild one there scores lower (seed 1: Saturday keeps Chilli Pickle at soft 111; Cucumber Salad there scores 110).',
+    known: 'The solver has no move that replaces a dish in a part with no cap, so a costly dish stays in a part a rule requires when the cost is below what adding a second dish costs.',
+    library: SPICE_LIBRARY,
+    given: () => [BREAKFAST_SIDE],
+    rules: () => [NO_HOT_BREAKFAST_SIDE_SOMETIMES],
     expect: [noHotBreakfastSide(), noHardProblems()],
   },
   {
