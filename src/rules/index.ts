@@ -18,7 +18,7 @@ export {
 export { compileRules, cappedParts, partsOfDishes, tagIdsOf, ruleLevel, parseSpec, missingReferences, TYPE_FIELDS, type RuleRecord, type KnownIds, type RuleIssue } from './record';
 export { toPartMatcher, constraintOverParts, libraryNames, type RuleParts } from './legacy-parts';
 export {
-  CONDITION_FIELDS, toMatcher, fromMatcher, groupProblems, emptyGroup,
+  CONDITION_FIELDS, OLD_CONDITION_FIELDS, toMatcher, fromMatcher, groupProblems, emptyGroup, tagGroupOf,
   type Condition, type ConditionGroup, type ConditionField, type ConditionValue, type ReadableField,
 } from './conditions';
 export {

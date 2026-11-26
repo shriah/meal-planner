@@ -27,6 +27,12 @@ async function renderLoaded(ui: React.ReactElement) {
   await screen.findByRole('button', { name: /^(Add rule|Save changes)$/ });
 }
 
+/** The converted protein group's "fish" tag, as the editor stores it. */
+async function fishTag(): Promise<string> {
+  const group = (await db.tag_groups.toArray()).find((g) => g.legacy === 'protein')!;
+  return `${group.id}:${group.values.find((v) => v.name === 'fish')!.id}`;
+}
+
 async function choose(trigger: HTMLElement, option: string) {
   await userEvent.click(trigger);
   await userEvent.click(await screen.findByRole('option', { name: option }));
@@ -39,13 +45,13 @@ describe('RuleEditor', () => {
 
     await userEvent.type(screen.getByLabelText(/Rule name/), 'No fish on Fridays');
     await userEvent.click(screen.getByRole('button', { name: /Add condition/ }));
-    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Protein');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Add protein' }));
-    await userEvent.click(await screen.findByText('fish'));
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Tag');
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 tag group' }), 'Protein');
+    await choose(await screen.findByRole('combobox', { name: 'Add protein' }), 'fish');
     await userEvent.click(within(screen.getByRole('group', { name: 'Days' })).getByRole('button', { name: 'Fri' }));
 
     expect(screen.getByText('Matches 1 dish: Fish Curry')).toBeInTheDocument();
-    expect(screen.getByText('Never include dishes with fish on Friday')).toBeInTheDocument();
+    expect(screen.getByText('Never include dishes whose Protein is fish on Friday')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -54,21 +60,21 @@ describe('RuleEditor', () => {
     expect(rule).toMatchObject({
       name: 'No fish on Fridays',
       enabled: true,
-      spec: { template: 'exclude', params: { match: is('protein_tag', 'fish'), scope: { days: ['friday'] }, strength: 'must' } },
+      spec: { template: 'exclude', params: { match: is('tags', await fishTag()), scope: { days: ['friday'] }, strength: 'must' } },
     });
   });
 
   it('names a rule after its description when the name is left empty', async () => {
     await renderLoaded(<RuleEditor onSaved={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: /Add condition/ }));
-    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Protein');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Add protein' }));
-    await userEvent.click(await screen.findByText('fish'));
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Tag');
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 tag group' }), 'Protein');
+    await choose(await screen.findByRole('combobox', { name: 'Add protein' }), 'fish');
     await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
 
     await waitFor(async () => expect(await db.rules.count()).toBe(1));
     const [rule] = await db.rules.toArray();
-    expect(rule.name).toBe('Never include dishes with fish');
+    expect(rule.name).toBe('Never include dishes whose Protein is fish');
   });
 
   it('offers part and category conditions by name, and saves them as part and category leaves', async () => {

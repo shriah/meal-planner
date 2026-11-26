@@ -11,7 +11,7 @@ import {
   type Draft, type FormField, type RuleSpecInput, type Scope, type TemplateId,
 } from '@/rules'
 import { addRule, updateRule } from '@/services/food-db'
-import { getParts } from '@/services/parts-db'
+import { getParts, getTagGroups } from '@/services/parts-db'
 import { checkDraftRule, type DraftCheck } from '@/services/planning'
 import { cappedOf } from '@/components/library/LibraryLookup'
 import { Button } from '@/components/ui/button'
@@ -44,6 +44,8 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
   // Undefined until loaded: the form waits for the parts, so it never shows "part #n" for a moment.
   const loadedParts = useLiveQuery(getParts)
+  // Undefined until loaded, as the parts: a tags condition is named by its group.
+  const tagGroups = useLiveQuery(getTagGroups)
   // Undefined until loaded: which parts the stored caps hold to one dish is unknown before, so the form waits for it too.
   const rules = useLiveQuery(() => db.rules.toArray())
   const data: EditorData = useMemo(() => {
@@ -54,9 +56,10 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       categories,
       baseCategories: categories.filter((c) => c.kind === 'base'),
       extraCategories: categories.filter((c) => c.kind === 'extra'),
-      names: libraryNames({ dishes: components, categories, parts }),
+      tagGroups: tagGroups ?? [],
+      names: libraryNames({ dishes: components, categories, parts, tagGroups: tagGroups ?? [] }),
     }
-  }, [components, categories, loadedParts])
+  }, [components, categories, loadedParts, tagGroups])
   const partOptions = data.parts.map((p) => ({ value: p.id, label: p.name }))
 
   // An empty name falls back to what the rule says, so a name is never needed.
@@ -228,7 +231,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
     }
   }
 
-  if (!loadedParts || !rules) return null
+  if (!loadedParts || !rules || !tagGroups) return null
 
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void save() }}>

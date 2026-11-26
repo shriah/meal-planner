@@ -7,6 +7,7 @@ import type { RuleIssue, RuleRecord } from '@/rules';
 import type { DishWithPart } from '@/db/parts';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
+import type { TagGroupRecord } from '@/types/tags';
 
 export type CaseGroup = 'Pairings' | 'Days and meals' | 'Variety' | 'Locks and picks' | 'Extras';
 
@@ -15,6 +16,8 @@ export interface CaseLibrary {
   parts: PlannerPart[];
   dishes: DishWithPart[];
   categories: CategoryRecord[];
+  /** Tag groups a library with its own parts names its dishes' tags by; absent on the converted test library. */
+  tagGroups?: TagGroupRecord[];
   dish(name: string): ComponentRecord;
   category(name: string): CategoryRecord;
 }

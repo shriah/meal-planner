@@ -1,7 +1,7 @@
 // Runs a case through the real rule pipeline: compileRules, then planWeek on seeds 1-8.
 import { DAYS, MEALS, planWeek, type Justification, type PartSlot, type SolveOptions } from '@/planner';
 import {
-  capRules, compileRules, defaultRules, describeSpec, libraryNames, parseSpec, partsOfDishes, specReferences,
+  capRules, compileRules, defaultRules, describeSpec, libraryNames, parseSpec, partsOfDishes, specReferences, tagIdsOf,
   type KnownIds, type Names, type RuleIssue, type RuleParts, type RuleRecord,
 } from '@/rules';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
@@ -43,6 +43,7 @@ export const knownIds = (lib: CaseLibrary): KnownIds => ({
   parts: new Set(lib.parts.map((p) => p.id)),
   partOf: partsOfDishes(lib.dishes),
   categoryPart: new Map(lib.categories.flatMap((k) => (k.part_id === undefined ? [] : [[k.id, k.part_id] as const]))),
+  ...(lib.tagGroups && { tags: tagIdsOf(lib.tagGroups) }),
 });
 
 /** Names for describing a case's rules over its library. */

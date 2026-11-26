@@ -1,8 +1,9 @@
-import { is, type PartSlot } from '@/planner';
-import { bringMode, linkRule, mealRule } from '@/rules';
+import { all, is, type PartSlot } from '@/planner';
+import { bringMode, LEVELS, linkRule, mealRule } from '@/rules';
 import type { BaseRecord, ComponentRecord, CurryRecord, ExtraRecord } from '@/types/component';
 import { everyPartMeal, partDishes, ruleIssueNamed, atLeastPicked, eachPlanned, everyPicked, mealsPicked, mostPicked, nonePicked, someWeekPicks, type Pick, everyMealWith, everyMealWithOneOf, idsOf, nearNoRulesCount, neverWith, noHardProblems, notRarerThanNoRules, plannedAtLeast, yieldsTo } from '../expect';
 import type { LegacyPlanSlot } from '@/types/plan';
+import type { TagGroupRecord } from '@/types/tags';
 import type { CaseLibrary, CaseRule, CaseWeeks, PlanExpectation, RuleCase } from '../types';
 import { CASE_PARTS, caseLink, libraryOf, TEST_LIBRARY } from '../library';
 import { CURRY_AT_EVERY_MEAL } from './days-meals';
@@ -817,6 +818,84 @@ const PART_LINK_CASES: RuleCase[] = [
   },
 ];
 
+// ─── A Main/Side/Dessert library with a tag group of its own ─────────────────────
+
+/** A "Spice level" group the user made (id 6, after the four converted groups): Mild 1, Hot 2. */
+const SPICE = 6;
+const HOT = `${SPICE}:2`;
+const SPICE_GROUP: TagGroupRecord = {
+  id: SPICE, name: 'Spice level', position: 4, multiple: false, values: [{ id: 1, name: 'Mild' }, { id: 2, name: 'Hot' }], next_value_id: 3, created_at: CREATED,
+};
+const SPICED = (id: number, name: string, part_id: number, spice?: 1 | 2): ComponentRecord & { part_id: number } => ({
+  ...OWN(id, name, part_id), ...(spice && { tags: { [SPICE]: [spice] } }),
+});
+// Case-only dishes (ids from 900). Three of the seven Sides are Hot, so some breakfast Side is Hot unless a rule steers
+// it away; four are Mild, so seven breakfasts can avoid Hot without repeating a Side within two days.
+const SPICE_LIBRARY = libraryOf([
+  SPICED(900, 'Biryani', MAIN), SPICED(901, 'Pulao', MAIN), SPICED(902, 'Khichdi', MAIN),
+  SPICED(910, 'Raita', SIDE, 1), SPICED(911, 'Mirchi Salan', SIDE, 2), SPICED(912, 'Pepper Fry', SIDE, 2),
+  SPICED(913, 'Chilli Pickle', SIDE, 2), SPICED(914, 'Cucumber Salad', SIDE, 1), SPICED(915, 'Kosambari', SIDE, 1), SPICED(916, 'Curd', SIDE, 1),
+  SPICED(920, 'Kheer', DESSERT), SPICED(921, 'Gulab Jamun', DESSERT),
+], { parts: MEAL_PARTS, tagGroups: [SPICE_GROUP] });
+const spiceOwner = (name: string) => {
+  const d = SPICE_LIBRARY.dish(name) as ComponentRecord & { part_id: number };
+  return { id: d.id, name: d.name, part_id: d.part_id };
+};
+const isHot = (id: number) => SPICE_LIBRARY.dishes.find((d) => d.id === id)?.tags?.[SPICE]?.includes(2) ?? false;
+const STRONGLY = LEVELS.find((l) => l.label === 'Strongly')!.weight;
+
+const BREAKFAST_SIDE: CaseRule = { name: 'Breakfast has a Side', spec: { template: 'require', params: { match: is('part', SIDE), min: 1, scope: { meals: ['breakfast'] }, strength: 'must' } } };
+const ONE_SIDE: CaseRule = { name: 'At most one Side per meal', spec: { template: 'limit', params: { match: is('part', SIDE), per: 'meal', max: 1, strength: 'must' } } };
+const DINNER_DESSERT: CaseRule = { name: 'Dinner has a Dessert', spec: { template: 'require', params: { match: is('part', DESSERT), min: 1, scope: { meals: ['dinner'] }, strength: 'must' } } };
+const NO_HOT_BREAKFAST_SIDE: CaseRule = {
+  name: 'Avoid Hot Sides at breakfast',
+  spec: { template: 'prefer', params: { match: all(is('part', SIDE), is('tags', HOT), is('meal', 'breakfast')), direction: 'avoid', weight: STRONGLY } },
+};
+const noHotBreakfastSide = () => everyPartMeal('No breakfast Side is Hot', (s) => s.meal_slot === 'breakfast', (s) => !partDishes(s, SIDE).some(isHot));
+
+const SPICE_CASES: RuleCase[] = [
+  {
+    kind: 'plan',
+    id: 'main-side-dessert-with-spice-level',
+    group: 'Pairings',
+    name: 'A Main/Side/Dessert library plans with rules on its own parts and its own tag group',
+    why: 'Stage 4 acceptance: a library with no converted part or tag group (Main, Side and Dessert, and a "Spice level" group of Mild and Hot) plans with a rule on a part ("Dinner has a Dessert", Always) and a rule on a tag of a group the user made ("Avoid Hot Sides at breakfast", Strongly). Every dinner holds one Dessert, no breakfast Side is Hot though three of the seven Sides are, and no hard rule is broken. The Side is capped at one per meal (see the known case below for why).',
+    library: SPICE_LIBRARY,
+    given: () => [BREAKFAST_SIDE, ONE_SIDE],
+    rules: () => [DINNER_DESSERT, NO_HOT_BREAKFAST_SIDE],
+    expect: [
+      everyPartMeal('Every dinner holds one Dessert', (s) => s.meal_slot === 'dinner', (s) => partDishes(s, DESSERT).length === 1),
+      noHotBreakfastSide(),
+      noHardProblems(),
+    ],
+  },
+  {
+    kind: 'plan',
+    id: 'avoided-dish-in-an-uncapped-required-part',
+    group: 'Pairings',
+    name: 'A Strongly avoided Side is swapped out of a breakfast that must have a Side, with no cap on Sides',
+    why: 'Found writing the Stage 4 acceptance case: with no "at most one Side per meal" cap, breakfast must have a Side and Hot Sides are Strongly avoided at breakfast, yet some breakfast keeps a Hot Side while a Mild one would cost less (seed 2: Sunday holds Pepper Fry, soft 126; Cucumber Salad there scores 124). A part with no cap holds many dishes like the extras, and the search only adds or removes such a dish: removing the Hot Side breaks the must, adding a Mild one first costs a second Side, so no single step improves and the search stops on a plateau.',
+    known: 'The search never swaps one dish for another in a part with no cap, so a costly dish in a part a rule requires stays.',
+    library: SPICE_LIBRARY,
+    given: () => [BREAKFAST_SIDE],
+    rules: () => [NO_HOT_BREAKFAST_SIDE],
+    expect: [noHotBreakfastSide(), noHardProblems()],
+  },
+  {
+    kind: 'plan',
+    id: 'two-links-bring-two-sides',
+    group: 'Pairings',
+    name: 'A Main with two "comes with" links gets both Sides',
+    why: 'Stage 4 acceptance, on the Main/Side/Dessert library with a Spice level group: Biryani owns two Always "comes with" links, one to Raita (Mild) and one to Mirchi Salan (Hot). Every meal with Biryani holds both Sides, one from each link, not just the first.',
+    library: SPICE_LIBRARY,
+    rules: () => ['Raita', 'Mirchi Salan'].map((n) => linkRule(spiceOwner('Biryani'), { mode: 'comes', target: { part: SIDE, kind: 'dish' }, values: [SPICE_LIBRARY.dish(n).id] }, MEAL_PARTS)),
+    expect: [
+      everyPartMeal('Every meal with Biryani has Raita and Mirchi Salan', holds(MAIN, 900), (s) => holds(SIDE, 910)(s) && holds(SIDE, 911)(s)),
+      noHardProblems(),
+    ],
+  },
+];
+
 // ─── Which part decides ──────────────────────────────────────────────────────────
 
 /** A subzi for the case where two links each bring one (id 908, case-only). */
@@ -934,4 +1013,4 @@ const PART_ORDER_CASES: RuleCase[] = [
   },
 ];
 
-export const COMES_WITH_CASES: RuleCase[] = [...PAIRING_CASES, ...conditionalCases(), ...PART_LINK_CASES, ...PART_ORDER_CASES];
+export const COMES_WITH_CASES: RuleCase[] = [...PAIRING_CASES, ...conditionalCases(), ...PART_LINK_CASES, ...SPICE_CASES, ...PART_ORDER_CASES];

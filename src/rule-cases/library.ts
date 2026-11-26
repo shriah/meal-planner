@@ -4,6 +4,7 @@
 import type { CategoryRecord } from '@/types/category';
 import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertedValueIds, type ConvertLookup, type DishWithPart } from '@/db/parts';
 import type { PlannerPart } from '@/planner';
+import type { TagGroupRecord } from '@/types/tags';
 import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type CurryCategory, type ExtraCategory } from '@/types/component';
 import { linkRule, type LinkKind, type LinkMode, type LinkScope, type LinkStrength } from '@/rules';
 import type { CaseLibrary, CaseRule } from './types';
@@ -89,7 +90,7 @@ const DISHES: ComponentRecord[] = [
  */
 export function libraryOf(
   dishes: ComponentRecord[],
-  { parts, categories = [] }: { parts?: PlannerPart[]; categories?: CategoryRecord[] } = {},
+  { parts, categories = [], tagGroups }: { parts?: PlannerPart[]; categories?: CategoryRecord[]; tagGroups?: TagGroupRecord[] } = {},
 ): CaseLibrary {
   const lookup = caseLookup(categories);
   const converted = parts
@@ -102,6 +103,7 @@ export function libraryOf(
     parts: parts ?? CASE_PARTS,
     dishes: converted,
     categories,
+    ...(tagGroups && { tagGroups }),
     dish(name) {
       const d = converted.find((x) => x.name === name);
       if (!d) throw new Error(`no test dish "${name}"`);

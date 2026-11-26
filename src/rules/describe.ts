@@ -1,6 +1,6 @@
 // Human-readable text for matchers and scopes, used in rule descriptions and the editor.
 import { FIELDS, isLeaf, type Day, type Matcher, type Meal } from '@/planner';
-import { fromMatcher, type Condition } from './conditions';
+import { fromMatcher, tagGroupOf, type Condition } from './conditions';
 
 export interface Names {
   component?: (id: number) => string | undefined;
@@ -110,6 +110,15 @@ function words(c: Condition, names: Names): { adjective?: string; qualifier?: st
       return { qualifier: `except ${list(partNames(c.values, names))}` };
     case 'id':
       return { qualifier: `other than ${list(values(c, names), 'and')}` };
+    case 'tags': {
+      // One group's values (`fromMatcher` reads no other): "whose Spice level is Hot", "is not Mild or Hot".
+      if (c.values.length === 0) return {};
+      const group = tagGroupOf(c.values[0]);
+      const name = names.tagGroup?.(group) ?? `tag group #${group}`;
+      const vs = values(c, names);
+      if (c.negate) return { qualifier: `whose ${name} is not ${list(vs)}` };
+      return { qualifier: `whose ${name} is ${vs.length === 1 ? vs[0] : `any of ${vs.join(', ')}`}` };
+    }
   }
 }
 

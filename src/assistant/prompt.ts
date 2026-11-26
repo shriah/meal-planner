@@ -1,6 +1,15 @@
 // The system prompt (a constant, never built from user text), the injection-safe data wrapper,
 // and a cheap off-topic shortcut.
-import { CONDITION_FIELDS, TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
+import { TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
+import type { FieldKey } from '@/planner';
+
+/**
+ * Fields the assistant may match on. Not the rule editor's `CONDITION_FIELDS`: the assistant's summary names tag groups
+ * and values but not their ids, so it cannot yet write a `tags` leaf, and keeps the old tag fields.
+ */
+const ASSISTANT_MATCH_FIELDS = [
+  'part', 'id', 'category', 'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags', 'frequency',
+] as const satisfies readonly FieldKey[];
 import { TOOL_DECLARATIONS } from './tools';
 import type { Slice } from './retrieve';
 
@@ -62,7 +71,7 @@ ${toolLines}
 Rule drafts use only these templates. In propose_rule and simulate_with_rule, spec is JSON text of { template, params }, like the examples below. A "?" marks an optional param.
 ${templateLines}
 
-A match (or when/with) param is a matcher: a leaf { field, op, value } (ops eq, neq, in for single values; has, hasAny, hasAll for tag lists) or { all: [...] }, { any: [...] }, { not: matcher }. Match fields: ${CONDITION_FIELDS.join(', ')}. Never put day or meal in a match; use scope for days and meals. Use dish ids from search_dishes, never guess them. A meal is made of parts: take part and category ids from summary.parts in the context (a part's categories are listed under it), and match a part with { field: "part", op: "eq", value: <part id> } or a category with { field: "category", ... }. Never use componentType, role, base_category_id, extra_category_id or curry_category. The parts and skip params take part ids from summary.parts too.
+A match (or when/with) param is a matcher: a leaf { field, op, value } (ops eq, neq, in for single values; has, hasAny, hasAll for tag lists) or { all: [...] }, { any: [...] }, { not: matcher }. Match fields: ${ASSISTANT_MATCH_FIELDS.join(', ')}. Never put day or meal in a match; use scope for days and meals. Use dish ids from search_dishes, never guess them. A meal is made of parts: take part and category ids from summary.parts in the context (a part's categories are listed under it), and match a part with { field: "part", op: "eq", value: <part id> } or a category with { field: "category", ... }. Never use componentType, role, base_category_id, extra_category_id or curry_category. The parts and skip params take part ids from summary.parts too.
 EXAMPLE: ${EXAMPLE}
 
 scope is optional and strict: { days?: [...], meals?: [...] } with lowercase values (monday..sunday; breakfast, lunch, dinner) and no other keys. Leave it out for every day and meal.
