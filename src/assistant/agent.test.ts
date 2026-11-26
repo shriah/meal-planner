@@ -306,13 +306,12 @@ describe('runAssistant: effects never write to the database', () => {
     const effects = events.filter((e) => e.type === 'effect').map((e) => (e as { effect: { kind: string } }).effect);
     expect(effects.map((e) => e.kind)).toEqual(['rule-draft', 'dish-draft']);
     expect(effects[0]).toMatchObject({ kind: 'rule-draft', draft: { name: 'No Idli' } });
-    // The draft names its part, category and tags, and the old fields they give, which the dish form reads.
+    // The draft names its part, category and tags, which the dish form reads.
     const dietary = data.tagGroups.find((g) => g.legacy === 'dietary')!;
-    expect(effects[1]).toMatchObject({
+    expect(effects[1]).toEqual({
       kind: 'dish-draft',
       draft: {
         name: 'Brand New Dosa Thing', part_id: data.parts[0].id, category_id: baseCategory.id, tags: { [dietary.id]: [dietary.values.find((v) => v.name === 'veg')!.id] },
-        componentType: 'base', base_category_id: baseCategory.id, dietary_tags: ['veg'],
       },
     });
     expect(last(events)).toEqual({ type: 'done' });

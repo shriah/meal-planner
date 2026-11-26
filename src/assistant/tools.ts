@@ -8,7 +8,7 @@ import { FREQUENCIES, type ComponentRecord } from '@/types/component';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { ToolDeclaration } from './gemini';
 import { MAX_LIST_ITEMS } from './limits';
-import { dishesWithParts, legacyFields } from '@/db/parts';
+import { dishesWithParts } from '@/db/parts';
 import type { PartRecord } from '@/types/part';
 import { namesFor, searchLibrary, type AssistantData } from './retrieve';
 import type { AssistantEffect, DishDraft, ToolContext } from './types';
@@ -448,16 +448,6 @@ function pairingConflict(data: AssistantData, self: { id?: number; name: string;
     .find((w) => w.blocking && w.link >= stored.length)?.message;
 }
 
-/**
- * The old fields of a drafted dish of a converted part, for the dish form, which reads only those until it edits any
- * part (Stage 4, Task 11). Empty for a part without a type.
- */
-function formFields(draft: DishDraft, data: AssistantData): Partial<ComponentRecord> {
-  const old = legacyFields(draft, { parts: data.parts, categories: data.categories, tagGroups: data.tagGroups });
-  if (!old.componentType) return {};
-  return Object.fromEntries(Object.entries(old).filter(([, value]) => value !== undefined));
-}
-
 /** The plan without dishes that are no longer in the library, so scoring never meets an unknown id. */
 function knownOnly(plan: WeeklyPlan, data: AssistantData): WeeklyPlan {
   const known = new Set(data.library.map((c) => c.id));
@@ -658,7 +648,7 @@ const HANDLERS: Record<string, Handler> = {
     return {
       ok: true,
       data: { similarExisting: similarNames(v.name, data.library), ...(servedWith.length ? { servedWith } : {}), ...(others.length ? { comesWith: others.map((l) => describeLink(v.name, l, namesFor(data))) } : {}) },
-      effect: { kind: 'dish-draft', draft: { ...draft, ...formFields(draft, data) }, ...(links.length ? { links } : {}) },
+      effect: { kind: 'dish-draft', draft, ...(links.length ? { links } : {}) },
     };
   },
   propose_pairing(args, { data }) {

@@ -26,7 +26,9 @@ const targetValue = (type: ComponentType, kind: LinkKind) => `${P[type]}:${kind}
 const curryType = (name: string) => addCategory({ part_id: P.curry, name });
 
 beforeEach(async () => {
-  // The app creates the parts at start, and a converted library caps the curry and the subzi at one per meal.
+  // The app creates the parts at start, and a converted library caps the curry and the subzi at one per meal. A part a
+  // test made is removed.
+  await db.parts.filter((p) => !p.legacy).delete();
   const { parts } = await ensurePartsAndTagGroups();
   P = legacyPartIds(parts);
   await db.categories.clear();
@@ -52,7 +54,7 @@ function Harness({ initial, componentType = 'curry', selfId, offRuleIds, onChang
   return (
     <LinkList
       dishName="Sambar"
-      componentType={componentType}
+      partId={P[componentType]}
       selfId={selfId}
       links={links}
       offRuleIds={offRuleIds}
@@ -454,6 +456,23 @@ describe('LinkList', () => {
       expect(notice).not.toHaveAttribute('role');
       // The link brings a part below the curry, so it is not named.
       expect(screen.getAllByText(/Not planned/)).toHaveLength(1);
+    });
+
+    it.each(loadOrders)('names a link that the part being edited turns the wrong way at once, opened %s', async (_, open) => {
+      // A curry that comes with Papad (an extra, below it); the form moves the curry to a part below Extras.
+      const dessert = (await db.parts.add({ name: 'Dessert', position: 4, varied: false, created_at: '' })) as number;
+      const papad = await dish('Papad', 'extra');
+      const links: DishLink[] = [{ mode: 'comes', target: to('extra', 'dish'), values: [papad], strength: 'always', ruleId: 1 }];
+      function Mover() {
+        const [part, setPart] = useState(P.curry);
+        return <><button type="button" onClick={() => setPart(dessert)}>Move</button><LinkList dishName="Sambar" partId={part} links={links} onChange={() => {}} /></>;
+      }
+      open(<Mover />);
+      expect(await screen.findByText(/Sambar always comes with Papad/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByText(/Not planned/)).not.toBeInTheDocument());
+
+      await userEvent.click(screen.getByRole('button', { name: 'Move' }));
+      expect(await screen.findByText('Not planned: points to Extras, which is no longer below Dessert')).toBeInTheDocument();
     });
 
     it.each(loadOrders)('reads each stored link as today, and Edit then Done hands back the same links, opened %s', async (_, open) => {

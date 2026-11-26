@@ -73,7 +73,7 @@ describe('ComponentRow category and tags', () => {
     expect(screen.queryByText('Liquid')).not.toBeInTheDocument();
   });
 
-  it('opens no edit form for a dish of a part without a converted type yet', async () => {
+  it('opens the edit form, on its own part, for a dish of a part without a converted type', async () => {
     const dessert = await addPart('Dessert');
     render(
       <ComponentRow
@@ -82,8 +82,8 @@ describe('ComponentRow category and tags', () => {
         expanded
       />,
     );
-    expect(await screen.findByText('Editing dishes of this part comes with the new dish form')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: /name/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: /name/i })).toHaveValue('Kulfi');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part' })).toHaveTextContent('Dessert'));
   });
 });
 

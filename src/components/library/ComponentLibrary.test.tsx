@@ -39,7 +39,7 @@ describe('ComponentLibrary deep link', () => {
     render(<ComponentLibrary />);
 
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Curry' })).toHaveAttribute('aria-selected', 'true'));
-    expect(await screen.findByRole('button', { name: 'Save Curry' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Save dish' })).toBeInTheDocument();
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
     expect(document.getElementById(`dish-${sambarId}`)).toBeInTheDocument();
   });
@@ -176,9 +176,9 @@ describe('ComponentLibrary by part', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Dessert' }));
 
     expect(await screen.findByText('Kulfi')).toBeInTheDocument();
-    // Adding a dish to a part the user made comes with the new dish form.
-    expect(screen.getByRole('button', { name: /Add/ })).toBeDisabled();
-    expect(screen.getByText('Adding dishes to this part comes with the new dish form')).toBeInTheDocument();
+    // A dish is added to a part the user made with the dish form, on that part.
+    await userEvent.click(screen.getByRole('button', { name: /Add/ }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part' })).toHaveTextContent('Dessert'));
   });
 
   it('reorders the tabs when Curry is moved up in the Parts manager', async () => {

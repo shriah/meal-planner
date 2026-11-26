@@ -46,9 +46,8 @@ export function ComponentRow({
       const value = group.values.find((v) => v.id === valueId)
       return value ? [{ key: `${group.id}-${valueId}`, text: value.name, first: i === 0 }] : []
     }))
-  // Until the dish form takes a part (Task 11), only a dish of a converted part can be edited here.
+  // The dish's part; for a dish stored without one, known once the parts have loaded.
   const partId = dishPart(lookup, component)
-  const editType = lookup.parts.find((p) => p.id === partId)?.legacy
   // Compatible bases (curry, subzi), clashing curry types (extra) and specific days live in rules the
   // component owns; without them it goes with anything, on any day.
   const ownedRules = useMemo(() => lookup.rules.filter((r) => r.owner_component_id === component.id), [lookup.rules, component.id])
@@ -171,16 +170,14 @@ export function ComponentRow({
       {/* Expanded inline editor */}
       {expanded && !confirmingDelete && (
         <div className="px-4 pb-4 border-t border-border">
-          {editType ? (
+          {partId !== undefined && (
             <ComponentForm
               component={component}
-              componentType={editType}
+              partId={partId}
               mode="edit"
               onSave={onCollapse}
               onDiscard={onCollapse}
             />
-          ) : lookup.loaded && (
-            <p className="pt-3 text-xs text-muted-foreground">Editing dishes of this part comes with the new dish form</p>
           )}
         </div>
       )}

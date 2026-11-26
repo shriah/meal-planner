@@ -96,12 +96,12 @@ export async function getOwnedRule(componentId: number, template: OwnedTemplate)
 }
 
 /**
- * Add or update a component together with the rules it owns. Days, meals and never-auto left out of `owned` are not
- * touched; links change only as `links` says, each by its rule id.
+ * Add or update a component together with the rules it owns. An update writes only the fields `component` holds. Days,
+ * meals and never-auto left out of `owned` are not touched; links change only as `links` says, each by its rule id.
  */
 export async function saveComponent(
   id: number | undefined,
-  component: Omit<ComponentRecord, 'id'>,
+  component: Partial<Omit<ComponentRecord, 'id'>> & Pick<ComponentRecord, 'name'>,
   owned: OwnedRuleChanges = {},
   links: readonly LinkChange[] = [],
 ): Promise<number> {

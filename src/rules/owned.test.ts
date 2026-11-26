@@ -72,16 +72,16 @@ describe('ownedChanges', () => {
   const v = { days: ['monday' as const], meals: ['lunch' as const], neverAuto: true };
 
   it('builds a rule for every value that is set and removes the others', () => {
-    expect(ownedChanges('base', NONE).allowed_meals).toBeNull();
-    const changes = ownedChanges('curry', v);
+    expect(ownedChanges(BASE, PARTS, NONE).allowed_meals).toBeNull();
+    const changes = ownedChanges(CURRY, PARTS, v);
     expect(changes.allowed_days?.(dish).spec).toMatchObject({ template: 'allowed_days', params: { days: ['monday'] } });
     expect(changes.exclude?.(dish).spec).toMatchObject({ template: 'exclude' });
-    expect(ownedChanges('curry', NONE)).toEqual({ allowed_days: null, exclude: null });
+    expect(ownedChanges(CURRY, PARTS, NONE)).toEqual({ allowed_days: null, exclude: null });
   });
 
   it('never touches links, which change by rule id', () => {
-    for (const type of ['base', 'curry', 'subzi', 'extra'] as const) {
-      expect(Object.keys(ownedChanges(type, { ...v, links: [link('never', categories(CURRY), [21])] } as never)).filter((k) => k.includes(':'))).toEqual([]);
+    for (const part of [BASE, CURRY, SUBZI, EXTRAS]) {
+      expect(Object.keys(ownedChanges(part, PARTS, { ...v, links: [link('never', categories(CURRY), [21])] } as never)).filter((k) => k.includes(':'))).toEqual([]);
     }
   });
 });
@@ -284,14 +284,24 @@ describe('days', () => {
 
 describe('meals', () => {
   it('stores a rule only when the dish is limited to some of the meals', () => {
-    const build = (meals: ('breakfast' | 'lunch' | 'dinner')[]) => ownedChanges('base', { ...NONE, meals }).allowed_meals;
+    const build = (meals: ('breakfast' | 'lunch' | 'dinner')[]) => ownedChanges(BASE, PARTS, { ...NONE, meals }).allowed_meals;
     expect(build(['breakfast'])?.(dish).spec).toMatchObject({ template: 'allowed_meals', params: { meals: ['breakfast'] } });
     expect(build([])).toBeNull();
     expect(build(['breakfast', 'lunch', 'dinner'])).toBeNull();
   });
 
-  it('only touches the meals rule for bases, so another dish keeps one it already has', () => {
-    for (const type of ['curry', 'subzi', 'extra'] as const) expect('allowed_meals' in ownedChanges(type, { ...NONE, meals: ['lunch'] })).toBe(false);
+  it('only touches the meals rule for dishes of the first part, so another dish keeps one it already has', () => {
+    for (const part of [CURRY, SUBZI, EXTRAS]) expect('allowed_meals' in ownedChanges(part, PARTS, { ...NONE, meals: ['lunch'] })).toBe(false);
+  });
+
+  it('reads the first part from the part order, not from a converted type', () => {
+    const reordered = [PARTS[2], PARTS[0], PARTS[1], PARTS[3]];
+    expect(ownedChanges(SUBZI, reordered, { ...NONE, meals: ['lunch'] }).allowed_meals?.(dish).spec).toMatchObject({ template: 'allowed_meals' });
+    expect('allowed_meals' in ownedChanges(BASE, reordered, { ...NONE, meals: ['lunch'] })).toBe(false);
+  });
+
+  it('leaves the meals rule alone while the parts are not known', () => {
+    expect('allowed_meals' in ownedChanges(BASE, [], { ...NONE, meals: ['lunch'] })).toBe(false);
   });
 
   it('describes the restriction for a badge', () => {

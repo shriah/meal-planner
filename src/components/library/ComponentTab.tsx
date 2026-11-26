@@ -47,11 +47,8 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
 
   const components = useLiveQuery(() => getComponentsByPart(partId), [partId], [])
   const parts = useLiveQuery(getParts, [], undefined)
-  const part = parts?.find((p) => p.id === partId)
   // The meal filter is for the first part's dishes (the ones a meal is built on).
   const isFirstPart = parts?.[0]?.id === partId
-  // Until the dish form takes a part (Task 11), it adds dishes to a converted part only.
-  const addType = part?.legacy
 
   const rules = useLiveQuery(getRules, [], [])
 
@@ -192,10 +189,10 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
       <Pagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
 
       {/* Add new inline form */}
-      {addingNew && addType && (
+      {addingNew && (
         <div className="rounded-md border border-border p-4 mt-2">
           <ComponentForm
-            componentType={addType}
+            partId={partId}
             mode="add"
             onSave={() => setAddingNew(false)}
             onDiscard={() => setAddingNew(false)}
@@ -211,13 +208,10 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
             setAddingNew(true)
             setExpandedId(null)
           }}
-          disabled={addingNew || !addType}
+          disabled={addingNew}
         >
           + Add {label}
         </Button>
-        {part && !addType && (
-          <p className="text-xs text-muted-foreground">Adding dishes to this part comes with the new dish form</p>
-        )}
       </div>
     </div>
     </LibraryLookupProvider>

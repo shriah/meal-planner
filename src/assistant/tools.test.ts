@@ -580,15 +580,12 @@ describe('propose_dish', () => {
   const ctx = () => ctxOf({ library, categories });
   const effectOf = (r: unknown) => (r as { effect?: { kind: string; draft: Record<string, unknown> } }).effect;
 
-  it('drafts a curry with its category and tags, and the old fields they give for the dish form', async () => {
+  it('drafts a curry with its category and tags, and no old fields, which the dish form does not read', async () => {
     const r = await runTool('propose_dish', { name: ' Palak Paneer ', part: 'curry', category: 'Paneer', tags: { dietary: ['veg'], Protein: ['paneer'] } }, ctx());
     expect(r.ok).toBe(true);
     expect(effectOf(r)).toEqual({
       kind: 'dish-draft',
-      draft: {
-        name: 'Palak Paneer', part_id: 2, category_id: 3, tags: { 1: [1], 2: [5] },
-        componentType: 'curry', curry_category: 'paneer', dietary_tags: ['veg'], protein_tag: 'paneer', regional_tags: [], occasion_tags: [],
-      },
+      draft: { name: 'Palak Paneer', part_id: 2, category_id: 3, tags: { 1: [1], 2: [5] } },
     });
   });
 
@@ -612,8 +609,8 @@ describe('propose_dish', () => {
   });
 
   it('resolves a category name of the part to its id', async () => {
-    expect(effectOf(await runTool('propose_dish', { name: 'Jeera Rice', part: 'Base', category: 'Rice-Based' }, ctx()))?.draft).toMatchObject({ part_id: 1, category_id: 1, componentType: 'base', base_category_id: 1 });
-    expect(effectOf(await runTool('propose_dish', { name: 'Papad', part: 4, category: 'crunchy' }, ctx()))?.draft).toMatchObject({ part_id: 4, category_id: 2, componentType: 'extra', extra_category_id: 2 });
+    expect(effectOf(await runTool('propose_dish', { name: 'Jeera Rice', part: 'Base', category: 'Rice-Based' }, ctx()))?.draft).toMatchObject({ part_id: 1, category_id: 1 });
+    expect(effectOf(await runTool('propose_dish', { name: 'Papad', part: 4, category: 'crunchy' }, ctx()))?.draft).toMatchObject({ part_id: 4, category_id: 2 });
   });
 
   it('lists the part\'s categories for an unknown name, creates none, and takes no category of another part', async () => {

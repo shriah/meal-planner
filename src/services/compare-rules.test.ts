@@ -52,7 +52,7 @@ describe('pendingRules', () => {
   const rules = [daysRule, excludeRule, otherDish, handWritten];
 
   it('replaces the rule in a changed slot, keeping its id, state and date', () => {
-    const changes = { allowed_days: ownedChanges('curry', { ...NONE, days: ['friday'] }).allowed_days };
+    const changes = { allowed_days: ownedChanges(0, [], { ...NONE, days: ['friday'] }).allowed_days };
     const out = pendingRules(rules, 2, changes, 'Paneer');
     const replaced = out.find((r) => r.id === 10)!;
     expect(replaced.spec.params).toMatchObject({ days: ['friday'] });
@@ -68,7 +68,7 @@ describe('pendingRules', () => {
   });
 
   it('adds new rules with ids -1, -2 in slot order and leaves untouched slots alone', () => {
-    const built = ownedChanges('curry', { ...NONE, days: ['friday'], neverAuto: true });
+    const built = ownedChanges(0, [], { ...NONE, days: ['friday'], neverAuto: true });
     const changes = { allowed_days: built.allowed_days, exclude: built.exclude };
     const links: LinkChange[] = [{ kind: 'add', link: { mode: 'never', target: LINK_TARGET.base_category, values: [1], strength: 'always' } }];
     const out = pendingRules([otherDish], 2, changes, 'Paneer', links);

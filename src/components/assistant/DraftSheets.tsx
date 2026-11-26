@@ -4,8 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import type { AssistantEffect } from '@/assistant/types'
 import { db } from '@/db/client'
 import type { DishLink, Draft } from '@/rules'
-import type { ComponentType } from '@/types/component'
 import { ComponentForm } from '@/components/library/ComponentForm'
+import { dishPart, useLibraryLookup } from '@/components/library/LibraryLookup'
 import { RuleEditor } from '@/components/rules/editor/RuleEditor'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 
@@ -20,13 +20,16 @@ export type Review =
 function PairingForm({ dishId, links, onClose }: { dishId: number; links: DishLink[]; onClose: () => void }) {
   // null while loading; undefined once the dish turns out to be gone.
   const component = useLiveQuery(() => db.components.get(dishId), [dishId], null)
+  const lookup = useLibraryLookup()
+  // The dish's part: its own, or for a dish stored without one, the converted part of its type once the parts load.
+  const partId = component ? dishPart(lookup, component) : undefined
   if (component === null) return null
   if (!component) return <p className="text-sm text-muted-foreground">This dish is no longer in the library.</p>
+  if (partId === undefined) return null
   return (
     <ComponentForm
       component={component}
-      // Until the form edits any part, a drafted pairing is for a dish of a converted part, which has a type.
-      componentType={component.componentType as ComponentType}
+      partId={partId}
       mode="edit"
       draftLinks={links}
       onSave={onClose}
@@ -61,22 +64,17 @@ export function DraftSheets({ review, onClose }: { review: Review | null; onClos
           </SheetHeader>
           <div className="px-6 pb-6">
             {/* The form reads its draft only when it mounts, so each review gets a fresh one. */}
-            {review?.kind === 'dish' && (review.draft.componentType ? (
+            {review?.kind === 'dish' && (
               <ComponentForm
                 key={review.id}
                 mode="add"
-                componentType={review.draft.componentType}
+                partId={review.draft.part_id}
                 draft={review.draft}
                 draftLinks={review.links}
                 onSave={onClose}
                 onDiscard={onClose}
               />
-            ) : (
-              // Until the dish form edits any part, it holds only dishes of the converted parts.
-              <p className="text-sm text-muted-foreground">
-                The dish form cannot add a dish to this part yet, so {review.draft.name} cannot be reviewed here.
-              </p>
-            ))}
+            )}
           </div>
         </SheetContent>
       </Sheet>

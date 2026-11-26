@@ -249,22 +249,24 @@ describe('AssistantPanel: drafts and comparisons', () => {
     await ask('add a dosa dish');
     await userEvent.click(await screen.findByRole('button', { name: 'Review dish' }));
     expect(await screen.findByDisplayValue('Brand New Dosa Thing')).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'vegan' })).toBeChecked();
+    expect(await screen.findByRole('checkbox', { name: 'vegan' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'veg' })).not.toBeChecked();
     expect(screen.getByRole('combobox', { name: 'How often' })).toHaveTextContent('Rarely');
     expect(await db.components.count()).toBe(componentsBefore);
   });
 
-  it('opens a dish drafted into a part the dish form cannot edit yet with a note, not the form', async () => {
+  it('opens a dish drafted into a part the user made in the dish form, on that part', async () => {
     const parts = await db.parts.toArray();
     await db.parts.add({ name: 'Dessert', position: parts.length, varied: true, created_at: '' } as never);
+    const componentsBefore = await db.components.count();
     const { gemini } = fakeGemini([callTool('propose_dish', { name: 'Gulab Jamun', part: 'Dessert' }), say('Dish drafted.')]);
     render(<AssistantPanel gemini={gemini} />);
 
     await ask('add a dessert');
     await userEvent.click(await screen.findByRole('button', { name: 'Review dish' }));
-    expect(await screen.findByText(/cannot add a dish to this part yet, so Gulab Jamun cannot be reviewed here/)).toBeInTheDocument();
-    expect(screen.queryByDisplayValue('Gulab Jamun')).not.toBeInTheDocument();
+    expect(await screen.findByDisplayValue('Gulab Jamun')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part' })).toHaveTextContent('Dessert'));
+    expect(await db.components.count()).toBe(componentsBefore);
   });
 
   it('opens a proposed pairing in the dish\'s own form, merged over its links, without saving it', async () => {

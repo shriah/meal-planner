@@ -80,12 +80,6 @@ export function dishPart(lookup: Pick<LibraryLookup, 'parts'>, dish: Pick<Compon
   return dish.componentType === undefined ? undefined : lookup.parts.find((p) => p.legacy === dish.componentType)?.id
 }
 
-/** The part a dish's links are made from: the stored dish's part, or for a new dish, the part of its type. Undefined until the parts have loaded. */
-export function ownerPartOf(lookup: Pick<LibraryLookup, 'parts' | 'dishes'>, componentType: ComponentRecord['componentType'], selfId?: number): number | undefined {
-  const stored = selfId === undefined ? undefined : lookup.dishes.find((d) => d.id === selfId)
-  return dishPart(lookup, stored ?? { componentType })
-}
-
 /**
  * The parts the stored rules cap at one dish per meal (on a converted library, the Curry and Subzi caps), read from the
  * lookup's parts and rules as the planner reads them. A dish is offered links to its own part only where two may meet.

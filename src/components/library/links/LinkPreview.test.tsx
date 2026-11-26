@@ -60,7 +60,7 @@ describe('LinkPreview', () => {
   it('shows the week before and after the unsaved changes, planned around the locks', async () => {
     await saveActivePlan({ plan: week(2), locks: { 'monday-lunch': [1] } });
     const { run, calls } = stubRun();
-    const changes = ownedChanges('curry', { ...NONE, neverAuto: true });
+    const changes = ownedChanges(0, [], { ...NONE, neverAuto: true });
     render(<LinkPreview dishId={2} dishName="Paneer" changes={changes} run={run} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview on this week' }));
