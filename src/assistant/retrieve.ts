@@ -1,5 +1,6 @@
 // Local, no-LLM retrieval: picks the small slice of the user's data relevant to a chat message.
-import { describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
+import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
+import { convertedPartIds } from '@/rules/legacy-parts';
 import type { PlanningInput } from '@/services/plan-generation';
 import {
   CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS, type ComponentRecord,
@@ -17,7 +18,7 @@ export interface Slice {
   summary: {
     categories: string[];
     /** Every part in meal order, with its categories (a Curry part's are its curry types): the ids rules name. */
-    parts: { id: number; name: string; categories: { id: number; name: string }[] }[];
+    parts: { id: number; name: string; /** A meal holds one dish of it: an enabled "At most one … per meal" rule covers it. */ capped: boolean; categories: { id: number; name: string }[] }[];
     dishCount: number;
     ruleCount: number;
     templates: TemplateId[];
@@ -81,11 +82,14 @@ const partName = (data: AssistantData, partId: number | undefined): string =>
   (data.parts.find((p) => p.id === partId)?.name ?? '').toLowerCase();
 
 function partsSummary(data: AssistantData): Slice['summary']['parts'] {
-  return [...data.parts]
-    .sort((a, b) => a.position - b.position)
+  const sorted = [...data.parts].sort((a, b) => a.position - b.position);
+  const legacy = convertedPartIds(sorted);
+  const capped = cappedParts(data.rules, { list: sorted, ...(legacy && { legacy }) });
+  return sorted
     .map((p) => ({
       id: p.id,
       name: p.name,
+      capped: capped.has(p.id),
       categories: data.categories.filter((c) => c.part_id === p.id).map((c) => ({ id: c.id, name: c.name })),
     }));
 }

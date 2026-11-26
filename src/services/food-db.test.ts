@@ -452,6 +452,31 @@ describe('Phase 14 category services', () => {
   });
 });
 
+describe('restoreDefaultRules and the cap rules', () => {
+  const caps = async () => (await getRules()).filter((r) => /^At most one (Curry|Subzi) per meal$/.test(r.name));
+
+  it('adds back a deleted curry cap, and leaves an existing one alone', async () => {
+    await runSeed();
+    const curryCap = (await caps()).find((r) => r.name === 'At most one Curry per meal')!;
+    await deleteRule(curryCap.id);
+    const before = (await getRules()).length;
+
+    expect(await restoreDefaultRules()).toBe(1);
+    expect(await getRules()).toHaveLength(before + 1);
+    expect((await caps()).map((r) => r.name).sort()).toEqual(['At most one Curry per meal', 'At most one Subzi per meal']);
+
+    expect(await restoreDefaultRules()).toBe(0);
+    expect(await getRules()).toHaveLength(before + 1);
+  });
+
+  it('counts a disabled cap as missing and adds an enabled one', async () => {
+    await runSeed();
+    const subziCap = (await caps()).find((r) => r.name === 'At most one Subzi per meal')!;
+    await updateRule(subziCap.id, { enabled: false });
+    expect(await restoreDefaultRules()).toBe(1);
+  });
+});
+
 describe('saving a dish keeps part, category and tags in step', () => {
   const curry = (curry_category: 'lentil' | 'legume' | 'paneer'): Omit<ComponentRecord, 'id'> => ({
     name: 'Dal', componentType: 'curry', curry_category, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '',

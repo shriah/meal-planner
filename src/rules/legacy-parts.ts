@@ -22,13 +22,6 @@ export function convertedPartIds(parts: readonly Pick<PlannerPart, 'id' | 'legac
   return base === undefined || curry === undefined || subzi === undefined || extra === undefined ? undefined : { base, curry, subzi, extra };
 }
 
-/**
- * The parts the app keeps at one dish per meal whatever the cap rules say: Curry and Subzi, because a stored plan holds
- * one of each (`legacySlotCaps`). Until Stage 5, when a deleted cap rule starts to mean "many".
- */
-export const appSingleParts = (parts: readonly Pick<PlannerPart, 'id' | 'legacy'>[]): number[] =>
-  parts.filter((p) => p.legacy === 'curry' || p.legacy === 'subzi').map((p) => p.id);
-
 /** Rewrites every `role` and `componentType` leaf (eq, neq, in) to the same op on `part`. Other leaves are unchanged. */
 export function toPartMatcher(m: Matcher, legacy: LegacyParts): Matcher {
   if (isLeaf(m)) {

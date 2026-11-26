@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { is } from '@/planner';
-import { HAND_TEMPLATE_IDS, type RuleRecord } from '@/rules';
+import { capRules, HAND_TEMPLATE_IDS, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import { MAX_LIST_ITEMS } from './limits';
@@ -88,8 +88,8 @@ describe('buildSlice', () => {
       summary: {
         categories: [], dishCount: 0, ruleCount: 0, templates: HAND_TEMPLATE_IDS,
         parts: [
-          { id: 1, name: 'Base', categories: [] }, { id: 2, name: 'Curry', categories: [] },
-          { id: 3, name: 'Subzi', categories: [] }, { id: 4, name: 'Extras', categories: [] },
+          { id: 1, name: 'Base', capped: false, categories: [] }, { id: 2, name: 'Curry', capped: false, categories: [] },
+          { id: 3, name: 'Subzi', capped: false, categories: [] }, { id: 4, name: 'Extras', capped: false, categories: [] },
         ],
       },
       mentionsAnything: false,
@@ -116,11 +116,18 @@ describe('buildSlice', () => {
     const reordered = { ...data({ categories }) };
     reordered.parts = [...reordered.parts].reverse();
     expect(buildSlice('hello', reordered).summary.parts).toEqual([
-      { id: 1, name: 'Base', categories: [{ id: 5, name: 'rice-based' }] },
-      { id: 2, name: 'Curry', categories: [{ id: 7, name: 'lentil' }] },
-      { id: 3, name: 'Subzi', categories: [] },
-      { id: 4, name: 'Extras', categories: [{ id: 6, name: 'liquid' }] },
+      { id: 1, name: 'Base', capped: false, categories: [{ id: 5, name: 'rice-based' }] },
+      { id: 2, name: 'Curry', capped: false, categories: [{ id: 7, name: 'lentil' }] },
+      { id: 3, name: 'Subzi', capped: false, categories: [] },
+      { id: 4, name: 'Extras', capped: false, categories: [{ id: 6, name: 'liquid' }] },
     ]);
+  });
+
+  it('marks the parts a stored cap rule holds to one dish', () => {
+    const d = data();
+    const caps = capRules(d.parts).map((c, i) => ({ ...c, id: 100 + i, enabled: true, created_at: '' }) as RuleRecord);
+    expect(buildSlice('hello', d).summary.parts.map((p) => p.capped)).toEqual([false, false, false, false]);
+    expect(buildSlice('hello', { ...d, rules: caps }).summary.parts.map((p) => p.capped)).toEqual([false, true, true, false]);
   });
 
   it('lists parts that are not the converted four (Main, Side, Dessert) with their categories', () => {
@@ -136,9 +143,9 @@ describe('buildSlice', () => {
     const library = [dish(1, 'Kulfi', { part_id: 12, category_id: 21 })];
     const slice = buildSlice('any frozen dishes', { library, categories, rules: [], parts });
     expect(slice.summary.parts).toEqual([
-      { id: 10, name: 'Main', categories: [{ id: 20, name: 'grains' }] },
-      { id: 11, name: 'Side', categories: [] },
-      { id: 12, name: 'Dessert', categories: [{ id: 21, name: 'frozen' }] },
+      { id: 10, name: 'Main', capped: false, categories: [{ id: 20, name: 'grains' }] },
+      { id: 11, name: 'Side', capped: false, categories: [] },
+      { id: 12, name: 'Dessert', capped: false, categories: [{ id: 21, name: 'frozen' }] },
     ]);
     // A dish is matched through its stored category too.
     expect(slice.dishes.map((d) => d.id)).toEqual([1]);

@@ -73,6 +73,8 @@ export interface PlanCase {
   given?(lib: CaseLibrary): CaseRule[];
   /** Default rules (by `default_key`) the case is about, taken away with its own rules; `cap:curry` and `cap:subzi` name the caps. */
   without?: string[];
+  /** Defaults and caps (named as in `without`) missing from the stored rules in every run, as when the user deleted them. Not part of the subject. */
+  absent?: string[];
   /** Leave out the default rules. */
   defaults?: false;
   pins?: LegacyPins;

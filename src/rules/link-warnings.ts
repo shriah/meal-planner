@@ -2,7 +2,7 @@
 // `blocking` one (a meal that would need two dishes of a part a rule caps at one) also stops saving.
 import type { ComponentRecord } from '@/types/component';
 import type { PlannerPart } from '@/planner';
-import { appSingleParts, convertedPartIds, type LegacyParts } from './legacy-parts';
+import { convertedPartIds, type LegacyParts } from './legacy-parts';
 import type { Names } from './describe';
 import { listValues, scopeText } from './link-text';
 import { readLink, ruleDays, ruleMeals, sameTarget, type DishLink } from './owned';
@@ -14,8 +14,7 @@ const unscoped = (l: DishLink) => !l.scope?.days?.length && !l.scope?.meals?.len
 
 /**
  * What these checks are about: the parts a meal holds one dish of (the capped ones after the first). A part is capped
- * when a stored cap rule says so, or, until Stage 5, when it is the Curry or Subzi part (`appSingleParts`), which the app
- * keeps single whatever the rules say. A part that is not the first and is not capped holds many dishes.
+ * when a stored cap rule says so. A part that is not the first and is not capped holds many dishes.
  */
 interface Roles {
   parts: readonly PlannerPart[];
@@ -30,12 +29,11 @@ interface Roles {
   place: (part: number) => number;
 }
 /**
- * The parts after the first that a meal holds one dish of: those a stored cap rule caps (`cappedParts`), and until Stage 5
- * the Curry and Subzi parts (`appSingleParts`). `parts` are in meal order.
+ * The parts after the first that a meal holds one dish of: those a stored cap rule caps (`cappedParts`). `parts` are in meal order.
  */
 export function singleParts(parts: readonly PlannerPart[], rules: readonly RuleRecord[]): Set<number> {
   const legacy = convertedPartIds(parts);
-  const capped = new Set([...cappedParts(rules, { list: parts, ...(legacy && { legacy }) }), ...appSingleParts(parts)]);
+  const capped = cappedParts(rules, { list: parts, ...(legacy && { legacy }) });
   if (parts.length > 0) capped.delete(parts[0].id);
   return capped;
 }

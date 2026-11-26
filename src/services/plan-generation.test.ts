@@ -301,9 +301,9 @@ describe('stoppedEarly', () => {
 });
 
 describe('planFromData without the curry cap rule', () => {
-  // A stored meal holds one curry, so the app keeps the Curry part to one dish even when the user's
-  // "At most one Curry per meal" is gone: two Always curries on one base clash, as before.
-  it('plans two Always curry links on one base with one curry per meal', () => {
+  // Plans are stored by part, so the user's rules alone decide: with "At most one Curry per meal" gone,
+  // two Always curries on one base both come.
+  it('plans two Always curry links on one base with both curries in every meal', () => {
     const rice = dish(1, 'Rice', 'base');
     const library = [rice, dish(2, 'Sambar', 'curry'), dish(3, 'Rasam', 'curry'), dish(4, 'Roti', 'base')];
     const rules = [...defaultRules(TEST_PART_RECORDS), linkRule(rice, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [2] }), linkRule(rice, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [3] })]
@@ -312,7 +312,7 @@ describe('planFromData without the curry cap rule', () => {
       const outcome = planFromData(withParts({ library, categories: [], rules }), { seed, timeLimitMs: Infinity });
       const riceMeals = outcome.plan.slots.filter((s) => s.parts[BASE][0] === 1);
       expect(riceMeals.length).toBeGreaterThan(0);
-      for (const s of riceMeals) expect([[2], [3]]).toContainEqual(s.parts[CURRY]);
+      for (const s of riceMeals) expect([...s.parts[CURRY]].sort()).toEqual([2, 3]);
     }
   });
 });

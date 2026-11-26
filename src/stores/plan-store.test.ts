@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { db, type RuleRecord } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import { linkRule as buildLink } from '@/rules';
+import { capRules, linkRule as buildLink } from '@/rules';
 import { legacyPartIds as legacyPartIds, type LegacyParts } from '@/db/parts';
 import { usePlanStore } from './plan-store';
 import { saveActivePlan, saveWeekPlan } from '@/services/plan-db';
@@ -253,6 +253,8 @@ describe('plan-store', () => {
   it('re-plans only the meal whose base was picked by hand', async () => {
     await db.components.clear();
     await db.rules.clear();
+    // A stored library holds the cap rules that keep a meal to one curry.
+    for (const cap of capRules((await db.parts.toArray()).sort((x, y) => x.position - y.position))) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
     const now = '';
     const add = async (name: string, componentType: 'base' | 'curry' | 'extra') =>
       await db.components.add({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: now }) as number;
@@ -342,8 +344,11 @@ describe('plan-store', () => {
       othersAsBefore(before);
     }, 10_000);
 
-    it('a curry added beside the one there re-plans the meal and reports the one-curry cap, without failing', async () => {
+    it('a curry added beside the one there re-plans the meal and reports the stored curry cap, without failing', async () => {
       const { ids } = await setup();
+      // The stored cap rule is what holds a meal to one curry now.
+      await db.rules.filter((r) => r.name.startsWith('At most one')).delete();
+      for (const cap of capRules((await db.parts.toArray()).sort((a, b) => a.position - b.position))) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
       const spy = vi.spyOn(planningService, 'generatePlan');
       usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.rasam);
       await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2), { timeout: 5000 });
@@ -352,7 +357,7 @@ describe('plan-store', () => {
       const lunch = usePlanStore.getState().plan!.slots[0];
       expect(lunch.parts[P.curry]).toEqual([ids.dal, ids.rasam]);
       expect(usePlanStore.getState().problems.filter(p => p.level === 'hard').map(p => p.message))
-        .toEqual(['A stored meal holds one curry: on Monday breakfast has 2, must be at most 1']);
+        .toEqual(['Curries: at most 1 per meal — Monday breakfast']);
     }, 10_000);
 
     it('keeps a locked part beside the pick', async () => {

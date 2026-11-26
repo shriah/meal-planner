@@ -6,7 +6,7 @@ import { MAX_LIST_ITEMS } from './limits';
 import type { AssistantData } from './retrieve';
 import { TOOL_DECLARATIONS, problemsForSlot, runTool } from './tools';
 import type { PlanProblem } from '@/services/plan-generation';
-import { dayRule, linkRule as buildLink, HAND_TEMPLATE_IDS } from '@/rules';
+import { capRules, dayRule, linkRule as buildLink, HAND_TEMPLATE_IDS } from '@/rules';
 import { ALL_DAYS, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { MEALS } from '@/planner';
 import type { ToolContext } from './types';
@@ -28,6 +28,10 @@ const ctxOf = (over: Partial<AssistantData> = {}): ToolContext => ({
   data: withParts({ library: [], categories: [], rules: [], ...over }),
   compare: async () => { throw new Error('unused'); },
 });
+
+// A seeded library holds the "At most one Curry/Subzi per meal" rules; the pairing checks read them to know a part holds one dish.
+const ctxCapped = (over: Partial<AssistantData> = {}): ToolContext =>
+  ctxOf({ ...over, rules: [...(over.rules ?? []), ...capRules(TEST_RULE_PARTS.list).map((c, i) => ({ ...c, id: 9000 + i, enabled: true, created_at: '' }) as RuleRecord)] });
 
 describe('tool registry', () => {
   it('declares the closed set of ten tools', () => {
@@ -638,7 +642,7 @@ describe('propose_dish', () => {
   });
 
   it('flags near-duplicates but still drafts', async () => {
-    const r = await runTool('propose_dish', { name: 'Sambhar rice', componentType: 'base' }, ctxOf({ library: [dish(1, 'Sambar'), dish(2, 'Dal')], categories }));
+    const r = await runTool('propose_dish', { name: 'Sambhar rice', componentType: 'base' }, ctxCapped({ library: [dish(1, 'Sambar'), dish(2, 'Dal')], categories }));
     expect(r.ok).toBe(true);
     expect((r as { data: { similarExisting: string[] } }).data.similarExisting).toEqual(['Sambar']);
     expect(effectOf(r)?.kind).toBe('dish-draft');
@@ -646,7 +650,7 @@ describe('propose_dish', () => {
 
   it('flags a name that contains an existing one and caps the list at five', async () => {
     const many = Array.from({ length: 8 }, (_, i) => dish(i + 1, `Paneer ${i}`));
-    const r = await runTool('propose_dish', { name: 'Paneer', componentType: 'subzi' }, ctxOf({ library: many, categories }));
+    const r = await runTool('propose_dish', { name: 'Paneer', componentType: 'subzi' }, ctxCapped({ library: many, categories }));
     expect((r as { data: { similarExisting: string[] } }).data.similarExisting).toHaveLength(5);
   });
 
@@ -659,7 +663,7 @@ describe('propose_dish', () => {
 describe('propose_pairing', () => {
   const categories = [{ id: 1, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' }];
   const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { componentType: 'base' }), dish(3, 'Idli', { componentType: 'base' }), dish(4, 'Dosa', { componentType: 'base' })];
-  const ctx = (over: Partial<AssistantData> = {}) => ctxOf({ library, categories, ...over });
+  const ctx = (over: Partial<AssistantData> = {}) => ctxCapped({ library, categories, ...over });
 
   it('pairs an existing dish with bases and base categories, resolved by name or id', async () => {
     const r = await runTool('propose_pairing', { dish: 'sambar', links: [{ part: 'base', dishes: ['IDLI', '4'], categories: ['Rice-Based'], strength: 'usually' }] }, ctx());
@@ -699,7 +703,7 @@ describe('propose_pairing', () => {
     const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' })];
     const sambarIdli = { id: 9, enabled: true, created_at: '', ...linkRule({ id: 1, name: 'Sambar' }, { mode: 'serve', target: LINK_TARGET.base_dish, values: [3], strength: 'always' }) };
     const message = 'Sambar is already always served with Idli, and a meal holds one curry.';
-    const c = () => ctxOf({ library: lib, categories, rules: [sambarIdli] });
+    const c = () => ctxCapped({ library: lib, categories, rules: [sambarIdli] });
     expect(await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).toEqual({ ok: false, error: message });
     expect(await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'], strength: 'always' }] }, c())).toEqual({ ok: false, error: message });
     expect((await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'], strength: 'usually' }] }, c())).ok).toBe(true);
@@ -710,7 +714,7 @@ describe('propose_pairing', () => {
   it('propose_pairing refuses a pairing clashing with a comes-with link', async () => {
     const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' })];
     const comes = { id: 9, enabled: true, created_at: '', ...linkRule({ id: 3, name: 'Idli' }, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [1], strength: 'always' }) };
-    const c = () => ctxOf({ library: lib, categories, rules: [comes] });
+    const c = () => ctxCapped({ library: lib, categories, rules: [comes] });
     expect(await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).toMatchObject({ ok: false, error: expect.stringContaining('Idli always comes with Sambar') });
     expect((await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).ok).toBe(true);
   });
@@ -719,7 +723,7 @@ describe('propose_pairing', () => {
     const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' }), dish(4, 'Pongal', { componentType: 'base' })];
     const link = (id: number, owner: number, name: string, values: number[], strength: 'always' | 'usually') =>
       ({ id, enabled: true, created_at: '', ...linkRule({ id: owner, name }, { mode: 'serve', target: LINK_TARGET.base_dish, values, strength }) });
-    const c = () => ctxOf({ library: lib, categories, rules: [link(9, 1, 'Sambar', [3], 'always'), link(10, 5, 'Rasam', [3, 4], 'usually')] });
+    const c = () => ctxCapped({ library: lib, categories, rules: [link(9, 1, 'Sambar', [3], 'always'), link(10, 5, 'Rasam', [3, 4], 'usually')] });
     // Rasam always with Pongal would also make Rasam always served with Idli, beside Sambar.
     const r = await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Pongal'], strength: 'always' }] }, c());
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining('Idli') });
@@ -732,18 +736,18 @@ describe('propose_pairing', () => {
     const rule = (id: number, owner: number, name: string, values: number[]) =>
       ({ id, enabled: true, created_at: '', ...linkRule({ id: owner, name }, { mode: 'serve', target: LINK_TARGET.base_dish, values, strength: 'always' }) });
     const rules = [rule(9, 1, 'Sambar', [3]), rule(10, 5, 'Rasam', [3])];
-    const c = () => ctxOf({ library: lib, categories, rules });
+    const c = () => ctxCapped({ library: lib, categories, rules });
     expect((await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).ok).toBe(true);
     expect((await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Dosa'] }] }, c())).ok).toBe(true);
-    const sambarDosa = ctxOf({ library: lib, categories, rules: [...rules, rule(11, 1, 'Sambar', [4])] });
+    const sambarDosa = ctxCapped({ library: lib, categories, rules: [...rules, rule(11, 1, 'Sambar', [4])] });
     expect((await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Dosa'] }] }, sambarDosa)).ok).toBe(false);
   });
 
   it('links only a dish named exactly or by id, and says which dish it linked', async () => {
     const lib = [dish(1, 'Sambar'), dish(6, 'Lemon Rice', { componentType: 'base' })];
-    const r = await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['Rice'] }] }, ctxOf({ library: lib, categories }));
+    const r = await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['Rice'] }] }, ctxCapped({ library: lib, categories }));
     expect(r).toEqual({ ok: false, error: 'no base named exactly "Rice". Close matches: Lemon Rice. Call again with the exact name or id.' });
-    const exact = await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['lemon rice'] }] }, ctxOf({ library: lib, categories }));
+    const exact = await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['lemon rice'] }] }, ctxCapped({ library: lib, categories }));
     expect((exact as { data: { servedWith: string[] } }).data.servedWith).toEqual(['Lemon Rice']);
     expect((exact as { effect: { links: unknown } }).effect.links).toEqual([{ mode: 'serve', target: LINK_TARGET.base_dish, values: [6], strength: 'always' }]);
   });
@@ -779,7 +783,7 @@ describe('comes-with drafts', () => {
     dish(5, 'Beans Poriyal', { componentType: 'subzi' }),
     dish(6, 'Cabbage Thoran', { componentType: 'subzi' }),
   ];
-  const ctx = (over: Partial<AssistantData> = {}) => ctxOf({ library, categories, ...over });
+  const ctx = (over: Partial<AssistantData> = {}) => ctxCapped({ library, categories, ...over });
   const effectOf = (r: unknown) => (r as { effect?: unknown }).effect;
 
   it('propose_pairing drafts two comes-with links on one dish', async () => {
@@ -867,7 +871,7 @@ describe('comes-with drafts', () => {
     const stored = { id: 5, name: conditional.name, spec: conditional.spec, enabled: true, created_at: '', owner_component_id: 10 } as RuleRecord;
 
     it('propose_pairing drafts only the new link and leaves the stored conditional one alone', async () => {
-      const r = await runTool('propose_pairing', { dish: 'Rice', links: [{ part: 'Subzi', dishes: ['Beans Poriyal'] }] }, ctxOf({ library: lib, rules: [stored] }));
+      const r = await runTool('propose_pairing', { dish: 'Rice', links: [{ part: 'Subzi', dishes: ['Beans Poriyal'] }] }, ctxCapped({ library: lib, rules: [stored] }));
       expect(r.ok).toBe(true);
       expect((r as { effect: { links: unknown } }).effect.links).toEqual([{ mode: 'comes', target: LINK_TARGET.subzi_dish, values: [13], strength: 'always' }]);
       expect(stored.spec).toEqual(conditional.spec);

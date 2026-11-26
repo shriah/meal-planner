@@ -9,7 +9,8 @@ import { db } from '@/db/client';
 import { all, any, is } from '@/planner';
 import { addComponent } from '@/services/food-db';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import type { RuleSpecInput } from '@/rules';
+import { capRules, type RuleSpecInput } from '@/rules';
+import type { RuleRecord } from '@/db/client';
 import { RuleEditor } from './RuleEditor';
 
 afterEach(() => cleanup());
@@ -289,7 +290,7 @@ describe('RuleEditor', () => {
       expect(await optionsOf('Add and an extra from')).toEqual(['Crunchy (Side)', 'Sweet (Dessert)']);
     });
 
-    it('never offers a curry category for a requirement, with the curry cap rule deleted or the rules not loaded', async () => {
+    it('never offers a curry category for a requirement while the curry cap rule is stored, and offers it once the cap is deleted', async () => {
       const { parts } = await ensurePartsAndTagGroups();
       const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
       await db.categories.bulkAdd([
@@ -297,9 +298,14 @@ describe('RuleEditor', () => {
         { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
       ] as never);
       await db.rules.clear();
+      for (const cap of capRules(parts)) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
       const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };
       await renderLoaded(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
       expect(await optionsOf('Add and an extra from')).toEqual(['Liquid']);
+      cleanup();
+      await db.rules.clear();
+      await renderLoaded(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
+      expect(await optionsOf('Add and an extra from')).toEqual(['Gravy (Curry)', 'Liquid (Extras)']);
     });
 
     it('saves a stored requirement unchanged when nothing was edited', async () => {

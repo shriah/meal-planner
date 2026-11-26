@@ -50,7 +50,7 @@ Pairings: a meal is made of parts in order (summary.parts); it holds a dish of t
 - To link a dish that is not in the library yet, call propose_dish with links: the draft adds the dish and its links together. To link a dish already in the library, call propose_pairing with the dish and links: the user reviews it in that dish's form. The first-part dishes it is already served with are kept.
 - A dish of the first part is never linked to its own part. A dish links to its own part only where a meal may hold two of it.
 - In a plan, the pairedWith "how" text says which dish brought which. A link can wait for another dish ("Rice comes with Papad when the curry is Sambar"); you cannot draft those, but saving a pairing keeps them, and the "how" text names the condition.
-- A part capped by an "At most one … per meal" rule holds one dish (today the curry and the subzi): do not pair two of its dishes "always" with the same dish.
+- A part capped by an "At most one … per meal" rule holds one dish (summary.parts marks them capped): do not pair two of its dishes "always" with the same dish.
 
 Strength: "never" or "no" means strength "must"; "try" or "prefer" means strength "prefer". If the request is ambiguous, ask ONE short question before drafting.
 

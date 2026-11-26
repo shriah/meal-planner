@@ -8,7 +8,6 @@ import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import { legacyPartIds, withPart } from '@/db/parts';
-import { legacySlotCaps } from './legacy-slots';
 import { mealDishIds } from './meal-order';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
@@ -132,8 +131,7 @@ function modelFromData(input: PlanningInput) {
     return out;
   };
 
-  // The app still shows one curry and one subzi a meal, even when the user's caps are gone.
-  const model: ModelInput = { library, parts, constraints: [...constraints, ...legacySlotCaps(parts, legacy)] };
+  const model: ModelInput = { library, parts, constraints };
   /** A stored plan as the planner's week. A part the model does not have is ignored. */
   const stateOf = (plan: WeeklyPlan): PlanState => fromPartSlots(plan.slots, parts);
   return { model, legacy, library, stateOf, issues, problemOf, problemsOf, ruleById };

@@ -16,8 +16,11 @@ const T = {
 const linkRule = (owner: { id: number; name: string }, l: Parameters<typeof buildLink>[1]) => buildLink(owner, l, PARTS);
 // The dish under edit is described by its type here; the warnings read its part and category.
 type TestSelf = { id?: number; name?: string; componentType: ComponentType; base_category_id?: number };
-const linkWarnings = (self: TestSelf, links: DishLink[], lookup: Omit<Parameters<typeof warningsOver>[2], 'parts'>, names?: Parameters<typeof warningsOver>[3]) =>
-  warningsOver({ id: self.id, name: self.name, part_id: TEST_RULE_PARTS.legacy[self.componentType], category_id: self.base_category_id }, links, { ...lookup, parts: PARTS }, names);
+// A library as seeded holds the Curry and Subzi cap rules; a test that builds its own rules, as the one on a deleted cap does, has none.
+const storedCaps = (): RuleRecord[] => capRules(PARTS).map((c, i) => ({ ...c, id: 9000 + i, enabled: true, created_at: '' }) as RuleRecord);
+const linkWarnings = (self: TestSelf, links: DishLink[], lookup: Omit<Parameters<typeof warningsOver>[2], 'parts'>, names?: Parameters<typeof warningsOver>[3], capped = true) =>
+  warningsOver({ id: self.id, name: self.name, part_id: TEST_RULE_PARTS.legacy[self.componentType], category_id: self.base_category_id }, links,
+    { ...lookup, rules: capped ? [...lookup.rules, ...storedCaps()] : lookup.rules, parts: PARTS }, names);
 
 const names = {
   component: (id: number) => ({ 1: 'Idli', 2: 'Dosa', 3: 'Poori', 10: 'Sambar' } as Record<number, string>)[id],
@@ -350,11 +353,16 @@ describe('link warnings over the parts a rule caps', () => {
     expect(over([sides([2]), sides([3])], [{ ...sideCap, enabled: false }])).toEqual([]);
   });
 
-  it('on converted parts, two Always curries still block with the curry cap rule deleted', () => {
+  it('on converted parts, two Always curries no longer block once the curry cap rule is deleted', () => {
     const w = warningsOver({ id: 900, name: 'Idiyappam', part_id: 1 }, [
       { mode: 'comes', target: T.curry_dish, values: [901], strength: 'always' }, { mode: 'comes', target: T.curry_dish, values: [903], strength: 'always' },
     ], { dishes: [dish(901, 'curry', { name: 'Stew' }), dish(903, 'curry', { name: 'Egg Curry' })], rules: capRules(PARTS).slice(1).map((c, i) => rec(c as ReturnType<typeof exclusionRule>, i + 1)), parts: PARTS }, { component: (id) => ({ 901: 'Stew', 903: 'Egg Curry' } as Record<number, string>)[id] });
-    expect(w.map((x) => x.message)).toEqual(['Idiyappam already always comes with Stew, and a meal holds one curry.']);
+    expect(w).toEqual([]);
+    // With the curry cap rule stored, the same two links clash.
+    const capped = warningsOver({ id: 900, name: 'Idiyappam', part_id: 1 }, [
+      { mode: 'comes', target: T.curry_dish, values: [901], strength: 'always' }, { mode: 'comes', target: T.curry_dish, values: [903], strength: 'always' },
+    ], { dishes: [dish(901, 'curry', { name: 'Stew' }), dish(903, 'curry', { name: 'Egg Curry' })], rules: storedCaps(), parts: PARTS }, { component: (id) => ({ 901: 'Stew', 903: 'Egg Curry' } as Record<number, string>)[id] });
+    expect(capped.map((x) => x.message)).toEqual(['Idiyappam already always comes with Stew, and a meal holds one curry.']);
   });
 
   it('judges a dish in a capped part by its own part', () => {

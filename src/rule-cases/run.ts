@@ -1,11 +1,11 @@
 // Runs a case through the real rule pipeline: compileRules, then planWeek on seeds 1-8.
-import { DAYS, MEALS, planWeek, type Justification, type SolveOptions } from '@/planner';
+import { DAYS, MEALS, planWeek, type Justification, type PartSlot, type SolveOptions } from '@/planner';
 import {
   capRules, compileRules, defaultRules, describeSpec, libraryNames, parseSpec, partsOfDishes, specReferences,
   type KnownIds, type Names, type RuleIssue, type RuleParts, type RuleRecord,
 } from '@/rules';
-import { legacyPartIds } from '@/db/parts';
-import { legacySlotCaps, toLegacySlot, toWeekPartPins } from '@/services/legacy-slots';
+import { legacyPartIds, type LegacyParts } from '@/db/parts';
+import { toLegacySlot, toWeekPartPins } from '@/services/legacy-slots';
 import { libraryOf, TEST_LIBRARY } from './library';
 import type { CaseLibrary, CaseResult, CaseRule, CaseStatus, CaseSuppressed, CaseWeeks, PlanCase } from './types';
 
@@ -62,6 +62,17 @@ function suppressedAs(j: Justification, s: NonNullable<Justification['suppressed
   return { ...j, suppressed: { ...s, legacy: role } };
 }
 
+/** The meal with the dishes beyond the first of its curry and subzi parts moved to the extras part. */
+function spill(s: PartSlot, legacy: LegacyParts): PartSlot {
+  const parts = { ...s.parts };
+  const extras = [...(parts[legacy.extra] ?? [])];
+  for (const id of [legacy.curry, legacy.subzi]) {
+    const ids = parts[id] ?? [];
+    if (ids.length > 1) { parts[id] = ids.slice(0, 1); extras.push(...ids.slice(1)); }
+  }
+  return { ...s, parts: { ...parts, [legacy.extra]: extras } };
+}
+
 function planWeeks(c: PlanCase, lib: CaseLibrary, rules: RuleRecord[], pins: PlanCase['pins'], budget: CaseBudget = BUDGET): CaseWeeks & { issues: RuleIssue[] } {
   const { constraints, issues } = compileRules(rules, knownIds(lib), rulePartsOf(lib));
   if (c.library) {
@@ -78,13 +89,14 @@ function planWeeks(c: PlanCase, lib: CaseLibrary, rules: RuleRecord[], pins: Pla
       issues,
     };
   }
-  // Pins go in and weeks come out in today's shape, as the app stores them, with the app's caps for that shape.
+  // Pins go in and weeks come out in today's shape. A part that holds several dishes (its cap rule deleted) shows its
+  // first dish in its own field and the rest among the extras, so a case can still see every dish of the meal.
   const legacy = legacyPartIds(lib.parts);
   const partPins = pins && toWeekPartPins(pins, legacy);
-  const model = { library: lib.dishes, parts: lib.parts, constraints: [...constraints, ...legacySlotCaps(lib.parts, legacy)] };
+  const model = { library: lib.dishes, parts: lib.parts, constraints };
   const results = SEEDS.map((seed) => planWeek(model, { ...budget, seed, pins: partPins }));
   return {
-    weeks: results.map((r) => r.slots.map((s) => toLegacySlot(s, legacy))),
+    weeks: results.map((r) => r.slots.map((s) => toLegacySlot(spill(s, legacy), legacy))),
     hard: results.map((r) => r.justifications.filter((j) => j.level === 'hard')),
     soft: results.map((r) => r.justifications.filter((j) => j.level === 'soft')),
     suppressed: results.map((r) => r.justifications.flatMap((j) => (j.suppressed ? [suppressedAs(j, j.suppressed, lib)] : []))),
@@ -103,9 +115,9 @@ export const libraryFor = (c: PlanCase): CaseLibrary =>
 export function failsWithoutSubject(c: PlanCase, budget: CaseBudget = BUDGET): { fails: boolean; passing: string[] } {
   const lib = libraryFor(c);
   const given = c.given?.(lib) ?? [];
-  const weeks = planWeeks(c, lib, recordsOf(c, [], given, c.without), {}, budget);
+  const weeks = planWeeks(c, lib, recordsOf(c, [], given, [...(c.without ?? []), ...(c.absent ?? [])]), {}, budget);
   let base: CaseWeeks | undefined;
-  const ctx = { baseline: () => (base ??= planWeeks(c, lib, recordsOf(c, [], given), c.pins, budget)) };
+  const ctx = { baseline: () => (base ??= planWeeks(c, lib, recordsOf(c, [], given, c.absent), c.pins, budget)) };
   const passing = c.expect.filter((e) => e.check(weeks, ctx).pass).map((e) => e.says);
   return { fails: passing.length < c.expect.length, passing };
 }
@@ -114,9 +126,9 @@ export function runPlanCase(c: PlanCase, budget: CaseBudget = BUDGET): CaseResul
   const lib = libraryFor(c);
   const own = c.rules(lib);
   const given = c.given?.(lib) ?? [];
-  const weeks = planWeeks(c, lib, recordsOf(c, own, given), c.pins, budget);
+  const weeks = planWeeks(c, lib, recordsOf(c, own, given, c.absent), c.pins, budget);
   let base: CaseWeeks | undefined;
-  const ctx = { baseline: () => (base ??= planWeeks(c, lib, recordsOf(c, [], given), c.pins, budget)) };
+  const ctx = { baseline: () => (base ??= planWeeks(c, lib, recordsOf(c, [], given, c.absent), c.pins, budget)) };
 
   // A rule that was left out of the plan would let a case pass for the wrong reason.
   // A case may name the issues it expects (`PlanCase.issues`); any other issue, and any expected one missing, fails it.

@@ -41,9 +41,9 @@ describe('looksOffTopic', () => {
   });
   it('is false on a part or category name of the library (Main, Side, Dessert)', () => {
     const parts = [
-      { id: 10, name: 'Main', categories: [] },
-      { id: 11, name: 'Side', categories: [{ id: 20, name: 'Cold-drinks' }] },
-      { id: 12, name: 'Dessert', categories: [] },
+      { id: 10, name: 'Main', capped: false, categories: [] },
+      { id: 11, name: 'Side', capped: false, categories: [{ id: 20, name: 'Cold-drinks' }] },
+      { id: 12, name: 'Dessert', capped: false, categories: [] },
     ];
     expect(looksOffTopic('no dessert on weekdays', slice(false))).toBe(true);
     expect(looksOffTopic('no dessert on weekdays', slice(false, parts))).toBe(false);

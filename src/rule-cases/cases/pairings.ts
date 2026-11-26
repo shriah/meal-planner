@@ -21,6 +21,19 @@ const idliElsewhereHasNoChutney = (): PlanExpectation => ({
 export const PAIRING_CASES: RuleCase[] = [
   {
     kind: 'plan',
+    id: 'deleting-the-curry-cap-allows-two-curries',
+    group: 'Pairings',
+    name: 'Without the curry cap, two Always curries come together',
+    why: 'The app held one curry per meal through storage, whatever the rules said, so deleting "At most one Curry per meal" changed nothing and two Always curries on one base clashed. With plans stored by part, the user\'s rules alone decide.',
+    absent: ['cap:curry'],
+    rules: (lib) => [
+      caseLink(lib.dish('Rice'), { mode: 'comes', to: 'curry', values: [lib.dish('Sambar').id] }),
+      caseLink(lib.dish('Rice'), { mode: 'comes', to: 'curry', values: [lib.dish('Dal').id] }),
+    ],
+    expect: [everyMealWith('Rice', ['Sambar', 'Dal']), noHardProblems()],
+  },
+  {
+    kind: 'plan',
     id: 'pairing-always-beats-own-meals',
     group: 'Pairings',
     name: "Always pairing beats the side's own meals",

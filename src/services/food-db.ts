@@ -1,7 +1,9 @@
 import { db } from '@/db/client';
 import type { RuleRecord } from '@/db/client';
-import { cleanWhen, defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, readLink, ownedSlot, whenParts, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
+import { cappedParts, cleanWhen, defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, readLink, ownedSlot, whenParts, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
 import type { PartRecord } from '@/types/part';
+import { capRules } from '@/rules/defaults';
+import { convertedPartIds } from '@/rules/legacy-parts';
 import { dishWrite } from '@/services/parts-db';
 import type { ComponentRecord, ComponentType } from '@/types/component';
 import type { MealRecord } from '@/types/meal';
@@ -200,7 +202,8 @@ export async function deleteRule(id: number): Promise<void> {
 
 /**
  * Add back the default rules that are missing, by key. Defaults that are still stored, edited or
- * switched off, are left as they are. Returns how many were added.
+ * switched off, are left as they are. Also adds back the "At most one Curry/Subzi per meal" rule for a converted Curry or
+ * Subzi part that no enabled cap covers (they have no key). Returns how many were added.
  */
 export async function restoreDefaultRules(): Promise<number> {
   return db.transaction('rw', db.rules, db.parts, async () => {
@@ -208,8 +211,16 @@ export async function restoreDefaultRules(): Promise<number> {
     // The defaults are about the stored parts, in meal order.
     const parts = (await db.parts.toArray()).sort((a, b) => a.position - b.position);
     const missing = defaultRules(parts).filter((r) => !have.has(r.default_key));
+    const rules = await db.rules.toArray();
+    const legacy = convertedPartIds(parts);
+    const covered = cappedParts(rules, { list: parts, ...(legacy && { legacy }) });
+    const caps = capRules(parts).filter((cap) => {
+      const part = (cap.spec.params as { match: { value: number } }).match.value;
+      return !covered.has(part);
+    });
     const created_at = new Date().toISOString();
-    await db.rules.bulkAdd(missing.map((r) => ({ ...r, enabled: true, created_at })) as RuleRecord[]);
-    return missing.length;
+    const add = [...missing, ...caps];
+    await db.rules.bulkAdd(add.map((r) => ({ ...r, enabled: true, created_at })) as RuleRecord[]);
+    return add.length;
   });
 }
