@@ -310,7 +310,8 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
         <Label className="text-xs font-semibold">Part</Label>
         <Select
           value={String(part)}
-          onValueChange={value => setForm(s => ({ ...s, part: Number(value), category: NONE }))}
+          // Another part has other categories, so the category is reset; back on the stored part, the stored one shows again.
+          onValueChange={value => setForm(s => ({ ...s, part: Number(value), category: Number(value) === storedPart ? null : NONE }))}
         >
           <SelectTrigger className="w-full" aria-label="Part">
             <SelectValue placeholder={lookup.loaded ? undefined : 'Loading parts...'} />
@@ -448,42 +449,41 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
       )}
 
       {/* Days, meals (dishes of the first part, which a meal is built on) and automatic planning, stored as rules the
-          dish owns. A stored day or meal rule of another part's dish stays as it is. */}
+          dish owns. A stored meals rule of another part's dish stays as it is. */}
       <div className="space-y-2">
-        {isFirstPart && (
-          <>
-          <Label className="text-xs font-semibold">Days</Label>
-          <Select
-            value={form.day_mode}
-            onValueChange={value => setForm(s => ({ ...s, day_mode: value as DayMode }))}
-          >
-            <SelectTrigger className="w-full" aria-label="Days">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {DAY_MODES.map(mode => (
-                <SelectItem key={mode.value} value={mode.value}>{mode.label}</SelectItem>
+        <Label className="text-xs font-semibold">Days</Label>
+        <Select
+          value={form.day_mode}
+          onValueChange={value => setForm(s => ({ ...s, day_mode: value as DayMode }))}
+        >
+          <SelectTrigger className="w-full" aria-label="Days">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DAY_MODES.map(mode => (
+              <SelectItem key={mode.value} value={mode.value}>{mode.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {form.day_mode === 'specific' && (
+          <div className="space-y-1">
+            <span className="text-xs text-muted-foreground">Specific days</span>
+            <div className="flex flex-wrap gap-3">
+              {DAYS.map(day => (
+                <label key={day} className="flex items-center gap-1.5 text-xs cursor-pointer">
+                  <Checkbox
+                    checked={form.days.includes(day)}
+                    onCheckedChange={() =>
+                      setForm(s => ({ ...s, days: toggleArrayValue(s.days, day) }))
+                    }
+                  />
+                  {day}
+                </label>
               ))}
-            </SelectContent>
-          </Select>
-          {form.day_mode === 'specific' && (
-            <div className="space-y-1">
-              <span className="text-xs text-muted-foreground">Specific days</span>
-              <div className="flex flex-wrap gap-3">
-                {DAYS.map(day => (
-                  <label key={day} className="flex items-center gap-1.5 text-xs cursor-pointer">
-                    <Checkbox
-                      checked={form.days.includes(day)}
-                      onCheckedChange={() =>
-                        setForm(s => ({ ...s, days: toggleArrayValue(s.days, day) }))
-                      }
-                    />
-                    {day}
-                  </label>
-                ))}
-              </div>
             </div>
-          )}
+          </div>
+        )}
+        {isFirstPart && (
           <fieldset className="space-y-1">
             <legend className="text-xs font-semibold">Meals</legend>
             <div className="flex flex-wrap gap-3">
@@ -499,7 +499,6 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
             </div>
             {form.meals.length === 0 && <p className="text-xs text-muted-foreground">None selected: any meal.</p>}
           </fieldset>
-          </>
         )}
         <label className="flex items-center gap-1.5 text-xs cursor-pointer">
           <Checkbox

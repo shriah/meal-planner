@@ -527,6 +527,7 @@ describe('ComponentForm dynamic category wiring', () => {
     expect(screen.getByRole('heading', { name: 'Planning' })).toBeInTheDocument();
     expect(screen.getByText(/saved as rules/i)).toBeInTheDocument();
     const planning = screen.getByRole('heading', { name: 'Planning' }).closest('section')!;
+    expect(planning).toContainElement(screen.getByRole('combobox', { name: 'Days' }));
     expect(planning).toContainElement(screen.getByRole('checkbox', { name: 'Never plan automatically' }));
   });
 
@@ -1472,6 +1473,44 @@ describe('ComponentForm part, category and tags', () => {
     expect(await getOwnedRule(id, `comes:${P.extra}:dish`)).toEqual(ruleBefore);
   });
 
+  it('a part changed and changed back keeps the stored category', async () => {
+    await addDessert();
+    const { id } = await sambar();
+    const before = (await db.components.get(id))!;
+    const save = vi.spyOn(foodDb, 'saveComponent');
+    render(<LiveEditForm componentId={id} />);
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Category' })).toHaveTextContent('soup'));
+    await choose('Part', 'Dessert');
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveTextContent('None');
+    await choose('Part', 'Curry');
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveTextContent('soup');
+    await userEvent.click(await readyButton('Save dish'));
+
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    for (const key of ['part_id', 'category_id', 'tags']) expect(save.mock.calls[0][1]).not.toHaveProperty(key);
+    expect(newFields(await db.components.get(id))).toEqual(newFields(before));
+  });
+
+  it('offers days to a dish of a part below the first: saves the day rule, and a save with no edits leaves it', async () => {
+    const { id } = await sambar();
+    render(<LiveEditForm componentId={id} />);
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Days' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Weekends' }));
+    await userEvent.click(await readyButton('Save dish'));
+    await waitFor(async () => expect(ruleDays((await getOwnedRule(id, 'allowed_days'))!)).toEqual(['saturday', 'sunday']));
+    const rule = await getOwnedRule(id, 'allowed_days');
+
+    cleanup();
+    const save = vi.spyOn(foodDb, 'saveComponent');
+    render(<LiveEditForm componentId={id} />);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Days' })).toHaveTextContent('Weekends'));
+    await userEvent.click(await readyButton('Save dish'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][2]).not.toHaveProperty('allowed_days');
+    expect(await getOwnedRule(id, 'allowed_days')).toEqual(rule);
+  });
+
   it('lists the categories of the chosen part, plus None', async () => {
     const dessert = await addDessert();
     await addCategory({ part_id: dessert, name: 'Cold' });
@@ -1530,7 +1569,7 @@ describe('ComponentForm part, category and tags', () => {
     expect((await db.components.get(id))?.dietary_tags).toEqual(['veg']);
   });
 
-  it('shows the meals and days settings for a Base dish and not for a Dessert dish', async () => {
+  it('shows the meals setting for a Base dish and not for a Dessert dish; days for both', async () => {
     const dessert = await addDessert();
     const { rerender } = render(<ComponentForm partId={P.base} mode="add" onSave={() => {}} onDiscard={() => {}} />);
     expect(await screen.findByRole('checkbox', { name: 'breakfast' })).toBeInTheDocument();
@@ -1539,7 +1578,7 @@ describe('ComponentForm part, category and tags', () => {
     rerender(<ComponentForm key="dessert" partId={dessert} mode="add" onSave={() => {}} onDiscard={() => {}} />);
     await readyButton('Add link');
     expect(screen.queryByRole('checkbox', { name: 'breakfast' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Days' })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Days' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Never plan automatically' })).toBeInTheDocument();
   });
 
