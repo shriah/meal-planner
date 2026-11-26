@@ -61,7 +61,7 @@ export function DraftSheets({ review, onClose }: { review: Review | null; onClos
           </SheetHeader>
           <div className="px-6 pb-6">
             {/* The form reads its draft only when it mounts, so each review gets a fresh one. */}
-            {review?.kind === 'dish' && (
+            {review?.kind === 'dish' && (review.draft.componentType ? (
               <ComponentForm
                 key={review.id}
                 mode="add"
@@ -71,7 +71,12 @@ export function DraftSheets({ review, onClose }: { review: Review | null; onClos
                 onSave={onClose}
                 onDiscard={onClose}
               />
-            )}
+            ) : (
+              // Until the dish form edits any part, it holds only dishes of the converted parts.
+              <p className="text-sm text-muted-foreground">
+                The dish form cannot add a dish to this part yet, so {review.draft.name} cannot be reviewed here.
+              </p>
+            ))}
           </div>
         </SheetContent>
       </Sheet>

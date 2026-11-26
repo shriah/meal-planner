@@ -5,7 +5,7 @@ import { capRules, linkRule as buildLink } from '@/rules';
 import { legacyPartIds as legacyPartIds, type LegacyParts } from '@/db/parts';
 import { usePlanStore } from './plan-store';
 import { saveActivePlan, saveWeekPlan } from '@/services/plan-db';
-import { toLegacySlot, toPartPlan } from '@/services/legacy-slots';
+import { fromLegacySlot, toLegacySlot } from '@/services/legacy-slots';
 import { getISOWeekStart, addWeeks } from '@/services/week-utils';
 import type { LegacyPlanSlot, LegacyWeeklyPlan, PlanSlot, WeeklyPlan } from '@/types/plan';
 import * as planningService from '@/services/planning';
@@ -27,6 +27,7 @@ const linkRule = async (owner: { id: number; name: string }, link: Parameters<ty
 /** The converted parts as stored (read in beforeEach). */
 let P: LegacyParts;
 /** A legacy week by the stored parts, as the store holds it. */
+const toPartPlan = (plan: LegacyWeeklyPlan, parts: LegacyParts): WeeklyPlan => ({ slots: plan.slots.map((s) => fromLegacySlot(s, parts)) });
 const byPart = async (plan: LegacyWeeklyPlan): Promise<WeeklyPlan> => toPartPlan(plan, legacyPartIds(await db.parts.toArray()));
 /** A meal by part, read back as a legacy meal to compare. */
 const legacy = (s: PlanSlot): LegacyPlanSlot => toLegacySlot(s, P);

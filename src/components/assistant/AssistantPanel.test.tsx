@@ -236,11 +236,12 @@ describe('AssistantPanel: drafts and comparisons', () => {
     expect((await db.rules.toArray()).some((r) => r.name === 'No Idli')).toBe(true);
   });
 
-  it('opens a proposed dish in the library form, prefilled, without saving it', async () => {
+  it('opens a proposed dish in the library form, prefilled from its part, category and tags, without saving it', async () => {
     const baseCategory = (await db.categories.toArray()).find((c) => c.kind === 'base')!;
+    const basePart = (await db.parts.toArray()).find((p) => p.id === baseCategory.part_id)!;
     const componentsBefore = await db.components.count();
     const { gemini } = fakeGemini([
-      callTool('propose_dish', { name: 'Brand New Dosa Thing', componentType: 'base', base_category: baseCategory.name }),
+      callTool('propose_dish', { name: 'Brand New Dosa Thing', part: basePart.name, category: baseCategory.name, tags: JSON.stringify({ Dietary: ['vegan'] }), frequency: 'rare' }),
       say('Dish drafted.'),
     ]);
     render(<AssistantPanel gemini={gemini} />);
@@ -248,7 +249,22 @@ describe('AssistantPanel: drafts and comparisons', () => {
     await ask('add a dosa dish');
     await userEvent.click(await screen.findByRole('button', { name: 'Review dish' }));
     expect(await screen.findByDisplayValue('Brand New Dosa Thing')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'vegan' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'veg' })).not.toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'How often' })).toHaveTextContent('Rarely');
     expect(await db.components.count()).toBe(componentsBefore);
+  });
+
+  it('opens a dish drafted into a part the dish form cannot edit yet with a note, not the form', async () => {
+    const parts = await db.parts.toArray();
+    await db.parts.add({ name: 'Dessert', position: parts.length, varied: true, created_at: '' } as never);
+    const { gemini } = fakeGemini([callTool('propose_dish', { name: 'Gulab Jamun', part: 'Dessert' }), say('Dish drafted.')]);
+    render(<AssistantPanel gemini={gemini} />);
+
+    await ask('add a dessert');
+    await userEvent.click(await screen.findByRole('button', { name: 'Review dish' }));
+    expect(await screen.findByText(/cannot add a dish to this part yet, so Gulab Jamun cannot be reviewed here/)).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('Gulab Jamun')).not.toBeInTheDocument();
   });
 
   it('opens a proposed pairing in the dish\'s own form, merged over its links, without saving it', async () => {
@@ -302,6 +318,22 @@ describe('AssistantPanel: plan and empty replies', () => {
     const responses = calls[1].contents.flatMap((c) => c.parts).flatMap((p) => ('functionResponse' in p ? [JSON.stringify(p.functionResponse)] : []));
     expect(responses.join('')).toContain(base.name);
     expect(responses.join('')).not.toContain('no plan');
+  });
+
+  it('hands the tools a meal with two curries, part by part', async () => {
+    const all = await db.components.toArray();
+    const base = all.find((c) => c.componentType === 'base')!;
+    const [curry1, curry2] = all.filter((c) => c.componentType === 'curry');
+    const legacy = legacyPartIds(await db.parts.toArray());
+    await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [legacy.base]: [base.id], [legacy.curry]: [curry1.id, curry2.id] } }] }, locks: {} });
+    const { gemini, calls } = fakeGemini([callTool('get_plan', {}), say('Here it is')]);
+    render(<AssistantPanel gemini={gemini} />);
+
+    await ask("what's in this week's plan?");
+    expect(await screen.findByText('Here it is')).toBeInTheDocument();
+    const responses = calls[1].contents.flatMap((c) => c.parts).flatMap((p) => ('functionResponse' in p ? [JSON.stringify(p.functionResponse)] : []));
+    // The tool result is JSON inside the data wrapper, so its quotes arrive escaped once more.
+    expect(responses.join('')).toContain(JSON.stringify(JSON.stringify({ lunch: [base.name, curry1.name, curry2.name] }).slice(1, -1)).slice(1, -1));
   });
 
   it('shows a notice instead of a silent empty turn when Gemini returns nothing', async () => {

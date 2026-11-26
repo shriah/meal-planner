@@ -2,7 +2,7 @@
 import type { LegacyParts } from '@/db/parts';
 import type { PartPins, PartSlot, WeekPartPins } from '@/planner';
 import type { Day, Meal } from '@/planner';
-import type { LegacyPlanSlot, LegacyWeeklyPlan, WeeklyPlan } from '@/types/plan';
+import type { LegacyPlanSlot } from '@/types/plan';
 import { upgradeSlot } from '@/db/plan-upgrade';
 
 /** A legacy slot holds one dish in Base, Curry and Subzi and many extras. Throws when a part slot does not fit. */
@@ -27,21 +27,6 @@ export function toLegacySlot(s: PartSlot, legacy: LegacyParts): LegacyPlanSlot {
 
 export function fromLegacySlot(s: LegacyPlanSlot, legacy: LegacyParts): PartSlot {
   return upgradeSlot(s, legacy);
-}
-
-/** A legacy week by part. For screens that still hold legacy meals when they call services that read plans by part. */
-export const toPartPlan = (plan: LegacyWeeklyPlan, legacy: LegacyParts): WeeklyPlan => ({ slots: plan.slots.map((s) => fromLegacySlot(s, legacy)) });
-
-/** A week by part as legacy meals (see `toLegacySlot`). */
-export const toLegacyPlan = (plan: WeeklyPlan, legacy: LegacyParts): LegacyWeeklyPlan => ({ slots: plan.slots.map((s) => toLegacySlot(s, legacy)) });
-
-/**
- * The week with one part of one meal emptied, unless it is the first part. A legacy picker puts its pick in place of
- * the whole part, so it asks `slotConflicts` to add a candidate to the part emptied.
- */
-export function withPartEmptied(plan: WeeklyPlan, key: `${Day}-${Meal}`, part: number, first: number): WeeklyPlan {
-  if (part === first) return plan;
-  return { slots: plan.slots.map((s) => (`${s.day}-${s.meal_slot}` === key ? { ...s, parts: { ...s.parts, [part]: [] } } : s)) };
 }
 
 /** Locked values for one legacy meal, as rule cases write pins. A `null` curry or subzi holds that part empty. */

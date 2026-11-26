@@ -1,22 +1,28 @@
 // Local, no-LLM retrieval: picks the small slice of the user's data relevant to a chat message.
 import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
 import { convertedPartIds } from '@/rules/legacy-parts';
+import { dishesWithParts } from '@/db/parts';
 import type { PlanningInput } from '@/services/plan-generation';
 import {
   CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS, type ComponentRecord,
 } from '@/types/component';
-import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
+import type { WeeklyPlan } from '@/types/plan';
+import type { TagGroupRecord } from '@/types/tags';
 import { MAX_LIST_ITEMS } from './limits';
 
 export interface AssistantData extends PlanningInput {
+  /** The tag groups, whose names and values a drafted dish's tags are given by. */
+  tagGroups: TagGroupRecord[];
   plan?: WeeklyPlan;
 }
 
 export interface Slice {
-  dishes: { id: number; name: string; type: string }[];
+  dishes: { id: number; name: string; part: string }[];
   rules: { id: number; name: string; description: string; enabled: boolean; ownerComponentId?: number }[];
   summary: {
     categories: string[];
+    /** Every tag group in order with its values; `multiple` = a dish may carry several of its values. */
+    tagGroups: { name: string; multiple: boolean; values: string[] }[];
     /** Every part in meal order, with its categories (a Curry part's are its curry types): the ids rules name. */
     parts: { id: number; name: string; /** A meal holds one dish of it: an enabled "At most one … per meal" rule covers it. */ capped: boolean; categories: { id: number; name: string }[] }[];
     dishCount: number;
@@ -77,9 +83,9 @@ export function namesFor(data: AssistantData): Names {
   return libraryNames({ dishes: data.library, categories: data.categories, parts: data.parts });
 }
 
-/** A dish's part, by name, for a dish with no component type. */
+/** A dish's part, by name. */
 const partName = (data: AssistantData, partId: number | undefined): string =>
-  (data.parts.find((p) => p.id === partId)?.name ?? '').toLowerCase();
+  data.parts.find((p) => p.id === partId)?.name ?? '(no part)';
 
 function partsSummary(data: AssistantData): Slice['summary']['parts'] {
   const sorted = [...data.parts].sort((a, b) => a.position - b.position);
@@ -114,7 +120,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     .filter((x) => x.k >= 0)
     .sort((a, b) => a.k - b.k);
 
-  const dishes = matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => ({ id: c.id, name: c.name, type: c.componentType ?? partName(data, c.part_id) }));
+  const dishes = dishesWithParts(matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => c), data.parts).map((c) => ({ id: c.id, name: c.name, part: partName(data, c.part_id) }));
   const rules = matchedRules.slice(0, MAX_LIST_ITEMS).map(({ r }) => {
     const parsed = parseSpec(r.spec);
     return {
@@ -132,6 +138,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     summary: {
       categories: userCategories(data).map((c) => c.name),
       parts: partsSummary(data),
+      tagGroups: [...data.tagGroups].sort((a, b) => a.position - b.position).map((g) => ({ name: g.name, multiple: g.multiple, values: g.values.map((v) => v.name) })),
       dishCount: data.library.length,
       ruleCount: data.rules.length,
       templates: HAND_TEMPLATE_IDS,

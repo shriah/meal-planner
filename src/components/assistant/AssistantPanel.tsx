@@ -10,10 +10,8 @@ import type { AssistantData } from '@/assistant/retrieve'
 import type { AssistantEffect } from '@/assistant/types'
 import { loadPlanningInput } from '@/services/planning'
 import { pinsFromLocks } from '@/services/pins'
-import { toLegacyPlan } from '@/services/legacy-slots'
-import { legacyPartIds } from '@/db/parts'
+import { getTagGroups } from '@/services/parts-db'
 import type { PartRecord } from '@/types/part'
-import type { WeeklyPlan } from '@/types/plan'
 import { usePlanStore } from '@/stores/plan-store'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -21,18 +19,6 @@ import { ComparisonView } from './ComparisonView'
 import { DraftSheets, type Review } from './DraftSheets'
 import { KeyPrompt } from './KeyPrompt'
 import { ChatText } from './ChatText'
-
-/**
- * Until the assistant reads plans by part (Stage 4, Task 6): the week as legacy meals, or none when a meal does not fit
- * one (two curries, say), so the turn still runs. Dishes of other parts are left out.
- */
-function assistantPlan(plan: WeeklyPlan, parts: readonly PartRecord[]) {
-  try {
-    return toLegacyPlan(plan, legacyPartIds(parts))
-  } catch {
-    return undefined
-  }
-}
 
 type Entry =
   | { id: number; role: 'user' | 'error'; text: string }
@@ -83,12 +69,11 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
     let reply = ''
     let finished = false
     try {
-      const input = await loadPlanningInput()
+      const [input, tagGroups] = await Promise.all([loadPlanningInput(), getTagGroups()])
       // Opened straight on /rules, nothing has loaded the plan yet; the tools need it.
       if (!usePlanStore.getState().hydrated) await usePlanStore.getState().initFromDB()
       const { plan, locks } = usePlanStore.getState()
-      const shown = plan && assistantPlan(plan, input.parts)
-      const data: AssistantData = shown ? { ...input, plan: shown } : input
+      const data: AssistantData = { ...input, tagGroups, ...(plan ? { plan } : {}) }
       setNames(new Map(input.library.map((c) => [c.id, c.name])))
       setParts(input.parts)
       const compare = makeCompare(data, plan ? pinsFromLocks(plan, locks, input.library, input.parts).pins : undefined)

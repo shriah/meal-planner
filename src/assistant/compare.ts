@@ -4,12 +4,12 @@ import { compileMatcher, type Matcher, type WeekPartPins } from '@/planner';
 import { matchesDish, parseSpec, type RuleSpecInput } from '@/rules';
 import { COMPARE_SEED, compareRuleSets } from '@/services/compare-rules';
 import { DRAFT_RULE_ID, runPlanning } from '@/services/planning';
-import type { AssistantData } from './retrieve';
+import type { PlanningInput } from '@/services/plan-generation';
 import type { CompareFn } from './types';
 
 export { COMPARE_SEED };
 
-export function makeCompare(data: AssistantData, pins?: WeekPartPins, run = runPlanning): CompareFn {
+export function makeCompare(data: PlanningInput, pins?: WeekPartPins, run = runPlanning): CompareFn {
   return async (spec: RuleSpecInput, name: string) => {
     const input = { library: data.library, categories: data.categories, rules: data.rules, parts: data.parts };
     const draft = { id: DRAFT_RULE_ID, name, spec, enabled: true, created_at: '' };

@@ -8,7 +8,7 @@ import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ownedChanges } from '@/rules';
 import { saveActivePlan as savePartPlan } from '@/services/plan-db';
-import { toPartPlan } from '@/services/legacy-slots';
+import { fromLegacySlot } from '@/services/legacy-slots';
 import { legacyPartIds } from '@/db/parts';
 import { upgradeSlot } from '@/db/plan-upgrade';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
@@ -35,8 +35,10 @@ function stubRun() {
 }
 
 /** Stores a legacy week by part, with its locks by dish. */
-const saveActivePlan = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) =>
-  savePartPlan({ plan: toPartPlan(data.plan, legacyPartIds(await db.parts.toArray())), locks: data.locks });
+const saveActivePlan = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) => {
+  const legacy = legacyPartIds(await db.parts.toArray());
+  return savePartPlan({ plan: { slots: data.plan.slots.map((s) => fromLegacySlot(s, legacy)) }, locks: data.locks });
+};
 
 const NONE = { days: [], meals: [], neverAuto: false };
 

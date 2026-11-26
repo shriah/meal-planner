@@ -4,13 +4,15 @@ import type { DishLink, RuleRecord } from '@/rules';
 import type { ComponentRecord } from '@/types/component';
 import { MAX_LIST_ITEMS } from './limits';
 import type { AssistantData } from './retrieve';
-import { TOOL_DECLARATIONS, problemsForSlot, runTool } from './tools';
+import { TOOL_DECLARATIONS, problemsForSlot, runTool, slotDishes } from './tools';
 import type { PlanProblem } from '@/services/plan-generation';
 import { capRules, dayRule, linkRule as buildLink, HAND_TEMPLATE_IDS } from '@/rules';
-import { ALL_DAYS, type LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
+import { ALL_DAYS, type LegacyWeeklyPlan as WeeklyPlan, type PlanSlot, type WeeklyPlan as PartWeek } from '@/types/plan';
+import type { TagGroupRecord } from '@/types/tags';
 import { MEALS } from '@/planner';
 import type { ToolContext } from './types';
-import { withParts } from '@/services/test-input';
+import { TEST_PART_RECORDS, TEST_TAG_GROUPS, withParts } from '@/services/test-input';
+import { fromLegacySlot } from '@/services/legacy-slots';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
 // The converted parts, ids 1 to 4 (Base, Curry, Subzi, Extras), as link targets.
@@ -24,13 +26,18 @@ const dish = (id: number, name: string, extra: Partial<ComponentRecord> = {}): C
   ({ id, name, componentType: 'curry', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], notes: 'secret notes', created_at: '', ...extra } as ComponentRecord);
 const rule = (id: number, componentId: number): RuleRecord =>
   ({ id, name: `Rule ${id}`, enabled: id % 2 === 0, spec: { template: 'exclude', params: { match: is('id', componentId) } } as RuleRecord['spec'], created_at: '' });
-const ctxOf = (over: Partial<AssistantData> = {}): ToolContext => ({
-  data: withParts({ library: [], categories: [], rules: [], ...over }),
+/** A week as legacy meals (one base, curry and subzi, many extras) or by part; a legacy one is stored by part on the test parts. */
+type AnyWeek = WeeklyPlan | PartWeek;
+const byPart = (plan: AnyWeek): PartWeek =>
+  ({ slots: plan.slots.map((s) => ('parts' in s ? s : fromLegacySlot(s, TEST_RULE_PARTS.legacy))) });
+type Over = Omit<Partial<AssistantData>, 'plan'> & { plan?: AnyWeek };
+const ctxOf = ({ plan, ...over }: Over = {}): ToolContext => ({
+  data: { tagGroups: TEST_TAG_GROUPS, ...withParts({ library: [], categories: [], rules: [], ...over }), ...(plan ? { plan: byPart(plan) } : {}) },
   compare: async () => { throw new Error('unused'); },
 });
 
 // A seeded library holds the "At most one Curry/Subzi per meal" rules; the pairing checks read them to know a part holds one dish.
-const ctxCapped = (over: Partial<AssistantData> = {}): ToolContext =>
+const ctxCapped = (over: Over = {}): ToolContext =>
   ctxOf({ ...over, rules: [...(over.rules ?? []), ...capRules(TEST_RULE_PARTS.list).map((c, i) => ({ ...c, id: 9000 + i, enabled: true, created_at: '' }) as RuleRecord)] });
 
 describe('tool registry', () => {
@@ -52,9 +59,9 @@ describe('tool registry', () => {
 });
 
 describe('search_dishes', () => {
-  it('returns ids, names and type only', async () => {
+  it('returns ids, names and part only', async () => {
     const r = await runTool('search_dishes', { query: 'paneer' }, ctxOf({ library: [dish(1, 'Paneer Butter Masala'), dish(2, 'Dal')] }));
-    expect(r).toEqual({ ok: true, data: { dishes: [{ id: 1, name: 'Paneer Butter Masala', type: 'curry' }] } });
+    expect(r).toEqual({ ok: true, data: { dishes: [{ id: 1, name: 'Paneer Butter Masala', part: 'Curry' }] } });
     expect(JSON.stringify(r)).not.toContain('secret');
   });
 
@@ -170,7 +177,7 @@ describe('explain_rule', () => {
   const tuesdayOnly = dayRule(pulao, ['tuesday']);
   const stored = (over: Partial<RuleRecord> = {}): RuleRecord => ({ id: 7, name: tuesdayOnly.name, spec: tuesdayOnly.spec, enabled: true, created_at: '', ...over });
   const plan: WeeklyPlan = { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 1, extra_ids: [] }] };
-  const explain = async (over: Partial<AssistantData>, id = 7) => {
+  const explain = async (over: Over, id = 7) => {
     const r = await runTool('explain_rule', { id }, ctxOf({ library: [pulao], ...over }));
     return (r as { ok: true; data: { status: string; rule: { id: number }; brokenAt?: { day?: string; meal?: string }[]; missing?: string[] } }).data;
   };
@@ -243,19 +250,17 @@ describe('explain_plan_slot: dishes and why not', () => {
     spec: { template: 'exclude', params: { match: is('id', 3), scope: { days: ['monday'] }, strength: 'must' } } as RuleRecord['spec'],
   };
   type Data = { dishes: unknown; whyNot?: { dish: { id: number; name: string }; part: string; blockedBy: { ruleId?: number }[]; note?: string } };
-  const explain = async (args: object, over: Partial<AssistantData> = {}) =>
+  const explain = async (args: object, over: Over = {}) =>
     runTool('explain_plan_slot', { day: 'monday', meal: 'lunch', ...args }, ctxOf({ library, plan, ...over }));
 
-  it('returns the slot\'s dishes as id and name', async () => {
+  it('returns the slot\'s dish names part by part', async () => {
     const r = await explain({});
-    expect((r as { data: Data }).data.dishes).toEqual({
-      base: { id: 1, name: 'Pulao' }, curry: { id: 2, name: 'Dal Tadka' }, extras: [{ id: 5, name: 'Raita' }],
-    });
+    expect((r as { data: Data }).data.dishes).toEqual({ Base: ['Pulao'], Curry: ['Dal Tadka'], Extras: ['Raita'] });
   });
 
   it('marks a deleted dish in the slot instead of naming it', async () => {
     const r = await runTool('explain_plan_slot', { day: 'tuesday', meal: 'dinner' }, ctxOf({ library, plan }));
-    expect((r as { data: Data }).data.dishes).toEqual({ base: { id: 55, deleted: true }, extras: [] });
+    expect((r as { data: Data }).data.dishes).toEqual({ Base: ['#55 (deleted)'] });
   });
 
   it('says the slot is empty when the plan has nothing there', async () => {
@@ -275,7 +280,7 @@ describe('explain_plan_slot: dishes and why not', () => {
     expect(r.ok).toBe(true);
     const why = (r as { data: Data }).data.whyNot!;
     expect(why.dish).toEqual({ id: 3, name: 'Chole' });
-    expect(why.part).toBe('curry');
+    expect(why.part).toBe('Curry');
     expect(why.blockedBy.some((p) => p.ruleId === 9)).toBe(true);
   });
 
@@ -318,7 +323,7 @@ describe('explain_plan_slot: dishes and why not', () => {
 
   it('places an extra into the extras part', async () => {
     const why = ((await explain({ dish: 'raita' })) as { data: Data }).data.whyNot!;
-    expect(why.part).toBe('extras');
+    expect(why.part).toBe('Extras');
   });
 
   it('says so when the dish is already in that slot', async () => {
@@ -341,7 +346,7 @@ describe('explain_plan_slot: dishes and why not', () => {
   it('works when another slot holds a deleted dish', async () => {
     const r = await explain({ dish: 'Jeera Rice' }, { rules: [noCholeMonday] });
     expect(r.ok).toBe(true);
-    expect((r as { data: Data }).data.whyNot!.part).toBe('base');
+    expect((r as { data: Data }).data.whyNot!.part).toBe('Base');
   });
 });
 
@@ -565,26 +570,31 @@ describe('simulate_with_rule over old fields', () => {
 });
 
 describe('propose_dish', () => {
+  // On the converted parts and tag groups: the draft names its part, category and tags, and the old fields they give.
   const categories = [
     { id: 1, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' },
     { id: 2, kind: 'extra' as const, name: 'crunchy', part_id: 4, created_at: '' },
+    { id: 3, kind: 'curry' as const, name: 'paneer', part_id: 2, created_at: '' },
   ];
   const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { componentType: 'base' })];
   const ctx = () => ctxOf({ library, categories });
   const effectOf = (r: unknown) => (r as { effect?: { kind: string; draft: Record<string, unknown> } }).effect;
 
-  it('drafts a curry with its category and tags', async () => {
-    const r = await runTool('propose_dish', { name: ' Palak Paneer ', componentType: 'curry', curry_category: 'paneer', dietary_tags: ['veg'], protein_tag: 'paneer' }, ctx());
+  it('drafts a curry with its category and tags, and the old fields they give for the dish form', async () => {
+    const r = await runTool('propose_dish', { name: ' Palak Paneer ', part: 'curry', category: 'Paneer', tags: { dietary: ['veg'], Protein: ['paneer'] } }, ctx());
     expect(r.ok).toBe(true);
     expect(effectOf(r)).toEqual({
       kind: 'dish-draft',
-      draft: { name: 'Palak Paneer', componentType: 'curry', curry_category: 'paneer', dietary_tags: ['veg'], protein_tag: 'paneer' },
+      draft: {
+        name: 'Palak Paneer', part_id: 2, category_id: 3, tags: { 1: [1], 2: [5] },
+        componentType: 'curry', curry_category: 'paneer', dietary_tags: ['veg'], protein_tag: 'paneer', regional_tags: [], occasion_tags: [],
+      },
     });
   });
 
   it('drafts a dish with the bases it is served with, resolved by name', async () => {
     const lib = [...library, dish(3, 'Idli', { componentType: 'base' })];
-    const r = await runTool('propose_dish', { name: 'Coconut Chutney', componentType: 'extra', links: [{ part: 'Base', dishes: ['idli'], categories: ['Rice-Based'], strength: 'Often' }] }, ctxOf({ library: lib, categories }));
+    const r = await runTool('propose_dish', { name: 'Coconut Chutney', part: 'Extras', links: [{ part: 'Base', dishes: ['idli'], categories: ['Rice-Based'], strength: 'Often' }] }, ctxOf({ library: lib, categories }));
     expect(r.ok).toBe(true);
     expect((r as { effect: { links: unknown } }).effect.links).toEqual([
       { mode: 'serve', target: LINK_TARGET.base_dish, values: [3], strength: 'moderately' },
@@ -594,55 +604,50 @@ describe('propose_dish', () => {
   });
 
   it('refuses unknown bases, and serving a base with bases', async () => {
-    const unknown = await runTool('propose_dish', { name: 'Chutney', componentType: 'extra', links: [{ part: 'Base', dishes: ['Pesarattu'] }] }, ctx());
+    const unknown = await runTool('propose_dish', { name: 'Chutney', part: 'Extras', links: [{ part: 'Base', dishes: ['Pesarattu'] }] }, ctx());
     expect(unknown.ok).toBe(false);
     expect((unknown as { error: string }).error).toContain('no base named "Pesarattu"');
-    const base = await runTool('propose_dish', { name: 'Upma', componentType: 'base', links: [{ part: 'Base', dishes: ['Sambar'] }] }, ctx());
+    const base = await runTool('propose_dish', { name: 'Upma', part: 'Base', links: [{ part: 'Base', dishes: ['Sambar'] }] }, ctx());
     expect(base.ok).toBe(false);
   });
 
-  it('resolves a base category name to its id', async () => {
-    const r = await runTool('propose_dish', { name: 'Jeera Rice', componentType: 'base', base_category: 'Rice-Based' }, ctx());
-    expect(effectOf(r)?.draft).toMatchObject({ componentType: 'base', base_category_id: 1 });
+  it('resolves a category name of the part to its id', async () => {
+    expect(effectOf(await runTool('propose_dish', { name: 'Jeera Rice', part: 'Base', category: 'Rice-Based' }, ctx()))?.draft).toMatchObject({ part_id: 1, category_id: 1, componentType: 'base', base_category_id: 1 });
+    expect(effectOf(await runTool('propose_dish', { name: 'Papad', part: 4, category: 'crunchy' }, ctx()))?.draft).toMatchObject({ part_id: 4, category_id: 2, componentType: 'extra', extra_category_id: 2 });
   });
 
-  it('resolves an extra category name to its id', async () => {
-    const r = await runTool('propose_dish', { name: 'Papad', componentType: 'extra', extra_category: 'crunchy' }, ctx());
-    expect(effectOf(r)?.draft).toMatchObject({ componentType: 'extra', extra_category_id: 2 });
+  it('lists the part\'s categories for an unknown name, creates none, and takes no category of another part', async () => {
+    const r = await runTool('propose_dish', { name: 'Jeera Rice', part: 'Base', category: 'grainy' }, ctx());
+    expect(r).toEqual({ ok: false, error: 'no category of Base named "grainy". Categories of Base: rice-based. Categories cannot be created here.' });
+    expect((await runTool('propose_dish', { name: 'X', part: 'Curry', category: 'rice-based' }, ctx())).ok).toBe(false);
   });
 
-  it('lists existing categories for an unknown name and creates none', async () => {
-    const r = await runTool('propose_dish', { name: 'Jeera Rice', componentType: 'base', base_category: 'grainy' }, ctx());
-    expect(r.ok).toBe(false);
-    expect((r as { error: string }).error).toContain('rice-based');
-    expect(r).not.toHaveProperty('effect');
-  });
-
-  it('rejects a category that does not fit the type', async () => {
-    expect((await runTool('propose_dish', { name: 'X', componentType: 'curry', base_category: 'rice-based' }, ctx())).ok).toBe(false);
-  });
-
-  it('rejects an unknown tag and lists valid values', async () => {
-    const r = await runTool('propose_dish', { name: 'X', componentType: 'curry', dietary_tags: ['tasty'] }, ctx());
+  it('rejects an unknown tag value and lists the group\'s values', async () => {
+    const r = await runTool('propose_dish', { name: 'X', part: 'Curry', tags: { Dietary: ['tasty'] } }, ctx());
     expect(r.ok).toBe(false);
     expect((r as { error: string }).error).toContain('non-veg');
   });
 
-  it('rejects an unknown type', async () => {
-    expect((await runTool('propose_dish', { name: 'X', componentType: 'dessert' }, ctx())).ok).toBe(false);
+  it('refuses two values of a group that takes one, and tags text that is not JSON', async () => {
+    expect(await runTool('propose_dish', { name: 'X', part: 'Curry', tags: { Protein: ['paneer', 'dal'] } }, ctx())).toEqual({ ok: false, error: 'Protein takes one value; choose one of paneer, dal' });
+    expect((await runTool('propose_dish', { name: 'X', part: 'Curry', tags: '{Protein' }, ctx()) as { error: string }).error).toMatch(/not valid JSON/);
   });
 
-  it('rejects a duplicate of the same type, ignoring case and spacing', async () => {
-    const r = await runTool('propose_dish', { name: '  SAMBAR ', componentType: 'curry' }, ctx());
-    expect(r).toEqual({ ok: false, error: expect.stringContaining('already in the library: Sambar') });
+  it('rejects an unknown part, listing the parts', async () => {
+    expect(await runTool('propose_dish', { name: 'X', part: 'dessert' }, ctx())).toEqual({ ok: false, error: 'no part named "dessert". Parts: Base, Curry, Subzi, Extras' });
   });
 
-  it('allows the same name under another type', async () => {
-    expect((await runTool('propose_dish', { name: 'Sambar', componentType: 'subzi' }, ctx())).ok).toBe(true);
+  it('rejects a duplicate in the same part, ignoring case and spacing', async () => {
+    const r = await runTool('propose_dish', { name: '  SAMBAR ', part: 'Curry' }, ctx());
+    expect(r).toEqual({ ok: false, error: 'already in the library: Sambar (Curry). Do not propose it again.' });
+  });
+
+  it('allows the same name in another part', async () => {
+    expect((await runTool('propose_dish', { name: 'Sambar', part: 'Subzi' }, ctx())).ok).toBe(true);
   });
 
   it('flags near-duplicates but still drafts', async () => {
-    const r = await runTool('propose_dish', { name: 'Sambhar rice', componentType: 'base' }, ctxCapped({ library: [dish(1, 'Sambar'), dish(2, 'Dal')], categories }));
+    const r = await runTool('propose_dish', { name: 'Sambhar rice', part: 'Base' }, ctxCapped({ library: [dish(1, 'Sambar'), dish(2, 'Dal')], categories }));
     expect(r.ok).toBe(true);
     expect((r as { data: { similarExisting: string[] } }).data.similarExisting).toEqual(['Sambar']);
     expect(effectOf(r)?.kind).toBe('dish-draft');
@@ -650,20 +655,27 @@ describe('propose_dish', () => {
 
   it('flags a name that contains an existing one and caps the list at five', async () => {
     const many = Array.from({ length: 8 }, (_, i) => dish(i + 1, `Paneer ${i}`));
-    const r = await runTool('propose_dish', { name: 'Paneer', componentType: 'subzi' }, ctxCapped({ library: many, categories }));
+    const r = await runTool('propose_dish', { name: 'Paneer', part: 'Subzi' }, ctxCapped({ library: many, categories }));
     expect((r as { data: { similarExisting: string[] } }).data.similarExisting).toHaveLength(5);
   });
 
   it('has no similar dishes when nothing resembles it', async () => {
-    const r = await runTool('propose_dish', { name: 'Khichdi', componentType: 'base' }, ctx());
+    const r = await runTool('propose_dish', { name: 'Khichdi', part: 'Base' }, ctx());
     expect((r as { data: { similarExisting: string[] } }).data.similarExisting).toEqual([]);
+  });
+
+  it('declares part, category, tags as JSON text and frequency, and no dish type or old tag fields', () => {
+    const params = TOOL_DECLARATIONS.find((t) => t.name === 'propose_dish')!.parameters as { properties: Record<string, { type: string }>; required: string[] };
+    expect(Object.keys(params.properties)).toEqual(['name', 'part', 'category', 'tags', 'frequency', 'links']);
+    expect(params.properties.tags.type).toBe('string');
+    expect(params.required).toEqual(['name', 'part']);
   });
 });
 
 describe('propose_pairing', () => {
   const categories = [{ id: 1, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' }];
   const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { componentType: 'base' }), dish(3, 'Idli', { componentType: 'base' }), dish(4, 'Dosa', { componentType: 'base' })];
-  const ctx = (over: Partial<AssistantData> = {}) => ctxCapped({ library, categories, ...over });
+  const ctx = (over: Over = {}) => ctxCapped({ library, categories, ...over });
 
   it('pairs an existing dish with bases and base categories, resolved by name or id', async () => {
     const r = await runTool('propose_pairing', { dish: 'sambar', links: [{ part: 'base', dishes: ['IDLI', '4'], categories: ['Rice-Based'], strength: 'usually' }] }, ctx());
@@ -707,8 +719,8 @@ describe('propose_pairing', () => {
     expect(await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).toEqual({ ok: false, error: message });
     expect(await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'], strength: 'always' }] }, c())).toEqual({ ok: false, error: message });
     expect((await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'], strength: 'usually' }] }, c())).ok).toBe(true);
-    expect(await runTool('propose_dish', { name: 'Kootu', componentType: 'curry', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).toMatchObject({ ok: false, error: expect.stringContaining('is already always served with Idli') });
-    expect((await runTool('propose_dish', { name: 'Kootu', componentType: 'curry', links: [{ part: 'Base', dishes: ['Idli'], strength: 'usually' }] }, c())).ok).toBe(true);
+    expect(await runTool('propose_dish', { name: 'Kootu', part: 'Curry', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).toMatchObject({ ok: false, error: expect.stringContaining('is already always served with Idli') });
+    expect((await runTool('propose_dish', { name: 'Kootu', part: 'Curry', links: [{ part: 'Base', dishes: ['Idli'], strength: 'usually' }] }, c())).ok).toBe(true);
   });
 
   it('propose_pairing refuses a pairing clashing with a comes-with link', async () => {
@@ -783,7 +795,7 @@ describe('comes-with drafts', () => {
     dish(5, 'Beans Poriyal', { componentType: 'subzi' }),
     dish(6, 'Cabbage Thoran', { componentType: 'subzi' }),
   ];
-  const ctx = (over: Partial<AssistantData> = {}) => ctxCapped({ library, categories, ...over });
+  const ctx = (over: Over = {}) => ctxCapped({ library, categories, ...over });
   const effectOf = (r: unknown) => (r as { effect?: unknown }).effect;
 
   it('propose_pairing drafts two comes-with links on one dish', async () => {
@@ -802,10 +814,10 @@ describe('comes-with drafts', () => {
   });
 
   it('propose_dish drafts Mutton Curry coming with Rasam', async () => {
-    const r = await runTool('propose_dish', { name: 'Mutton Kuzhambu', componentType: 'curry', links: [{ part: 'Extras', dishes: ['Rasam'] }] }, ctx());
+    const r = await runTool('propose_dish', { name: 'Mutton Kuzhambu', part: 'Curry', links: [{ part: 'Extras', dishes: ['Rasam'] }] }, ctx());
     expect(r.ok).toBe(true);
     expect((effectOf(r) as { links: unknown }).links).toEqual([{ mode: 'comes', target: LINK_TARGET.extra_dish, values: [3], strength: 'always' }]);
-    const named = await runTool('propose_dish', { name: 'Mutton Curry 2', componentType: 'curry', links: [{ part: 'Extras', dishes: ['Rasam'] }] }, ctx());
+    const named = await runTool('propose_dish', { name: 'Mutton Curry 2', part: 'Curry', links: [{ part: 'Extras', dishes: ['Rasam'] }] }, ctx());
     expect(named.ok).toBe(true);
   });
 
@@ -960,7 +972,13 @@ describe('links by part on Main, Side and Dessert', () => {
     dish(4, 'Kheer', { componentType: 'extra', part_id: 3 }),
   ];
   const sideCap = { id: 50, name: 'At most one Side per meal', enabled: true, created_at: '', spec: { template: 'limit', params: { match: is('part', 2), per: 'meal', max: 1, strength: 'must' } } } as RuleRecord;
-  const ctx = (rules: RuleRecord[] = []): ToolContext => ({ data: { library, categories: [], rules, parts }, compare: async () => { throw new Error('unused'); } });
+  const categories = [{ id: 30, name: 'Sweets', part_id: 3, created_at: '' }, { id: 31, name: 'Breads', part_id: 1, created_at: '' }];
+  const tagGroups: TagGroupRecord[] = [
+    { id: 5, name: 'Spice level', position: 0, multiple: false, values: [{ id: 1, name: 'Mild' }, { id: 2, name: 'Hot' }], created_at: '' },
+    { id: 6, name: 'Diet', position: 1, multiple: true, values: [{ id: 1, name: 'Veg' }, { id: 2, name: 'Vegan' }], created_at: '' },
+  ];
+  const ctx = (rules: RuleRecord[] = [], over: Partial<AssistantData> = {}): ToolContext =>
+    ({ data: { library, categories, rules, parts, tagGroups, ...over }, compare: async () => { throw new Error('unused'); } });
   const effectOf = (r: unknown) => (r as { effect?: unknown }).effect;
   const own = (owner: { id: number; name: string }, link: DishLink, id: number) => ({ id, enabled: true, created_at: '', ...buildLink(owner, link, parts) }) as RuleRecord;
 
@@ -989,15 +1007,62 @@ describe('links by part on Main, Side and Dessert', () => {
     });
   });
 
-  it('propose_dish refuses links when no part holds the draft\'s type, as drafts keep their type until Stage 4', async () => {
-    expect(await runTool('propose_dish', { name: 'Pickle', componentType: 'extra', links: [{ part: 'Main', dishes: ['Biryani'] }] }, ctx())).toEqual({
-      ok: false, error: 'no part holds extra dishes, so this dish cannot be linked here',
+  it('propose_dish drafts a dessert with its category and tags by name, as ids', async () => {
+    const r = await runTool('propose_dish', { name: ' Gulab Jamun ', part: 'dessert', category: 'sweets', tags: { 'Spice level': ['Mild'], diet: ['Veg', 'vegan'] }, frequency: 'rare' }, ctx());
+    expect(r.ok).toBe(true);
+    expect(effectOf(r)).toEqual({
+      kind: 'dish-draft',
+      draft: { name: 'Gulab Jamun', part_id: 3, category_id: 30, tags: { 5: [1], 6: [1, 2] }, frequency: 'rare' },
     });
-    expect((await runTool('propose_dish', { name: 'Pickle', componentType: 'extra' }, ctx())).ok).toBe(true);
+  });
+
+  it('propose_dish takes tags as JSON text, as declared', async () => {
+    const r = await runTool('propose_dish', { name: 'Kulfi', part: 'Dessert', tags: '{"Spice level": ["Mild"]}' }, ctx());
+    expect((effectOf(r) as { draft: unknown }).draft).toEqual({ name: 'Kulfi', part_id: 3, tags: { 5: [1] } });
+  });
+
+  it('propose_dish refuses an unknown part, listing the parts', async () => {
+    expect(await runTool('propose_dish', { name: 'Kulfi', part: 'Pudding' }, ctx())).toEqual({ ok: false, error: 'no part named "Pudding". Parts: Main, Side, Dessert' });
+  });
+
+  it('propose_dish takes a category of the dish\'s own part only, listing them', async () => {
+    const r = await runTool('propose_dish', { name: 'Kulfi', part: 'Dessert', category: 'Breads' }, ctx());
+    expect(r.ok).toBe(false);
+    expect((r as { error: string }).error).toContain('Sweets');
+    expect((r as { error: string }).error).not.toContain('Breads.');
+  });
+
+  it('propose_dish refuses unknown tag groups and values, and two values of a single-value group, listing the valid names', async () => {
+    const error = async (tags: object) => ((await runTool('propose_dish', { name: 'Kulfi', part: 'Dessert', tags }, ctx())) as { error: string }).error;
+    expect(await error({ Sweetness: ['High'] })).toMatch(/no tag group named "Sweetness".*Spice level, Diet/);
+    expect(await error({ 'Spice level': ['Fiery'] })).toMatch(/"Fiery".*Mild, Hot/);
+    expect(await error({ 'Spice level': ['Mild', 'Hot'] })).toMatch(/Spice level takes one value/);
+  });
+
+  it('propose_dish checks duplicates by part and name', async () => {
+    expect(await runTool('propose_dish', { name: 'kheer', part: 'Dessert' }, ctx())).toEqual({ ok: false, error: expect.stringContaining('already in the library: Kheer') });
+    expect((await runTool('propose_dish', { name: 'Kheer', part: 'Side' }, ctx())).ok).toBe(true);
+  });
+
+  it('propose_dish links a dish of a part no type holds', async () => {
+    const r = await runTool('propose_dish', { name: 'Kulfi', part: 'Dessert', links: [{ part: 'Main', dishes: ['Biryani'] }] }, ctx());
+    expect((effectOf(r) as { links: unknown }).links).toEqual([{ mode: 'serve', target: { part: 1, kind: 'dish' }, values: [1], strength: 'always' }]);
+  });
+
+  it('search_dishes names each dish\'s part', async () => {
+    const r = await runTool('search_dishes', { query: 'kheer' }, ctx());
+    expect(r).toEqual({ ok: true, data: { dishes: [{ id: 4, name: 'Kheer', part: 'Dessert' }] } });
+  });
+
+  it('slotDishes lists every part of a meal in part order, Dessert included', () => {
+    const slot: PlanSlot = { day: 'monday', meal_slot: 'lunch', parts: { 3: [4, 55], 1: [1], 2: [2, 3] } };
+    const dishes = slotDishes(slot, ctx().data);
+    expect(dishes).toEqual({ Main: ['Biryani'], Side: ['Raita', 'Salan'], Dessert: ['Kheer', '#55 (deleted)'] });
+    expect(Object.keys(dishes!)).toEqual(['Main', 'Side', 'Dessert']);
   });
 
   it('refuses to link a dish that has no part', async () => {
-    const data = { library: [...library, dish(5, 'Papad', { componentType: 'extra' })], categories: [], rules: [], parts };
+    const data = { library: [...library, dish(5, 'Papad', { componentType: 'extra' })], categories: [], rules: [], parts, tagGroups };
     const r = await runTool('propose_pairing', { dish: 'Papad', links: [{ part: 'Main', dishes: ['Biryani'] }] }, { data, compare: async () => { throw new Error('unused'); } });
     expect(r).toEqual({ ok: false, error: 'Papad has no part, so it cannot be linked yet' });
   });
@@ -1014,5 +1079,42 @@ describe('links by part on Main, Side and Dessert', () => {
     expect(r).toEqual({ ok: false, error: 'Biryani already always comes with Raita, and a meal holds one side.' });
     // Without the cap a meal holds both.
     expect((await runTool('propose_pairing', { dish: 'Biryani', links: [{ part: 'Side', dishes: ['Salan'] }] }, ctx([raita]))).ok).toBe(true);
+  });
+});
+
+describe('a week by part, with a Dessert part and two curries', () => {
+  // The converted parts (1 to 4) and Dessert (5); no cap rule, so a meal may hold two curries.
+  const parts = [...TEST_PART_RECORDS, { id: 5, name: 'Dessert', position: 4, varied: true, created_at: '' }];
+  const library = [
+    dish(1, 'Rice', { componentType: 'base' }), dish(2, 'Sambar'), dish(3, 'Rasam'),
+    dish(4, 'Kheer', { componentType: undefined, part_id: 5 }), dish(6, 'Payasam', { componentType: undefined, part_id: 5 }),
+  ];
+  const plan: PartWeek = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 5: [4], 1: [1], 2: [2, 3] } }] };
+  const ctx = (rules: RuleRecord[] = []): ToolContext =>
+    ({ data: { library: withParts({ library, categories: [], rules: [] }).library, categories: [], rules, parts, tagGroups: TEST_TAG_GROUPS, plan }, compare: async () => { throw new Error('unused'); } });
+  type Slot = { dishes: unknown; whyNot: { part: string; note: string; blockedBy: { ruleId?: number }[] } };
+
+  it('get_plan lists every dish of a meal, part by part in part order', async () => {
+    const week = await runTool('get_plan', {}, ctx());
+    expect((week as { data: unknown }).data).toEqual({ days: [{ day: 'monday', lunch: ['Rice', 'Sambar', 'Rasam', 'Kheer'] }] });
+  });
+
+  it('explain_plan_slot names the dishes of every part, and asks why not of a dessert', async () => {
+    const slot = (await runTool('explain_plan_slot', { day: 'monday', meal: 'lunch', dish: 'Kheer' }, ctx())) as { data: Slot };
+    expect(slot.data.dishes).toEqual({ Base: ['Rice'], Curry: ['Sambar', 'Rasam'], Dessert: ['Kheer'] });
+    expect(slot.data.whyNot).toMatchObject({ part: 'Dessert', note: 'Kheer is already in this slot.' });
+    const other = (await runTool('explain_plan_slot', { day: 'monday', meal: 'lunch', dish: 'Payasam' }, ctx())) as { data: Slot };
+    expect(other.data.whyNot).toMatchObject({ part: 'Dessert', blockedBy: [], note: 'No rule blocks Payasam here; the planner chose other dishes this time.' });
+  });
+
+  it('explain_plan_slot reports the rule a dessert would break beside the one there', async () => {
+    const oneDessert = { id: 50, name: 'At most one Dessert per meal', enabled: true, created_at: '', spec: { template: 'limit', params: { match: is('part', 5), per: 'meal', max: 1, strength: 'must' } } } as RuleRecord;
+    const noPayasam: RuleRecord = { id: 51, name: 'No payasam on Monday', enabled: true, created_at: '', spec: { template: 'exclude', params: { match: is('id', 6), scope: { days: ['monday'] }, strength: 'must' } } as RuleRecord['spec'] };
+    // Capped, Payasam takes Kheer's place, so only its own rule blocks it.
+    const capped = (await runTool('explain_plan_slot', { day: 'monday', meal: 'lunch', dish: 'Payasam' }, ctx([oneDessert, noPayasam]))) as { data: Slot };
+    expect(capped.data.whyNot.blockedBy.map((p) => p.ruleId)).toEqual([51]);
+    // Uncapped, it is added beside Kheer.
+    const added = (await runTool('explain_plan_slot', { day: 'monday', meal: 'lunch', dish: 'Payasam' }, ctx([noPayasam]))) as { data: Slot };
+    expect(added.data.whyNot.blockedBy.map((p) => p.ruleId)).toEqual([51]);
   });
 });

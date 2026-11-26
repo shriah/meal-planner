@@ -149,7 +149,7 @@ function initialFormState(
     protein_tag: draft?.protein_tag ?? 'none',
     regional_tags: draft?.regional_tags ?? [],
     occasion_tags: draft?.occasion_tags ?? [],
-    frequency: 'normal',
+    frequency: draft?.frequency ?? 'normal',
     day_mode: 'any',
     days: [],
     meals: [],

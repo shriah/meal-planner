@@ -5,7 +5,7 @@ import { looksOffTopic, REFUSAL, SYSTEM_PROMPT, wrapData } from './prompt';
 import type { Slice } from './retrieve';
 
 const slice = (mentionsAnything: boolean, parts: Slice['summary']['parts'] = []): Slice =>
-  ({ dishes: [], rules: [], summary: { categories: [], dishCount: 0, ruleCount: 0, templates: [], parts }, mentionsAnything });
+  ({ dishes: [], rules: [], summary: { categories: [], tagGroups: [], dishCount: 0, ruleCount: 0, templates: [], parts }, mentionsAnything });
 
 describe('wrapData', () => {
   it('keeps exactly one closing tag even when the value contains one', () => {
