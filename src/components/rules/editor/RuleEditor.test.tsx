@@ -251,6 +251,24 @@ describe('RuleEditor', () => {
     });
   });
 
+  it('labels the dishes it offers by their part: a Dessert dish and a dish of Curry renamed "Gravy"', async () => {
+    const { parts } = await ensurePartsAndTagGroups();
+    const curry = parts.find((p) => p.legacy === 'curry')!;
+    const dessert = (await db.parts.add({ name: 'Dessert', position: parts.length, varied: false, created_at: '' } as never)) as number;
+    await db.components.add({ name: 'Kheer', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' } as never);
+    await db.parts.update(curry.id, { name: 'Gravy' });
+    try {
+      const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };
+      await renderLoaded(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
+      await userEvent.click(screen.getByRole('combobox', { name: 'Add also include these dishes' }));
+      const offered = (await screen.findAllByRole('option')).map((o) => o.textContent);
+      expect(offered).toEqual(expect.arrayContaining(['Kheer (Dessert)', 'Fish Curry (Gravy)', 'Dal Tadka (Gravy)']));
+    } finally {
+      await db.parts.update(curry.id, { name: curry.name });
+      await db.parts.delete(dessert);
+    }
+  });
+
   describe('category fields', () => {
     const optionsOf = async (name: string) => {
       await userEvent.click(screen.getByRole('combobox', { name }));

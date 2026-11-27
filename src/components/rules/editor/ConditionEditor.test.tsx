@@ -9,6 +9,7 @@ import { is, not, oneOf, TRUE, type Matcher } from '@/planner'
 import { describeMatcher, libraryNames } from '@/rules'
 import type { TagGroupRecord } from '@/types/tags'
 import type { PartRecord } from '@/types/part'
+import type { ComponentRecord } from '@/types/component'
 import { ConditionEditor, type EditorData } from './ConditionEditor'
 
 afterEach(() => cleanup())
@@ -24,14 +25,14 @@ const DATA: EditorData = {
 }
 
 /** The editor over a matcher it owns, as a rule form holds it; `seen` records every matcher it hands back. */
-function renderEditor(initial: Matcher = TRUE) {
+function renderEditor(initial: Matcher = TRUE, data: EditorData = DATA) {
   const seen: Matcher[] = []
   function Host() {
     const [value, setValue] = useState(initial)
     return (
       <>
-        <ConditionEditor label="Match" value={value} onChange={(m) => { seen.push(m); setValue(m) }} data={DATA} />
-        <p data-testid="reads">{describeMatcher(value, DATA.names)}</p>
+        <ConditionEditor label="Match" value={value} onChange={(m) => { seen.push(m); setValue(m) }} data={data} />
+        <p data-testid="reads">{describeMatcher(value, data.names)}</p>
       </>
     )
   }
@@ -99,5 +100,25 @@ describe('ConditionEditor tags', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Condition 1 field' }))
     const offered = (await screen.findAllByRole('option')).map((o) => o.textContent)
     expect(offered).toEqual(['Part', 'Dish', 'Category', 'Tag', 'Frequency'])
+  })
+})
+
+describe('ConditionEditor dishes', () => {
+  it('labels a dish by the part it is in, by name, and a dish saved without a part by its type\'s part', () => {
+    // A converted Curry part renamed "Gravy", and a user part "Dessert".
+    const parts: PartRecord[] = [
+      { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: '' },
+      { id: 2, name: 'Gravy', position: 1, varied: true, legacy: 'curry', created_at: '' },
+      { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: '' },
+      { id: 4, name: 'Extras', position: 3, varied: true, legacy: 'extra', created_at: '' },
+      { id: 5, name: 'Dessert', position: 4, varied: false, created_at: '' },
+    ]
+    const dish = (id: number, name: string, over: object) => ({ id, name, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '', ...over }) as ComponentRecord
+    const components = [dish(1, 'Kheer', { part_id: 5 }), dish(2, 'Fish Curry', { part_id: 2, componentType: 'curry' }), dish(3, 'Old Dal', { componentType: 'curry' })]
+    const data: EditorData = { ...DATA, components, parts, names: libraryNames({ dishes: components, categories: [], parts, tagGroups: TAG_GROUPS }) }
+    renderEditor(oneOf('id', [1, 2, 3]), data)
+    expect(screen.getByText('Kheer (Dessert)')).toBeInTheDocument()
+    expect(screen.getByText('Fish Curry (Gravy)')).toBeInTheDocument()
+    expect(screen.getByText('Old Dal (Gravy)')).toBeInTheDocument()
   })
 })

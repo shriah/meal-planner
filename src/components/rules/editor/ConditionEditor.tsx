@@ -13,7 +13,19 @@ import type { PartRecord } from '@/types/part'
 import type { TagGroupRecord } from '@/types/tags'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { dishPart } from '@/components/library/LibraryLookup'
 import { MultiPicker, type Option } from './widgets'
+
+/**
+ * The dishes as options, by name, each labelled with the part it is in ("Kheer (Dessert)"): its own part, or for a dish
+ * saved without one, its type's part, as planning reads it. A dish in no known part shows its name alone.
+ */
+export function dishOptions(components: readonly ComponentRecord[], parts: readonly PartRecord[]): Option<number>[] {
+  return [...components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
+    const part = parts.find((p) => p.id === dishPart({ parts: parts as PartRecord[] }, c))
+    return { value: c.id as number, label: part ? `${c.name} (${part.name})` : c.name }
+  })
+}
 
 export interface EditorData {
   components: ComponentRecord[]
@@ -51,7 +63,7 @@ function valueOptions(field: ReadableField, data: EditorData, tagGroup?: number)
       // One group's values, as `"<group>:<value>"` tags.
       return (data.tagGroups.find((g) => g.id === tagGroup)?.values ?? []).map((v) => ({ value: `${tagGroup}:${v.id}`, label: v.name }))
     case 'id':
-      return [...data.components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: `${c.name} (${c.componentType})` }))
+      return dishOptions(data.components, data.parts)
     case 'part':
       return data.parts.map((p) => ({ value: p.id, label: p.name }))
     case 'category':

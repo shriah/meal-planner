@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ConditionEditor, type EditorData } from './ConditionEditor'
+import { ConditionEditor, dishOptions, type EditorData } from './ConditionEditor'
 import { DAY_OPTIONS, LevelSelect, MEAL_OPTIONS, MultiPicker, ScopePicker, ToggleGroup } from './widgets'
 
 /** How long editing must pause before the draft is checked against the library. */
@@ -221,7 +221,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       case 'components':
         return (
           <MultiPicker label={field.label} value={(v as number[]) ?? []} onChange={(x) => setParam(field.key, x)}
-            options={[...components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: `${c.name} (${c.componentType})` }))} />
+            options={dishOptions(components, data.parts)} />
         )
       case 'categories':
         return (
