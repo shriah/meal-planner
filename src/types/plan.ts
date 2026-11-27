@@ -47,7 +47,7 @@ export interface LegacyPlanSlot {
   extra_ids: number[];
 }
 
-/** A week of legacy meals. The app still plans and shows this shape until its services read plans by part. */
+/** A week of legacy meals: plans are stored and shown by part; this shape is kept only for upgrades and the rule-case harness. */
 export interface LegacyWeeklyPlan {
   slots: LegacyPlanSlot[];
 }
