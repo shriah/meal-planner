@@ -116,9 +116,16 @@ export function CategoryManager() {
       return;
     }
 
+    // A name left as shown is not written.
+    const name = renameState.name.trim();
+    if (name === renameState.originalName) {
+      setRenameState(null);
+      return;
+    }
+
     setSaving(true);
     try {
-      await renameCategory(renameState.id, renameState.name.trim());
+      await renameCategory(renameState.id, name);
       setRenameState(null);
     } catch {
       toast.error('Could not save category changes. Check the name and try again.');

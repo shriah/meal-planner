@@ -3,11 +3,12 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Toaster } from 'sonner';
 import { db } from '@/db/client';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import * as categoryDb from '@/services/category-db';
 import { addCategory, getCategoriesByPart } from '@/services/category-db';
 import { addPart } from '@/services/parts-edit';
 import { ComponentLibrary } from './ComponentLibrary';
@@ -144,6 +145,25 @@ describe('CategoryManager', () => {
     const breadRow = screen.getByRole('listitem', { name: 'Bread-based' });
     await userEvent.click(within(breadRow).getByRole('button', { name: 'Rename Category' }));
     expect(within(breadRow).getByRole('button', { name: 'Stop Renaming' })).toBeInTheDocument();
+  });
+
+  it('writes nothing when a rename keeps the shown name', async () => {
+    await seedCategories();
+    const rename = vi.spyOn(categoryDb, 'renameCategory');
+    try {
+      render(<><ComponentLibrary /><Toaster /></>);
+      await openManager();
+      const row = await screen.findByRole('listitem', { name: 'Rice-based' });
+      await userEvent.click(within(row).getByRole('button', { name: 'Rename Category' }));
+      const input = within(row).getByLabelText('Rename Rice-based');
+      await userEvent.type(input, '  ');
+      await userEvent.click(within(row).getByRole('button', { name: 'Save Name' }));
+
+      await waitFor(() => expect(within(screen.getByRole('listitem', { name: 'Rice-based' })).queryByLabelText('Rename Rice-based')).not.toBeInTheDocument());
+      expect(rename).not.toHaveBeenCalled();
+    } finally {
+      rename.mockRestore();
+    }
   });
 
   it('routes delete through destructive confirmation that says cleanup is automatic', async () => {
