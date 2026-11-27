@@ -91,6 +91,19 @@ describe('pinsForMeal', () => {
     expect(pinsForMeal(plan, { 'monday-lunch': [5] }, dishes, parts, 'monday-lunch', { part: 4, id: 9 })['monday-lunch'])
       .toEqual({ 1: [1], 4: [5, 9] });
   });
+  it('leaves the first part free when the meal holds no dish in it (the parts were reordered)', () => {
+    // Curry (2) is now first; Tuesday dinner holds no curry, so the re-plan must choose one.
+    const reordered = [{ id: 2 }, { id: 1 }, { id: 3 }, { id: 4 }];
+    const mine = pinsForMeal(plan, {}, dishes, reordered, 'tuesday-dinner', { part: 3, id: 9, replacing: 4 })['tuesday-dinner'];
+    expect(mine).toEqual({ 3: [9] });
+    expect(mine).not.toHaveProperty('2');
+  });
+
+  it('keeps a locked first-part dish when the meal holds none there', () => {
+    const reordered = [{ id: 2 }, { id: 1 }, { id: 3 }, { id: 4 }];
+    const moved = [...dishes, { id: 8, part_id: 2 }];
+    expect(pinsForMeal(plan, { 'tuesday-dinner': [8] }, moved, reordered, 'tuesday-dinner')['tuesday-dinner']).toEqual({ 2: [8] });
+  });
 });
 
 describe('settleMeal', () => {
@@ -100,6 +113,13 @@ describe('settleMeal', () => {
   // Curry and Subzi hold one dish a meal.
   const single = new Set([2, 3]);
   const curry = { part: 2, id: 20 };
+
+  it('takes the found dish of the first part when the meal held none there (the parts were reordered)', () => {
+    // Subzi (3) is now first and the meal held no subzi: the planner chose 30 freely.
+    expect(settleMeal(picked, curry, found({ 3: [30] }), [], single, 3).parts[3]).toEqual([30]);
+    // A meal that holds a first-part dish keeps it.
+    expect(settleMeal(picked, curry, found({ 1: [3] }), [], single, 1).parts[1]).toEqual([1]);
+  });
 
   it('adds a side the pick brings and keeps the rest', () => {
     expect(settleMeal(picked, curry, found({ 4: [5, 7] }), [pair(7, 20)], single).parts[4]).toEqual([5, 7]);

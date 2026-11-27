@@ -116,7 +116,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       let found = await generatePlan({ pins: pinsForMeal(plan, locks, input.library, input.parts, key, pick) })
       if (pick.part !== input.parts[0]?.id) {
         const meal = found.plan.slots.find(s => keyOf(s) === key)
-        const settled = meal ? settleMeal(picked, pick, meal, found.paired, singleParts(input.parts, input.rules)) : picked
+        const settled = meal ? settleMeal(picked, pick, meal, found.paired, singleParts(input.parts, input.rules), input.parts[0]?.id) : picked
         // The second pass holds the settled meal exactly, every part.
         const settledPlan = { slots: plan.slots.map((s, j) => (j === i ? settled : s)) }
         found = await generatePlan({ pins: { ...pinsForMeal(settledPlan, locks, input.library, input.parts, key), [key]: mealPins(settled, input.parts) } })

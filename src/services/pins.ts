@@ -18,8 +18,9 @@ const keyOf = (s: PlanSlot): MealKey => `${s.day}-${s.meal_slot}`;
  * a dish counts when a pairing on the pick brings it, or on a dish the pick brought (chain through `by`). Dishes
  * the first dish or a freely chosen dish brought stay out, and the meal's other dishes stay as they were. A brought
  * dish takes the place of the dish in a part of `single` (parts that hold one dish a meal), and joins any other part.
+ * A meal that held no dish in the `first` part (its parts were reordered since) takes the dish `found` chose there.
  */
-export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, paired: PairedSide[], single: ReadonlySet<number>): PlanSlot {
+export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, paired: PairedSide[], single: ReadonlySet<number>, first?: number): PlanSlot {
   const brought = new Set([pick.id]);
   const mine = paired.filter((p) => p.day === picked.day && p.meal === picked.meal_slot);
   for (let grew = true; grew;) {
@@ -34,6 +35,9 @@ export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, pa
     const add = ids.filter((id) => brought.has(id) && !had.includes(id));
     if (!add.length) continue;
     parts[part] = single.has(part) ? add.slice(0, 1) : [...had, ...add];
+  }
+  if (first !== undefined && first !== pick.part && !picked.parts[first]?.length && found.parts[first]?.length) {
+    parts[first] = found.parts[first].slice(0, 1);
   }
   return { ...picked, parts };
 }
@@ -82,8 +86,8 @@ export function pinsFromLocks(plan: WeeklyPlan, locks: DishLocks, dishes: readon
 
 /**
  * Pins for re-planning one meal: every other meal is pinned exactly as it is, every part. In this meal the first part
- * and the locked dishes are pinned; a dish picked by hand sets its part (in the first part it takes the place of the
- * dish there). The meal's other parts stay free.
+ * (when the meal holds a dish there) and the locked dishes are pinned; a dish picked by hand sets its part (in the
+ * first part it takes the place of the dish there). The meal's other parts stay free.
  */
 export function pinsForMeal(
   plan: WeeklyPlan, locks: DishLocks, dishes: readonly Dish[], parts: Parts, key: MealKey, pick?: MealPick,
@@ -96,7 +100,8 @@ export function pinsForMeal(
       continue;
     }
     const mine: Record<number, number[]> = { ...lockedByPart(locks[key] ?? [], partsOf(dishes), parts).pins };
-    if (first !== undefined) mine[first] = [...(s.parts[first] ?? [])];
+    // The meal's first-part dish is kept; a meal holding none there (its parts were reordered) has one chosen.
+    if (first !== undefined && s.parts[first]?.length) mine[first] = [...s.parts[first]];
     if (pick) {
       const held = pick.part === first ? [] : (mine[pick.part] ?? []).filter((id) => id !== pick.replacing && id !== pick.id);
       mine[pick.part] = [...held, pick.id];

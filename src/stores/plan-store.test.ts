@@ -10,6 +10,7 @@ import { getISOWeekStart, addWeeks } from '@/services/week-utils';
 import type { LegacyPlanSlot, LegacyWeeklyPlan, PlanSlot, WeeklyPlan } from '@/types/plan';
 import * as planningService from '@/services/planning';
 import { getParts } from '@/services/parts-db';
+import { movePart } from '@/services/parts-edit';
 
 // The converted parts by place, 1 to 4 (Base, Curry, Subzi, Extras), as link targets.
 const LINK_TARGET = {
@@ -359,6 +360,26 @@ describe('plan-store', () => {
       expect(lunch.parts[P.curry]).toEqual([ids.dal, ids.rasam]);
       expect(usePlanStore.getState().problems.filter(p => p.level === 'hard').map(p => p.message))
         .toEqual(['Curries: at most 1 per meal — Monday breakfast']);
+    }, 10_000);
+
+    it('after the parts are reordered, a swap leaves the meal with a dish of the new first part', async () => {
+      const { ids } = await setup();
+      // Subzi moves to the top; no stored meal holds a subzi, so the re-plan must choose one.
+      const bhindi = await db.components.add({ name: 'Bhindi', componentType: 'subzi', dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }) as number;
+      const order = (await getParts()).map((p) => p.id);
+      await movePart(P.subzi, 0);
+      try {
+        const spy = vi.spyOn(planningService, 'generatePlan');
+        usePlanStore.getState().swapDish('monday-breakfast', P.curry, ids.rasam, ids.dal);
+        await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2), { timeout: 5000 });
+        await spy.mock.results[1].value;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const parts = usePlanStore.getState().plan!.slots[0].parts;
+        expect(parts[P.subzi]).toEqual([bhindi]);
+        expect(parts[P.curry]).toEqual([ids.rasam]);
+      } finally {
+        for (const [position, id] of order.entries()) await db.parts.update(id, { position });
+      }
     }, 10_000);
 
     it('keeps a locked part beside the pick', async () => {
