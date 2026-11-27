@@ -24,11 +24,13 @@ interface MealCellProps {
   paired?: PairedSide[]
   /** Opens the picker for a part, to swap `replacing` or (without it) to add a dish. Absent on a week that cannot change. */
   onPickerOpen?: (part: number, replacing?: number) => void
+  /** Parts after the first that the stored rules cap at one dish a meal (`singleParts`): swapped, not added to. */
+  single?: ReadonlySet<number>
 }
 
 const EMPTY = '—'
 
-export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen }: MealCellProps) {
+export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen, single }: MealCellProps) {
   const hasProblem = problems.length > 0
   const [showProblems, setShowProblems] = useState(false)
 
@@ -73,8 +75,8 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
       )}
       {rows.map(({ part, ids }, i) => {
         const name = parts[i].name
-        // The first part holds one dish: a dish there is swapped, not added to.
-        const canAdd = onPickerOpen && !(i === 0 && ids.length > 0)
+        // The first part, and a part capped at one dish, hold one dish: a dish there is swapped, not added to.
+        const canAdd = onPickerOpen && !((i === 0 || single?.has(part)) && ids.length > 0)
         return (
           <div key={part} role="group" aria-label={name}>
             <div className="flex items-center justify-between gap-1 px-2">

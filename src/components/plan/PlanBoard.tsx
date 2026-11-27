@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
+import { singleParts } from '@/rules'
 import { ShareLibraryLookup, useLibraryLookup } from '@/components/library/LibraryLookup'
 import { getISOWeekStart } from '@/services/week-utils'
 import { ALL_DAYS } from '@/types/plan'
@@ -44,6 +45,8 @@ export function PlanBoard() {
   // Dishes (for names) and parts (for rows), shared with the picker.
   const lookup = useLibraryLookup()
   const componentsMap = useMemo(() => new Map(lookup.dishes.map(c => [c.id, c])), [lookup.dishes])
+  // Parts the stored caps hold to one dish a meal, as the store reads them when a dish is picked.
+  const single = useMemo(() => singleParts(lookup.parts, lookup.rules), [lookup.parts, lookup.rules])
 
   // Until the parts have loaded every dish would land under "Other", so the board waits for them.
   if (!hydrated || !lookup.loaded) {
@@ -150,6 +153,7 @@ export function PlanBoard() {
                         problems={problems.filter(p => p.level === 'hard' && p.day === day && p.meal === slot)}
                         paired={paired.filter(p => p.day === day && p.meal === slot)}
                         onPickerOpen={isReadOnly ? undefined : (part, replacing) => setPickerState({ day, slot, part, replacing })}
+                        single={single}
                       />
                     )
                   })}

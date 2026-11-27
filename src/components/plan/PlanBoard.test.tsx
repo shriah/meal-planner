@@ -84,7 +84,7 @@ vi.mock('dexie-react-hooks', () => ({
 // The board reads dishes and parts from the shared lookup (and shares it with the picker).
 vi.mock('@/components/library/LibraryLookup', () => ({
   useLibraryLookup: (): Partial<LibraryLookup> => ({
-    dishes: mockLookupLoaded ? mockAllComponents : [], parts: mockLookupLoaded ? PARTS : [], tagGroups: [], loaded: mockLookupLoaded,
+    dishes: mockLookupLoaded ? mockAllComponents : [], parts: mockLookupLoaded ? PARTS : [], tagGroups: [], rules: [], loaded: mockLookupLoaded,
   }),
   ShareLibraryLookup: ({ children }: { children: React.ReactNode }) => children,
 }))

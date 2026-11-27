@@ -5,6 +5,8 @@ import { MealCell } from './MealCell'
 import { usePlanStore } from '@/stores/plan-store'
 import type { ComponentRecord } from '@/types/component'
 import type { PlanSlot } from '@/types/plan'
+import { is } from '@/planner'
+import { singleParts, type RuleRecord } from '@/rules'
 
 // The real store: locking a dish here is what the board stores.
 vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getActivePlan: vi.fn(), getWeekPlan: vi.fn() }))
@@ -20,11 +22,11 @@ const lunch = (extra: Record<number, number[]> = {}): PlanSlot =>
   ({ day: 'monday', meal_slot: 'lunch', parts: { 1: [10], 2: [20], 3: [], 4: [40, 41], ...extra } })
 
 /** `null` renders a week that cannot change (no picker). */
-function renderCell(planSlot: PlanSlot, picker: ((part: number, replacing?: number) => void) | null = vi.fn()) {
+function renderCell(planSlot: PlanSlot, picker: ((part: number, replacing?: number) => void) | null = vi.fn(), single?: ReadonlySet<number>) {
   const onPickerOpen = picker ?? undefined
   usePlanStore.setState({ plan: { slots: [planSlot] } })
   return render(
-    <MealCell day="monday" slot="lunch" planSlot={planSlot} parts={PARTS} componentsMap={componentsMap} problems={[]} onPickerOpen={onPickerOpen} />,
+    <MealCell day="monday" slot="lunch" planSlot={planSlot} parts={PARTS} componentsMap={componentsMap} problems={[]} onPickerOpen={onPickerOpen} single={single} />,
   )
 }
 
@@ -86,6 +88,20 @@ describe('MealCell', () => {
     cleanup()
     renderCell(lunch({ 1: [] }))
     expect(screen.getByRole('button', { name: 'Add Base' })).toBeTruthy()
+  })
+
+  it('offers no add on a part capped at one dish while it holds its dish, and offers it once the cap is gone', () => {
+    const cap = { id: 1, name: 'At most one Curry per meal', enabled: true, created_at: '', spec: { template: 'limit', params: { match: is('part', 2), per: 'meal', max: 1, strength: 'must' } } } as RuleRecord
+    const parts = PARTS.map(p => ({ ...p, varied: true }))
+    renderCell(lunch(), vi.fn(), singleParts(parts, [cap]))
+    expect(screen.queryByRole('button', { name: 'Add Curry' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Add Extras' })).toBeTruthy()
+    cleanup()
+    renderCell(lunch({ 2: [] }), vi.fn(), singleParts(parts, [cap]))
+    expect(screen.getByRole('button', { name: 'Add Curry' })).toBeTruthy()
+    cleanup()
+    renderCell(lunch(), vi.fn(), singleParts(parts, []))
+    expect(screen.getByRole('button', { name: 'Add Curry' })).toBeTruthy()
   })
 
   it('offers no add or swap on a week that cannot change', () => {
