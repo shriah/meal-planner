@@ -300,6 +300,13 @@ describe('meals', () => {
     expect('allowed_meals' in ownedChanges(BASE, reordered, { ...NONE, meals: ['lunch'] })).toBe(false);
   });
 
+  it('writes or removes a stored meals rule of a dish of another part, so one left by a move can be seen and cleared', () => {
+    expect(ownedChanges(CURRY, PARTS, { ...NONE, meals: ['lunch'] }, { storedMeals: true }).allowed_meals?.(dish).spec)
+      .toMatchObject({ template: 'allowed_meals', params: { meals: ['lunch'] } });
+    expect(ownedChanges(CURRY, PARTS, NONE, { storedMeals: true }).allowed_meals).toBeNull();
+    expect('allowed_meals' in ownedChanges(CURRY, PARTS, NONE, { storedMeals: false })).toBe(false);
+  });
+
   it('leaves the meals rule alone while the parts are not known', () => {
     expect('allowed_meals' in ownedChanges(BASE, [], { ...NONE, meals: ['lunch'] })).toBe(false);
   });

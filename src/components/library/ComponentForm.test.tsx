@@ -15,6 +15,7 @@ import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import type { ComponentType } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import * as foodDb from '@/services/food-db';
+import { movePart } from '@/services/parts-edit';
 import { getComponentsByType, getOwnedRule, saveComponent } from '@/services/food-db';
 import { ComponentForm } from './ComponentForm';
 import { ComponentRow } from './ComponentRow';
@@ -1620,6 +1621,53 @@ describe('ComponentForm part, category and tags', () => {
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     for (const key of ['part_id', 'category_id', 'tags']) expect(save.mock.calls[0][1]).not.toHaveProperty(key);
     expect(newFields(await db.components.get(id))).toEqual(newFields(before));
+  });
+
+  /** A Base dish limited to lunch, as stored. */
+  const lunchOnlyBase = () => saveComponent(undefined, { name: 'Lemon Rice', componentType: 'base', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' }, {
+    allowed_meals: (c) => mealRule(c, ['lunch']),
+  });
+  /** Runs `body` with the parts reordered so Curry comes first, then puts the order back. */
+  const withCurryFirst = async (body: () => Promise<void>) => {
+    const order = PARTS.map((p) => p.id);
+    await movePart(P.curry, 0);
+    try {
+      await body();
+    } finally {
+      for (const [position, id] of order.entries()) await db.parts.update(id, { position });
+    }
+  };
+  /** Opens the dish, expects Lunch shown ticked, clears it and saves: the meals rule is removed. */
+  const clearsLunch = async (id: number, open: (typeof loadOrders)[number][1]) => {
+    open(<LiveEditForm componentId={id} />);
+    expect(await screen.findByRole('checkbox', { name: 'lunch' })).toBeChecked();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'lunch' }));
+    await userEvent.click(await readyButton('Save dish'));
+    await waitFor(async () => expect(await getOwnedRule(id, 'allowed_meals')).toBeUndefined());
+  };
+
+  it.each(loadOrders)('a dish moved out of the first part still shows its stored meals, and clearing them removes the rule, opened %s', async (_, open) => {
+    const id = await lunchOnlyBase();
+    await foodDb.updateComponent(id, { part_id: P.curry });
+    await clearsLunch(id, open);
+  });
+
+  it.each(loadOrders)('a dish whose part is no longer first still shows its stored meals, and clearing them removes the rule, opened %s', async (_, open) => {
+    const id = await lunchOnlyBase();
+    await withCurryFirst(() => clearsLunch(id, open));
+  });
+
+  it.each(loadOrders)('a save with no edits leaves the stored meals of a dish out of the first part as they are, opened %s', async (_, open) => {
+    const id = await lunchOnlyBase();
+    await foodDb.updateComponent(id, { part_id: P.curry });
+    const before = await getOwnedRule(id, 'allowed_meals');
+    const save = vi.spyOn(foodDb, 'saveComponent');
+    open(<LiveEditForm componentId={id} />);
+    expect(await screen.findByRole('checkbox', { name: 'lunch' })).toBeChecked();
+    await userEvent.click(await readyButton('Save dish'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][2]).not.toHaveProperty('allowed_meals');
+    expect(await getOwnedRule(id, 'allowed_meals')).toEqual(before);
   });
 
   it('a dish stored without a part keeps it unwritten, from a form opened before the parts load', async () => {

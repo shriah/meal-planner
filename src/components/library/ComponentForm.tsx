@@ -156,6 +156,10 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
   const shownTags: Tags = { ...storedTags, ...form.tags }
   const parts = lookup.parts
   const isFirstPart = parts.length > 0 && parts[0].id === part
+  // A stored meals rule is shown (and written) whatever the dish's part, so one left by a move or a reorder of the
+  // parts can be seen and cleared. It is read from the stored rules, so clearing the meals does not hide the setting.
+  const storedMeals = owned.some((r) => r.spec.template === 'allowed_meals')
+  const showMeals = isFirstPart || storedMeals
   const partCategories = lookup.categories.filter((c) => c.part_id === part)
   const storedLinks = readOwned(owned, lookup.parts).links
   const links = form.links ?? storedLinks
@@ -235,7 +239,7 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
       days: daysOfMode(form.day_mode, form.days),
       meals: form.meals,
       neverAuto: form.never_auto,
-    })
+    }, { storedMeals })
     // Days, meals and never-auto the user left as shown are not written, so a form that opened with the wrong values
     // cannot clear what is stored.
     const base = form.settingsBase
@@ -448,8 +452,8 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
         </div>
       )}
 
-      {/* Days, meals (dishes of the first part, which a meal is built on) and automatic planning, stored as rules the
-          dish owns. A stored meals rule of another part's dish stays as it is. */}
+      {/* Days, meals (dishes of the first part, which a meal is built on, and any dish that owns a meals rule) and
+          automatic planning, stored as rules the dish owns. */}
       <div className="space-y-2">
         <Label className="text-xs font-semibold">Days</Label>
         <Select
@@ -483,7 +487,7 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
             </div>
           </div>
         )}
-        {isFirstPart && (
+        {showMeals && (
           <fieldset className="space-y-1">
             <legend className="text-xs font-semibold">Meals</legend>
             <div className="flex flex-wrap gap-3">
