@@ -2,10 +2,10 @@
 // or the planner do. It holds no days, meals or never-auto rules; a case adds those. Case-only dishes use
 // ids from 900 up.
 import type { CategoryRecord } from '@/types/category';
-import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertedValueIds, type ConvertLookup, type DishWithPart } from '@/db/parts';
+import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, convertedValueIds, type ConvertLookup, type DishWithPart } from '@/db/parts';
 import type { PlannerPart } from '@/planner';
 import type { TagGroupRecord } from '@/types/tags';
-import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type CurryCategory, type ExtraCategory } from '@/types/component';
+import { CURRY_CATEGORIES, type ComponentRecord, type CurryCategory } from '@/types/component';
 import { linkRule, type LinkKind, type LinkMode, type LinkScope, type LinkStrength } from '@/rules';
 import type { CaseLibrary, CaseRule } from './types';
 
@@ -62,45 +62,49 @@ const CATEGORIES: CategoryRecord[] = [
   ...CURRY_CATEGORIES.map((name) => ({ ...cat(CURRY_CATEGORY_IDS.get(name)!, 'curry', name), part_id: 2 })),
 ];
 
-const fields = () => ({ dietary_tags: ['veg' as const], regional_tags: [], occasion_tags: [], frequency: 'normal' as const, created_at: CREATED });
-const base = (id: number, name: string, base_category_id: number, base_type: BaseType): ComponentRecord => ({
-  ...fields(), id, name, componentType: 'base', base_category_id, base_type,
+/** Every test dish is veg: tag group 1 (Dietary) value 1, nothing in the Protein, Region or Occasion groups. */
+const VEG_TAGS = (): Record<number, number[]> => ({ 1: [1], 2: [], 3: [], 4: [] });
+const dish = (id: number, name: string, part: PartKey, category_id?: number): DishWithPart => ({
+  id, name, part_id: PART_ID[part], ...(category_id !== undefined && { category_id }), tags: VEG_TAGS(), frequency: 'normal', created_at: CREATED,
 });
-const curry = (id: number, name: string, curry_category: CurryCategory): ComponentRecord => ({
-  ...fields(), id, name, componentType: 'curry', curry_category,
-});
-const subzi = (id: number, name: string): ComponentRecord => ({ ...fields(), id, name, componentType: 'subzi' });
-const extra = (id: number, name: string, extra_category_id: number, extra_category: ExtraCategory): ComponentRecord => ({
-  ...fields(), id, name, componentType: 'extra', extra_category_id, extra_category,
-});
+/** A dish of the Base part in base category `category`. */
+export const caseBase = (id: number, name: string, category: number): DishWithPart => dish(id, name, 'base', category);
+/** A dish of the Curry part in the category of its curry type. */
+export const caseCurry = (id: number, name: string, type: CurryCategory): DishWithPart => dish(id, name, 'curry', CURRY_CATEGORY_IDS.get(type));
+/** A dish of the Subzi part, with no category. */
+export const caseSubzi = (id: number, name: string): DishWithPart => dish(id, name, 'subzi');
+/** A dish of the Extras part in extra category `category`. */
+export const caseExtra = (id: number, name: string, category: number): DishWithPart => dish(id, name, 'extra', category);
+const base = caseBase;
+const curry = caseCurry;
+const subzi = caseSubzi;
+const extra = caseExtra;
 
-const DISHES: ComponentRecord[] = [
-  base(1, 'Pongal', 1, 'rice-based'), base(2, 'Rice', 1, 'rice-based'),
-  base(3, 'Idli', 2, 'other'), base(4, 'Dosa', 2, 'other'), base(5, 'Upma', 2, 'other'),
-  base(6, 'Roti', 3, 'bread-based'), base(7, 'Chapati', 3, 'bread-based'),
+const DISHES: DishWithPart[] = [
+  base(1, 'Pongal', 1), base(2, 'Rice', 1),
+  base(3, 'Idli', 2), base(4, 'Dosa', 2), base(5, 'Upma', 2),
+  base(6, 'Roti', 3), base(7, 'Chapati', 3),
   curry(8, 'Sambar', 'lentil'), curry(9, 'Rasam', 'soup'), curry(10, 'Dal', 'lentil'), curry(11, 'Chole', 'legume'),
   subzi(12, 'Beans Poriyal'), subzi(13, 'Aloo Gobi'),
-  extra(14, 'Coconut Chutney', 11, 'condiment'), extra(15, 'Pickle', 11, 'condiment'),
-  extra(16, 'Papad', 12, 'crunchy'), extra(17, 'Curd', 13, 'dairy'),
+  extra(14, 'Coconut Chutney', 11), extra(15, 'Pickle', 11),
+  extra(16, 'Papad', 12), extra(17, 'Curd', 13),
   // The spec names 17 dishes and the brief asks for 18: this is the one added to make up the count.
-  extra(18, 'Tomato Chutney', 11, 'condiment'),
+  extra(18, 'Tomato Chutney', 11),
 ];
 
 /**
- * A library of these dishes and categories, with lookups by name. By default the dishes are converted against the four
- * converted parts (ids 1 to 4). With `parts`, the dishes are taken as they are and each must already name one of them.
+ * A library of these dishes and categories, with lookups by name. Each dish names its part: one of the four converted
+ * parts (ids 1 to 4) by default, or one of `parts`.
  */
 export function libraryOf(
   dishes: ComponentRecord[],
   { parts, categories = [], tagGroups }: { parts?: PlannerPart[]; categories?: CategoryRecord[]; tagGroups?: TagGroupRecord[] } = {},
 ): CaseLibrary {
-  const lookup = caseLookup(categories);
-  const converted = parts
-    ? dishes.map((d) => {
-      if (d.part_id === undefined || !parts.some((p) => p.id === d.part_id)) throw new Error(`dish "${d.name}" has no part among ${parts.map((p) => p.id).join(', ')}`);
-      return d as DishWithPart;
-    })
-    : dishes.map((d) => convertDish(d, lookup));
+  const list = parts ?? CASE_PARTS;
+  const converted = dishes.map((d) => {
+    if (d.part_id === undefined || !list.some((p) => p.id === d.part_id)) throw new Error(`dish "${d.name}" has no part among ${list.map((p) => p.id).join(', ')}`);
+    return d as DishWithPart;
+  });
   return {
     parts: parts ?? CASE_PARTS,
     dishes: converted,

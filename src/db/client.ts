@@ -62,7 +62,7 @@ export interface CategorySeedInput {
 // Before v15, components carried their own compatibility lists.
 type LegacyComponent = Omit<ComponentRecord, 'id' | 'occasion_tags'> & {
   /** Before v16 these included calendar tags (`everyday`, `weekday`, `weekend`, `monday` …). */
-  occasion_tags: string[];
+  occasion_tags?: string[];
   compatible_base_category_ids?: number[];
   compatible_base_types?: BaseType[];
   incompatible_curry_categories?: string[];

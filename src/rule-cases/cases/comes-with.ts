@@ -1,23 +1,22 @@
 import { all, is, type PartSlot } from '@/planner';
 import { bringMode, linkRule, mealRule, STRENGTH_COST } from '@/rules';
-import type { BaseRecord, ComponentRecord, CurryRecord, ExtraRecord } from '@/types/component';
+import type { ComponentRecord } from '@/types/component';
 import { everyPartMeal, firstInPart, partDishes, ruleIssueNamed, atLeastPicked, eachPlanned, everyPicked, mealsPicked, mostPicked, nonePicked, someWeekPicks, type Pick, everyMealWith, everyMealWithOneOf, idsOf, nearNoRulesCount, neverWith, noHardProblems, notRarerThanNoRules, plannedAtLeast, yieldsTo } from '../expect';
 import type { TagGroupRecord } from '@/types/tags';
 import type { CaseLibrary, CaseRule, CaseWeeks, PlanExpectation, RuleCase } from '../types';
-import { CASE_PARTS, caseLink, libraryOf, TEST_LIBRARY } from '../library';
+import { CASE_PARTS, caseBase, caseCurry, caseExtra, caseLink, caseSubzi, libraryOf, TEST_LIBRARY } from '../library';
 import { CURRY_AT_EVERY_MEAL } from './days-meals';
 
 const CREATED = '2026-01-01T00:00:00.000Z';
-const fields = () => ({ dietary_tags: ['veg' as const], regional_tags: [], occasion_tags: [], frequency: 'normal' as const, created_at: CREATED });
 
 // Case-only dishes (ids from 900). Pepper Rasam is an extra: the test library already has a curry named Rasam.
-const IDIYAPPAM: BaseRecord = { ...fields(), id: 900, name: 'Idiyappam', componentType: 'base', base_category_id: 2, base_type: 'other' };
-const STEW_VEG: CurryRecord = { ...fields(), id: 901, name: 'Kerala Stew (Veg)', componentType: 'curry', curry_category: 'stew' };
-const STEW_NON_VEG: CurryRecord = { ...fields(), id: 902, name: 'Kerala Stew (Non-Veg)', componentType: 'curry', curry_category: 'stew' };
-const MUTTON_CURRY: CurryRecord = { ...fields(), id: 903, name: 'Mutton Curry', componentType: 'curry', curry_category: 'mutton' };
-const PEPPER_RASAM: ExtraRecord = { ...fields(), id: 904, name: 'Pepper Rasam', componentType: 'extra', extra_category_id: 11, extra_category: 'condiment' };
+const IDIYAPPAM = caseBase(900, 'Idiyappam', 2);
+const STEW_VEG = caseCurry(901, 'Kerala Stew (Veg)', 'stew');
+const STEW_NON_VEG = caseCurry(902, 'Kerala Stew (Non-Veg)', 'stew');
+const MUTTON_CURRY = caseCurry(903, 'Mutton Curry', 'mutton');
+const PEPPER_RASAM = caseExtra(904, 'Pepper Rasam', 11);
 // A second crunchy extra for the cases where a conditional link ranks two extras.
-const MURUKKU: ExtraRecord = { ...fields(), id: 907, name: 'Murukku', componentType: 'extra', extra_category_id: 12, extra_category: 'crunchy' };
+const MURUKKU = caseExtra(907, 'Murukku', 12);
 const DISHES: ComponentRecord[] = [IDIYAPPAM, STEW_VEG, STEW_NON_VEG, MUTTON_CURRY, PEPPER_RASAM];
 // The two stews again (ids from 905), the Veg one frequent and the Non-Veg one rare, in place of 901 and 902.
 const FREQUENT_STEW_VEG: ComponentRecord = { ...STEW_VEG, id: 905, frequency: 'frequent' };
@@ -708,7 +707,7 @@ function mondayLunchHas(dish: string, has: boolean, meal = 'pinned Monday lunch'
 // ─── Links over a library's own parts ────────────────────────────────────────────
 
 const OWN = (id: number, name: string, part_id: number): ComponentRecord & { part_id: number } => ({
-  ...fields(), id, name, componentType: 'base', part_id,
+  id, name, part_id, tags: {}, frequency: 'normal', created_at: CREATED,
 });
 // Ids out of position order: nothing may lean on a part's id to find its place.
 const MAIN = 7;
@@ -920,7 +919,7 @@ const SPICE_CASES: RuleCase[] = [
 // ─── Which part decides ──────────────────────────────────────────────────────────
 
 /** A subzi for the case where two links each bring one (id 908, case-only). */
-const AVIAL: ComponentRecord = { ...fields(), id: 908, name: 'Avial', componentType: 'subzi' };
+const AVIAL: ComponentRecord = caseSubzi(908, 'Avial');
 const CASE_BASE = CASE_PARTS.find((p) => p.legacy === 'base')!.id;
 const CASE_SUBZI = CASE_PARTS.find((p) => p.legacy === 'subzi')!.id;
 

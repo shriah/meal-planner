@@ -8,6 +8,10 @@ import { libraryOf, TEST_LIBRARY } from './library';
 import type { PartSlot } from '@/planner';
 import type { ComponentRecord } from '@/types/component';
 import { seededLibrary } from './seeded-library';
+import { materializePooriSeed, materializeSeedComponents } from '@/db/seed-data';
+
+// The seeded library's categories (as `seededLibrary` uses them).
+const SEED_CATEGORIES = { base: { 'rice-based': 1, 'bread-based': 2, other: 3 }, extra: { liquid: 11, crunchy: 12, condiment: 13, dairy: 14, sweet: 15 } };
 import { failsWithoutSubject, knownIds, recordsOf, rulePartsOf, runPlanCase, statusOf } from './run';
 import type { CaseRule, CaseWeeks, PlanCase } from './types';
 
@@ -32,31 +36,35 @@ describe('TEST_LIBRARY', () => {
   });
   it('knows Pongal as a Rice-based base', () => {
     const pongal = TEST_LIBRARY.dish('Pongal');
-    expect(pongal.componentType).toBe('base');
-    expect(pongal.base_category_id).toBe(TEST_LIBRARY.category('Rice-based').id);
+    expect(pongal.part_id).toBe(TEST_LIBRARY.partId('Base'));
+    expect(pongal.category_id).toBe(TEST_LIBRARY.category('Rice-based').id);
   });
 });
 
 describe('library dishes carry their part', () => {
-  it('gives every dish the part of its type, and the library its four parts', () => {
-    const ids = legacyPartIds(TEST_LIBRARY.parts);
+  it('gives every dish its part, and the library its four parts', () => {
     expect(TEST_LIBRARY.parts.map((p) => [p.id, p.name, p.varied])).toEqual([
       [1, 'Base', true], [2, 'Curry', true], [3, 'Subzi', true], [4, 'Extras', false],
     ]);
-    for (const d of TEST_LIBRARY.dishes) expect(d.part_id, d.name).toBe(ids[d.componentType!]);
+    const partOf = (name: Parameters<typeof TEST_LIBRARY.partId>[0]) => TEST_LIBRARY.dishes.filter((d) => d.part_id === TEST_LIBRARY.partId(name)).map((d) => d.id);
+    expect([partOf('Base'), partOf('Curry'), partOf('Subzi'), partOf('Extras')]).toEqual([
+      [1, 2, 3, 4, 5, 6, 7], [8, 9, 10, 11], [12, 13], [14, 15, 16, 17, 18],
+    ]);
   });
-  it('gives categories and tags from the old fields', () => {
+  it('gives categories and tags', () => {
     expect(TEST_LIBRARY.dish('Pongal').category_id).toBe(TEST_LIBRARY.category('Rice-based').id);
     expect(TEST_LIBRARY.dish('Pickle').category_id).toBe(TEST_LIBRARY.category('Condiments').id);
     expect(TEST_LIBRARY.dish('Sambar').category_id).toBe(TEST_LIBRARY.category('lentil').id);
     expect(TEST_LIBRARY.dish('Beans Poriyal').category_id).toBeUndefined();
     expect(TEST_LIBRARY.dish('Pongal').tags).toEqual({ 1: [1], 2: [], 3: [], 4: [] });
   });
-  it('converts case-only dishes and the seeded library too', () => {
+  it('takes case-only dishes as they are, and converts the seeded library by type', () => {
     const lib = libraryOf([{ ...TEST_LIBRARY.dish('Dal'), id: 900, name: 'Extra Dal' }], { categories: TEST_LIBRARY.categories });
     expect(lib.dish('Extra Dal').part_id).toBe(2);
-    const parts = new Set(TEST_LIBRARY.parts.map((p) => p.id));
-    for (const d of seededLibrary()) expect(parts.has(d.part_id), d.name).toBe(true);
+    expect(() => libraryOf([{ ...TEST_LIBRARY.dish('Dal'), part_id: 9 }])).toThrow(/no part among/);
+    const ids = legacyPartIds(TEST_LIBRARY.parts);
+    const seed = [...materializeSeedComponents(SEED_CATEGORIES), materializePooriSeed(SEED_CATEGORIES)];
+    seededLibrary().forEach((d, i) => expect(d.part_id, d.name).toBe(ids[seed[i].componentType!]));
   });
 });
 
@@ -218,7 +226,7 @@ describe('cases on a library with its own parts', () => {
   const SIDE = 3;
   const DESSERT = 5;
   const dish = (id: number, name: string, part_id: number): ComponentRecord & { part_id: number } => ({
-    id, name, componentType: 'base', part_id, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], frequency: 'normal', created_at: '',
+    id, name, part_id, tags: {}, frequency: 'normal', created_at: '',
   });
   const library = libraryOf(
     [dish(1, 'Biryani', MAIN), dish(11, 'Raita', SIDE), dish(12, 'Salan', SIDE), dish(21, 'Kheer', DESSERT)],

@@ -103,7 +103,7 @@ describe('runSeed', () => {
   it('turns the calendar tags in the seed data into day rules each dish owns', async () => {
     await runSeed();
     const components = await db.components.toArray();
-    for (const c of components) expect(c.occasion_tags.every((t) => t === 'festive' || t === 'fasting'), c.name).toBe(true);
+    for (const c of components) expect((c.occasion_tags ?? []).every((t) => t === 'festive' || t === 'fasting'), c.name).toBe(true);
     const dayRules = (await getOwnedRules()).filter((r) => r.spec.template === 'allowed_days');
     expect(dayRules.length).toBeGreaterThan(0);
     for (const r of dayRules) expect(ruleDays(r)).toEqual(['saturday', 'sunday']);

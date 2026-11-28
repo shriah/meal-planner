@@ -33,10 +33,10 @@ interface BaseComponentFields {
   id: number;
   name: string;
   componentType?: ComponentType;
-  dietary_tags: DietaryTag[];
+  dietary_tags?: DietaryTag[];
   protein_tag?: ProteinTag;
-  regional_tags: RegionalTag[];
-  occasion_tags: OccasionTag[];
+  regional_tags?: RegionalTag[];
+  occasion_tags?: OccasionTag[];
   notes?: string;
   created_at: string;
 }
