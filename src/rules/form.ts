@@ -239,12 +239,12 @@ export function validateDraft(draft: Draft): DraftResult {
   return { ok: true, name: draft.name.trim(), spec: parsed.data };
 }
 
-/** A dish as stored: one saved by a path that gave it no part has none. */
-export type StoredDish = Omit<ComponentLike, 'part_id'> & { part_id?: number };
+/** A dish as stored: every dish has its part. */
+export type StoredDish = ComponentLike;
 
-/** Whether `test` matches stored dish `c` in its own part, on Monday lunch. A dish without a part matches no part. */
+/** Whether `test` matches stored dish `c` in its own part, on Monday lunch. */
 export const matchesDish = (test: MatchFn, c: StoredDish): boolean =>
-  test({ c: { ...c, part_id: c.part_id ?? NaN }, part: c.part_id ?? NaN, day: 'monday', meal: 'lunch' });
+  test({ c, part: c.part_id, day: 'monday', meal: 'lunch' });
 
 /** Library components a matcher picks out, each in its own part. */
 export function previewMatches<C extends StoredDish>(matcher: Matcher, library: readonly C[]): C[] {

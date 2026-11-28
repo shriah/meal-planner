@@ -16,8 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { MultiPicker, type Option } from './widgets'
 
 /**
- * The dishes as options, by name, each labelled with the part it is in ("Kheer (Dessert)"): its own part, or for a dish
- * saved without one, its type's part, as planning reads it. A dish in no known part shows its name alone.
+ * The dishes as options, by name, each labelled with the part it is in ("Kheer (Dessert)"). A dish whose part is not
+ * among `parts` shows its name alone.
  */
 export function dishOptions(components: readonly ComponentRecord[], parts: readonly PartRecord[]): Option<number>[] {
   return [...components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
