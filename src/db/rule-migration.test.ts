@@ -1017,6 +1017,32 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
     expect((await db.meals.get(1))!.parts).toEqual({ 1: [10], 3: [12], 4: [11, 13] });
   });
 
+  it('puts a dish saved without a part under the part for its type', async () => {
+    await openV25(async (v25) => {
+      await v25.table('parts').bulkAdd(PARTS);
+      await v25.table('components').bulkAdd(COMPONENTS.map((c) => (c.id === 10 ? { ...c, part_id: undefined } : c)));
+      await v25.table('meals').bulkAdd(MEALS);
+      await v25.table('meal_extras').bulkAdd(EXTRAS);
+    });
+
+    await db.open();
+
+    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+  });
+
+  it('drops a dish with no part and no part for its type, keeping the others', async () => {
+    await openV25(async (v25) => {
+      await v25.table('parts').bulkAdd(PARTS.filter((p) => p.legacy !== 'base'));
+      await v25.table('components').bulkAdd(COMPONENTS.map((c) => (c.id === 10 ? { ...c, part_id: undefined } : c)));
+      await v25.table('meals').bulkAdd(MEALS);
+      await v25.table('meal_extras').bulkAdd(EXTRAS);
+    });
+
+    await db.open();
+
+    expect((await db.meals.get(1))!.parts).toEqual({ 2: [11], 3: [12], 4: [13] });
+  });
+
   it('opens a never-seeded database with no meals unchanged', async () => {
     await openV25(async () => {});
 

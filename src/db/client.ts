@@ -1362,7 +1362,7 @@ db.version(25).stores({
 
 // v26: a saved meal is stored by part, like a plan slot (`parts: { partId: [dishIds] }`), with its `meal_extras` rows
 // folded in. Each dish goes under its own `part_id` (the base, curry and subzi first, then the extras), so the fold never
-// depends on the library having the converted parts; a part a meal holds no dish for has no key, and a dish that no
+// depends on the library having the converted parts (a dish saved with no part takes the part for its type, if there is one); a part a meal holds no dish for has no key, and a dish that no
 // longer exists is dropped. `meal_extras: null` still lets the upgrade read the table: Dexie runs it against the previous
 // version's tables, then drops the store (rule-migration.test.ts fails on a missing table).
 db.version(26).stores({
@@ -1378,7 +1378,11 @@ db.version(26).stores({
   parts: '++id',
   tag_groups: '++id',
 }).upgrade(async (tx) => {
-  const partOf = new Map((await tx.table('components').toArray() as ComponentRecord[]).map((c) => [c.id, c.part_id]));
+  // A dish saved without a part takes the part whose `legacy` marker is its type (as `withPart` does); none, none.
+  const parts = await tx.table('parts').toArray() as PartRecord[];
+  const partOf = new Map((await tx.table('components').toArray() as ComponentRecord[]).map((c) => [
+    c.id, c.part_id ?? (c.componentType === undefined ? undefined : parts.find((p) => p.legacy === c.componentType)?.id),
+  ]));
   const extras = await tx.table('meal_extras').toArray() as LegacyMealExtra[];
   const meals = await tx.table('meals').toArray() as LegacyMealRecord[];
   await tx.table('meals').bulkPut(meals.map(({ base_id, curry_id, subzi_id, ...rest }) => {
