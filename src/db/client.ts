@@ -13,7 +13,7 @@ import { duplicateIds, remapSlots } from './dedupe';
 import { is, isLeaf, type Matcher } from '@/planner';
 import type { RuleRecord } from '@/rules';
 import { convertLegacyRule, type ConvertedRule, type DroppedRule } from './legacy-v14';
-import { convertRuleSpec, curryTypesNamed } from './rules-over-parts';
+import { convertRuleSpec, convertTagFields, curryTypesNamed, type TagGroupIds } from './rules-over-parts';
 import {
   capRules, curryClashRule, dayRule, defaultKeyForName, defaultRules, exclusionRule, legacyOccasionDays, linkRule, ownedSlot, pairingCategories, pairingRule,
   readLink, strengthOf, DEFAULT_EXTRA_LIMITS, LEGACY_CALENDAR_TAGS, remapSpec, type IdMaps, type LegacyRuleRecord } from './legacy-rules';
@@ -756,6 +756,8 @@ db.version(13).stores({
 // v14: rules move from compiled_filter to rule templates. Rules are converted by the meaning the old
 // form stated; any that cannot be converted faithfully are dropped and listed in a notice.
 export const RULE_MIGRATION_NOTICE_ID = 'rule-migration-v14';
+/** The rules v27 could not move to `tags`; written only when there are some. Nothing shows it yet. */
+export const RULE_MIGRATION_NOTICE_V27_ID = 'rule-migration-v27';
 
 db.version(14).stores({
   categories: '++id, kind, name',
@@ -1394,6 +1396,39 @@ db.version(26).stores({
     }
     return { ...rest, parts: byPart };
   }));
+});
+
+// v27: a stored rule that matches on dietary_tags, protein_tag, regional_tags or occasion_tags matches the same dishes
+// through `tags`, so the dish fields can go (see `convertTagFields`). Only a rule naming one of them is written; every
+// other row is untouched. A rule holding a value outside the old list, or whose tag group the library lost, is left
+// exactly as it was (the old fields still read) and listed in a `rule-migration-v27` notice instead of being dropped.
+db.version(27).stores({
+  categories: '++id, kind, name, part_id',
+  components: '++id, componentType, base_type, base_category_id, extra_category, extra_category_id, part_id, category_id, *dietary_tags, *regional_tags, *occasion_tags',
+  meals: '++id',
+  meal_extras: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+}).upgrade(async (tx) => {
+  const groups: TagGroupIds = {};
+  for (const g of await tx.table('tag_groups').toArray() as TagGroupRecord[]) if (g.legacy) groups[g.legacy] = g.id;
+  const changed: RuleRecord[] = [];
+  const unmapped: DroppedRule[] = [];
+  for (const rule of await tx.table('rules').toArray() as RuleRecord[]) {
+    const out = convertTagFields(rule.spec, groups);
+    if ('spec' in out) changed.push({ ...rule, spec: out.spec as RuleRecord['spec'] });
+    else if ('skipped' in out) unmapped.push({ id: rule.id, name: rule.name, reason: `${out.skipped}; the rule was left as it was` });
+  }
+  await tx.table('rules').bulkPut(changed);
+  if (unmapped.length) {
+    const notice: NoticeRecord = { id: RULE_MIGRATION_NOTICE_V27_ID, kind: 'rule-migration', converted: changed.length, dropped: unmapped, created_at: new Date().toISOString(), dismissed: false };
+    await tx.table('notices').put(notice);
+  }
 });
 
 export { db, normalizeComponentCategoryRefs };

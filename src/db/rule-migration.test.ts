@@ -1,8 +1,8 @@
 // Upgrading a real v13 database: rules are converted to templates, unconvertible ones are listed once.
 import Dexie from 'dexie';
 import { afterAll, describe, expect, it } from 'vitest';
-import { db, RULE_MIGRATION_NOTICE_ID } from '@/db/client';
-import { all, is, not, oneOf } from '@/planner';
+import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID } from '@/db/client';
+import { all, compileMatcher, is, matcherFields, not, oneOf, type ComponentLike, type Matcher } from '@/planner';
 import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, legacyPartIds } from '@/db/parts';
 import { runSeed } from '@/db/seed';
 import {
@@ -1049,6 +1049,166 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
     await db.open();
 
     expect(await db.meals.count()).toBe(0);
+  });
+});
+
+// v26 stores: saved meals by part, no `meal_extras`.
+const V26_STORES = { ...V25_STORES, meals: '++id', meal_extras: null };
+
+describe('v27 stored rules match tags instead of the old tag fields', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+  ];
+  // Group ids differ from value ids so a mix-up shows; value id k is the k-th entry of the old list.
+  const GROUP_ID = { dietary: 21, protein: 22, regional: 23, occasion: 24 } as const;
+  const GROUPS = CONVERTED_TAG_GROUP_KEYS.map((k) => ({
+    id: GROUP_ID[k], name: CONVERTED_TAG_GROUPS[k].name, position: CONVERTED_TAG_GROUPS[k].position, multiple: CONVERTED_TAG_GROUPS[k].multiple,
+    legacy: k, values: CONVERTED_TAG_GROUPS[k].values.map((name, i) => ({ id: i + 1, name })), created_at: now,
+  }));
+  const idOf = (k: keyof typeof GROUP_ID, name: string) => (CONVERTED_TAG_GROUPS[k].values as readonly string[]).indexOf(name) + 1;
+  const dish = (id: number, dietary: string[], protein: string | undefined, regional: string[], occasion: string[]) => ({
+    id, name: `Dish ${id}`, componentType: 'curry', part_id: 2, created_at: now,
+    dietary_tags: dietary, ...(protein && { protein_tag: protein }), regional_tags: regional, occasion_tags: occasion,
+    tags: {
+      [GROUP_ID.dietary]: dietary.map((n) => idOf('dietary', n)),
+      [GROUP_ID.protein]: protein ? [idOf('protein', protein)] : [],
+      [GROUP_ID.regional]: regional.map((n) => idOf('regional', n)),
+      [GROUP_ID.occasion]: occasion.map((n) => idOf('occasion', n)),
+    },
+  });
+  const COMPONENTS = [
+    dish(10, ['veg'], 'dal', ['south-indian'], []),
+    dish(11, ['non-veg'], 'egg', ['north-indian'], ['festive']),
+    dish(12, ['non-veg'], 'fish', ['coastal-konkan', 'south-indian'], []),
+    dish(13, ['veg', 'jain'], 'none', ['pan-indian'], ['fasting']),
+    dish(14, ['vegan', 'veg'], undefined, [], ['fasting', 'festive']),
+    dish(15, ['eggetarian'], 'egg', ['north-indian'], []),
+    dish(16, [], 'chicken', [], []),
+  ];
+  const stored = (name: string, spec: object, more: object = {}) => ({ name, enabled: true, created_at: now, spec, ...more });
+  const rule = (name: string, template: string, params: object, more?: object) => stored(name, { template, params: { strength: 'must', ...params } }, more);
+  const leaf = (field: string, op: string, value: unknown) => ({ field, op, value }) as unknown as Matcher;
+
+  const OLD = [
+    rule('Veg only', 'only_allow', { match: all(is('dietary_tags', 'veg'), not(oneOf('regional_tags', ['south-indian', 'coastal-konkan']))), parts: [2] }),
+    rule('Protein', 'only_allow', { match: { any: [leaf('protein_tag', 'eq', 'egg'), leaf('protein_tag', 'in', ['fish', 'chicken']), leaf('protein_tag', 'neq', 'none')] }, parts: [2] }),
+    rule('Both dietary', 'skip_when', { when: leaf('dietary_tags', 'hasAll', ['veg', 'jain']), skip: [2] }),
+    rule('Fasting', 'skip_when', { when: not(not(is('occasion_tags', 'fasting'))), skip: [2], strength: 'prefer' }),
+    // A link's condition, and a dish's own (owned) rules.
+    rule('Raita with vegan', 'require_with', { when: leaf('dietary_tags', 'hasAny', ['vegan', 'jain']), components: [10], categories: [] }),
+    rule('Owned comes with', 'comes_with', { match: is('id', 10), of: all(is('part', 2), is('regional_tags', 'north-indian'), leaf('protein_tag', 'neq', 'egg')) }, { owner_component_id: 10 }),
+    rule('Owned avoid', 'avoid_with', { match: is('id', 11), with: oneOf('occasion_tags', ['fasting', 'festive']) }, { owner_component_id: 11 }),
+    // Untouched: no old tag leaf (a spec key order the rewrite must not disturb).
+    rule('Frequent', 'only_allow', { parts: [2], match: is('id', 10) }),
+    stored('No repeat', { template: 'no_repeat', params: { match: { all: [] }, within: 'week', strength: 'prefer', cost: 2 } }),
+  ];
+  // A value outside the old list cannot be mapped: the rule stays as it was, and is reported.
+  const UNMAPPABLE = rule('Spicy', 'only_allow', { match: all(is('dietary_tags', 'veg'), leaf('dietary_tags', 'has', 'spicy')), parts: [2] });
+
+  async function openV26(rules: object[], opts: { groups?: object[]; version?: 24 | 25 | 26 } = {}) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v = new Dexie('FoodPlannerDB');
+    const version = opts.version ?? 26;
+    v.version(version).stores(version === 26 ? V26_STORES : V25_STORES);
+    await v.open();
+    await v.table('parts').bulkAdd(PARTS);
+    await v.table('tag_groups').bulkAdd(opts.groups ?? GROUPS);
+    await v.table('components').bulkAdd(COMPONENTS);
+    await v.table('rules').bulkAdd(rules);
+    const before = await v.table('rules').toArray() as RuleRecord[];
+    v.close();
+    return before;
+  }
+
+  const MATCHER_KEYS = ['match', 'when', 'of', 'with'];
+  const matchersOf = (r: RuleRecord) => Object.entries((r.spec as { params: Record<string, unknown> }).params).filter(([k]) => MATCHER_KEYS.includes(k)) as [string, Matcher][];
+  const FIELD_NAMES = (m: Matcher) => [...matcherFields(m)];
+  const assignments = () => COMPONENTS.map((c) => ({ c: c as unknown as ComponentLike, part: 2, day: 'monday' as const, meal: 'lunch' as const }));
+  const matched = (m: Matcher) => assignments().filter(compileMatcher(m)).map((a) => a.c.id);
+
+  it('rewrites each old tag leaf to tags, in all, any, not, a link and an owned rule, and the same dishes match', async () => {
+    const before = await openV26(OLD);
+    const had = before.map((r) => matchersOf(r).map(([k, m]) => [k, matched(m)]));
+
+    await db.open();
+
+    const after = await db.rules.orderBy('id').toArray();
+    // Every rule with an old tag leaf now matches through tags; the others are byte-identical.
+    for (const [i, r] of after.entries()) {
+      const oldFields = matchersOf(before[i]).flatMap(([, m]) => FIELD_NAMES(m)).filter((f) => ['dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags'].includes(f));
+      if (oldFields.length === 0) {
+        expect(JSON.stringify(r), r.name).toBe(JSON.stringify(before[i]));
+        continue;
+      }
+      expect(matchersOf(r).flatMap(([, m]) => FIELD_NAMES(m)).filter((f) => ['dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags'].includes(f)), r.name).toEqual([]);
+      expect(RuleSpecSchema.safeParse(r.spec).success, r.name).toBe(true);
+      expect(r.name).toBe(before[i].name);
+      expect(r.owner_component_id).toBe(before[i].owner_component_id);
+      expect(matchersOf(r).map(([k, m]) => [k, matched(m)]), r.name).toEqual(had[i]);
+    }
+    expect(after.filter((r) => matchersOf(r).some(([, m]) => FIELD_NAMES(m).includes('tags'))).map((r) => r.name))
+      .toEqual(['Veg only', 'Protein', 'Both dietary', 'Fasting', 'Raita with vegan', 'Owned comes with', 'Owned avoid']);
+    // Group 21 is dietary, value 1 is veg.
+    expect(matchersOf(after[2] as RuleRecord)[0][1]).toEqual({ field: 'tags', op: 'hasAll', value: ['21:1', '21:4'] });
+    expect(matchersOf(after[1] as RuleRecord)[0][1]).toEqual({
+      any: [leaf('tags', 'has', '22:4'), leaf('tags', 'hasAny', ['22:1', '22:2']), { not: leaf('tags', 'has', '22:7') }],
+    });
+  });
+
+  it('leaves a rule with a value it cannot map as it was, and reports it, never dropping the value', async () => {
+    const before = await openV26([...OLD, UNMAPPABLE]);
+
+    await db.open();
+
+    const spicy = (await db.rules.orderBy('id').toArray()).find((r) => r.name === 'Spicy')!;
+    expect(JSON.stringify(spicy)).toBe(JSON.stringify(before.find((r) => r.name === 'Spicy')));
+    const notice = await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID);
+    expect(notice?.dropped.map((d) => d.name)).toEqual(['Spicy']);
+    expect(notice?.dropped[0].reason).toMatch(/spicy/);
+    expect(notice?.converted).toBe(7);
+    // The rest still converted.
+    expect(await db.rules.count()).toBe(before.length);
+  });
+
+  it('reports nothing when every rule converts', async () => {
+    await openV26(OLD);
+
+    await db.open();
+
+    expect(await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID)).toBeUndefined();
+  });
+
+  it('changes nothing on a second open', async () => {
+    await openV26(OLD);
+    await db.open();
+    const once = JSON.stringify(await db.rules.orderBy('id').toArray());
+    db.close();
+
+    await db.open();
+
+    expect(JSON.stringify(await db.rules.orderBy('id').toArray())).toBe(once);
+  });
+
+  it('leaves the rules alone when the library has no converted tag groups', async () => {
+    const before = await openV26(OLD, { groups: [] });
+
+    await db.open();
+
+    expect(JSON.stringify(await db.rules.orderBy('id').toArray())).toBe(JSON.stringify(before));
+    expect((await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID))?.dropped).toHaveLength(7);
+  });
+
+  it('upgrades a v25 database through v26 to v27', async () => {
+    await openV26(OLD, { version: 25 });
+
+    await db.open();
+
+    const rules = await db.rules.orderBy('id').toArray();
+    expect(matchersOf(rules[0])[0][1]).toEqual(all(is('tags', '21:1'), not(oneOf('tags', ['23:1', '23:3']))));
   });
 });
 
