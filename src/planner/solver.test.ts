@@ -378,7 +378,7 @@ describe('lockNudge', () => {
   const curryIs = (id: number) => all(placedIn('curry'), is('id', id));
   const subziIs = (id: number) => all(placedIn('subzi'), is('id', id));
   const papad = (inMeal: Matcher[], p: Partial<Constraint> = {}): Constraint =>
-    ({ kind: 'pair', id: 'papad', label: 'Rice with Papad', origin: 'rule', when: is('id', 1), of: is('id', 6), strength: 'must', inMeal, ...p }) as Constraint;
+    ({ kind: 'pair', id: 'papad', label: 'Rice with Papad', origin: 'rule', when: is('id', 1), of: is('id', 6), strength: 'must', ...(inMeal.length && { inMeal }), ...p }) as Constraint;
   const slot = slotIndex('monday', 'lunch');
   const lunch = (s: Partial<LegacyMeal>): PlanState => {
     const plan = planOf();
@@ -391,9 +391,38 @@ describe('lockNudge', () => {
     expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(10);
     expect(lockNudge(m, lunch({ base: 1, extras: [6] }), slot, [6])).toBe(10);
     expect(lockNudge(m, lunch({ base: 1, curry: 2, extras: [6] }), slot, [6])).toBe(0);
-    // Only a locked candidate pulls, and only where the meal's base triggers the link.
+    // Only a locked candidate pulls.
     expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [])).toBe(0);
+  });
+
+  it('charges a base that does not bring the locked dish more than one that brings it with its condition unmet', () => {
+    const m = compileModel(lib, [papad([curryIs(2)])]);
+    // Base 7 brings nothing: one cost for the wrong base and one for the condition the right base waits for,
+    // whatever the meal's curry, so a wrong base is not pulled toward Sambar.
+    expect(lockNudge(m, lunch({ base: 7, curry: 3, extras: [6] }), slot, [6])).toBe(20);
+    expect(lockNudge(m, lunch({ base: 7, curry: 2, extras: [6] }), slot, [6])).toBe(20);
+    expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(10);
+    expect(lockNudge(m, lunch({ base: 1, curry: 2, extras: [6] }), slot, [6])).toBe(0);
+  });
+
+  it('pulls toward a base that always brings the locked dish, and charges that base nothing', () => {
+    const m = compileModel(lib, [papad([])]);
+    expect(lockNudge(m, lunch({ base: 7, curry: 3, extras: [6] }), slot, [6])).toBe(10);
+    expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(0);
+  });
+
+  it('pulls nowhere when no base brings the locked dish', () => {
+    const m = compileModel(lib, [papad([], { when: is('id', 2) })]);
     expect(lockNudge(m, lunch({ base: 7, curry: 3, extras: [6] }), slot, [6])).toBe(0);
+    expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(0);
+  });
+
+  it('a locked Papad pulls a free base to Rice, which always brings it', () => {
+    const pins = { 'monday-lunch': { extra_ids: [6] } };
+    for (const seed of [1, 2, 3]) {
+      const r = solve(buildModel({ library: lib, constraints: [papad([])] }), { ...quick, seed, pins });
+      expect(r.plan[slot]).toMatchObject({ base: 1 });
+    }
   });
 
   it("charges a softer link's cost", () => {

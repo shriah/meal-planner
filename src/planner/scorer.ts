@@ -578,29 +578,80 @@ export function yieldedPreferWeight(m: CompiledModel, id: number, partId: number
   return memo.preferUnit + memo.preferAsk;
 }
 
+/** A locked dish (library index `ci`) and the pairs by which a first-part dish would bring it. */
+export interface LockPull { ci: number; pairs: readonly number[] }
+const lockPullMemo = new WeakMap<CompiledModel, Map<string, readonly LockPull[]>>();
 /**
- * The pull of a lock toward a conditional link's curry or subzi in meal `slot`: for each pair waiting for a
- * curry or subzi that the meal's base triggers and that brings one of `locked` (the meal's locked dishes in every
- * part after the first except the first one-dish part after it: on a converted library, the locked subzi and
- * extras), the pair's cost when any part of its condition is unmet by the meal's other dishes, else 0.
- * With several parts the cost is charged once, so it pulls toward a meal meeting every part. The only path by
- * which a conditional link moves the curry; the solver adds it to the search's score, never the reported one.
+ * For each of `locked` that some first-part dish (a base) brings in meal `slot`: the pairs, plain or waiting for a
+ * curry or subzi, by which a base would bring it. A locked dish no base brings is left out. Memoised per model.
  */
-export function lockNudge(m: CompiledModel, plan: PlanState, slot: number, locked: readonly number[]): number {
+export function lockPulls(m: CompiledModel, slot: number, locked: readonly number[]): readonly LockPull[] {
+  let memo = lockPullMemo.get(m);
+  if (!memo) lockPullMemo.set(m, (memo = new Map()));
+  const key = `${slot}:${locked.join(',')}`;
+  let out = memo.get(key);
+  if (out) return out;
+  const st = m.state;
+  const firsts = m.library.flatMap((c, ci) => (partPosition(m, c.part_id) === 0 ? [ci] : []));
+  out = locked.flatMap((id) => {
+    const ci = st.idIndex.get(id);
+    if (ci === undefined) return [];
+    const pairs = new Set<number>();
+    for (const b of firsts) {
+      const memoB = memoFor(m, b, 0, slot);
+      for (const code of memoB.pairs) if (!(code & 1) && st.pairs[code >> 1].isCandidate[ci]) pairs.add(code >> 1);
+      for (const pk of memoB.cond) if (st.pairs[pk].isCandidate[ci]) pairs.add(pk);
+    }
+    return pairs.size ? [{ ci, pairs: [...pairs] }] : [];
+  });
+  memo.set(key, out);
+  return out;
+}
+
+/**
+ * The pull of a lock in meal `slot`, toward a meal whose base brings each of `locked` (the meal's locked dishes in
+ * every part after the first except the first one-dish part after it: on a converted library, the locked subzi
+ * and extras). Counted in link costs, as steps away from such a meal:
+ * - for each pair of the meal's base that waits for a curry or subzi and brings a locked dish, the pair's cost
+ *   when any part of its condition is unmet by the meal's other dishes (with several parts the cost is charged
+ *   once, so it pulls toward a meal meeting every part);
+ * - with `pullBase`, for each locked dish that some base brings (`lockPulls`) but the meal's base does not, the
+ *   cheapest way to bring it from any meal: a pair's cost for the base, and the cost again when the pair waits
+ *   for a curry or subzi. It does not depend on the meal's other dishes, so a wrong base is not pulled toward a
+ *   curry it would never bring the locked dish with (as where the base that brings it is not allowed at the meal).
+ *   A base that brings the locked dish is never charged for the base, and a wrong base always pays more than a
+ *   right one with its condition unmet. A locked dish no base brings pulls nowhere.
+ * The only path by which a conditional link moves the curry, and by which a lock moves the base; the solver
+ * adds it to the search's score, never the reported one.
+ */
+export function lockNudge(m: CompiledModel, plan: PlanState, slot: number, locked: readonly number[], pullBase = true): number {
   const s = plan[slot];
   const first = s.parts[0][0];
   if (first === undefined || !locked.length) return 0;
   const st = m.state;
   const ci = st.idIndex.get(first);
   if (ci === undefined) return 0;
-  const { cond } = memoFor(m, ci, 0, slot);
-  if (!cond.length) return 0;
+  const memo = memoFor(m, ci, 0, slot);
+  const pulls = pullBase ? lockPulls(m, slot, locked) : [];
+  if (!memo.cond.length && !pulls.length) return 0;
   const others = mealMemos(m, s, slot).filter((d) => d.k !== 0);
+  const unmet = (p: CompiledPair) => !p.inMeal.every((mk) => others.some((o) => o.memo.meets.includes(mk)));
   let cost = 0;
-  for (const pk of cond) {
+  for (const pk of memo.cond) {
     const p = st.pairs[pk];
     if (!locked.some((id) => p.isCandidate[st.idIndex.get(id) ?? -1])) continue;
-    if (!p.inMeal.every((mk) => others.some((o) => o.memo.meets.includes(mk)))) cost += p.cost;
+    if (unmet(p)) cost += p.cost;
+  }
+  for (const { ci: d, pairs } of pulls) {
+    const brought = memo.cond.some((pk) => st.pairs[pk].isCandidate[d])
+      || memo.pairs.some((code) => !(code & 1) && st.pairs[code >> 1].isCandidate[d]);
+    if (brought) continue;
+    let least = Infinity;
+    for (const pk of pairs) {
+      const p = st.pairs[pk];
+      least = Math.min(least, p.inMeal.length ? 2 * p.cost : p.cost);
+    }
+    cost += least;
   }
   return cost;
 }

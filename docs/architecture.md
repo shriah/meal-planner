@@ -351,6 +351,16 @@ Every step that places a dish brings its pairings with it (see below), so a base
 - **Pair** constraint: when a meal holds a dish matching `when`, it should also hold a dish matching `of` (a set of candidates);
   missing it is a hard violation (`must`) or costs `cost` (`prefer`).
 - Locked parts of the plan are **pins** the search never moves; rules they break are reported.
+- A **locked side pulls its meal** toward a base that brings it (`lockNudge`, added to the search's score only, never
+  to the reported score or its justifications). For a locked dish of a part after the first (not the joint part: a
+  locked curry does not pull) that some base brings by a link, plain or conditional, a meal whose free base does not
+  bring it pays the cheapest way to get there: the link's cost for the base, and the cost again when the link waits for
+  a curry or subzi. That charge does not depend on the meal's curry, so a meal whose base cannot bring the dish (the base
+  that brings it is not allowed there) is not pulled toward a curry (`locked-side-base-not-allowed-at-the-meal`). A base
+  that brings it pays nothing for the base; when its link waits for a
+  curry or subzi the meal lacks, it pays that link's cost once, which pulls toward the curry (rule case
+  `when-curry-lock-nudge`). A locked dish no base brings pulls nowhere. Rule cases: `locked-side-pulls-to-*`,
+  `locked-side-no-link-brings-it`, `locked-side-base-already-brings-it`.
 - The **repair loop** runs after the random search: a round runs the move kinds in a fixed order, each over the whole week
   (descent: every single change of a free base, curry or subzi, kept if it strictly improves; re-pick of a link's dish;
   sweep of conditional sides that break a hard rule; polish: drop a side whose removal improves; retry of a refused

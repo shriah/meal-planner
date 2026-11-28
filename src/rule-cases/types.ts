@@ -47,12 +47,20 @@ export interface CaseWeeks {
 
 export interface Outcome { pass: boolean; got: string }
 
+/** Other weeks an expectation may compare against, planned on demand. */
+export interface CaseContext {
+  /** The weeks without the case's own rules (and without the defaults it names), with its given rules and pins. */
+  baseline(): CaseWeeks;
+  /** The weeks with the same rules as the ones checked and no pins. */
+  unlocked?(): CaseWeeks;
+}
+
 export interface PlanExpectation {
   /** The expectation as a plain sentence. */
   says: string;
-  check(w: CaseWeeks, ctx: { baseline(): CaseWeeks }): Outcome;
+  check(w: CaseWeeks, ctx: CaseContext): Outcome;
   /** The index (0 for seed 1) of the first week this expectation fails in, when it can tell. */
-  failingSeed?(w: CaseWeeks, ctx: { baseline(): CaseWeeks }): number | undefined;
+  failingSeed?(w: CaseWeeks, ctx: CaseContext): number | undefined;
   /** Meals the expectation looks at, marked in the sample week. */
   highlights?(slot: PartSlot, lib: CaseLibrary): boolean;
 }

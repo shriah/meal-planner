@@ -88,7 +88,7 @@ export function failsWithoutSubject(c: PlanCase, budget: CaseBudget = BUDGET): {
   const given = c.given?.(lib) ?? [];
   const weeks = planWeeks(lib, recordsOf(c, [], given, [...(c.without ?? []), ...(c.absent ?? [])]), {}, budget);
   let base: CaseWeeks | undefined;
-  const ctx = { baseline: () => (base ??= planWeeks(lib, recordsOf(c, [], given, c.absent), c.pins, budget)) };
+  const ctx = { baseline: () => (base ??= planWeeks(lib, recordsOf(c, [], given, c.absent), c.pins, budget)), unlocked: () => weeks };
   const passing = c.expect.filter((e) => e.check(weeks, ctx).pass).map((e) => e.says);
   return { fails: passing.length < c.expect.length, passing };
 }
@@ -99,7 +99,11 @@ export function runPlanCase(c: PlanCase, budget: CaseBudget = BUDGET): CaseResul
   const given = c.given?.(lib) ?? [];
   const weeks = planWeeks(lib, recordsOf(c, own, given, c.absent), c.pins, budget);
   let base: CaseWeeks | undefined;
-  const ctx = { baseline: () => (base ??= planWeeks(lib, recordsOf(c, [], given, c.absent), c.pins, budget)) };
+  let unlocked: CaseWeeks | undefined;
+  const ctx = {
+    baseline: () => (base ??= planWeeks(lib, recordsOf(c, [], given, c.absent), c.pins, budget)),
+    unlocked: () => (unlocked ??= c.pins ? planWeeks(lib, recordsOf(c, own, given, c.absent), {}, budget) : weeks),
+  };
 
   // A rule that was left out of the plan would let a case pass for the wrong reason.
   // A case may name the issues it expects (`PlanCase.issues`); any other issue, and any expected one missing, fails it.
