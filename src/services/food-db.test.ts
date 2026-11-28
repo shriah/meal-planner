@@ -19,10 +19,13 @@ import {
 } from '@/services/category-db';
 import {
   addComponent,
+  addMeal,
   addRule,
   deleteComponent,
+  deleteMeal,
   deleteRule,
   getComponentsByPart,
+  getAllMeals,
   getComponentsByType,
   getOwnedRule,
   getOwnedRules,
@@ -46,7 +49,6 @@ beforeEach(async () => {
   P = legacyPartIds(PARTS);
   await db.components.clear();
   await db.meals.clear();
-  await db.meal_extras.clear();
   await db.preferences.clear();
   await db.rules.clear();
   await db.categories.clear();
@@ -662,5 +664,23 @@ describe('a dish\'s part, category and tags decide its old fields', () => {
       update.mockRestore();
     }
     expect((await db.components.get(id))).toEqual({ ...stored, name: 'Rice Kheer' });
+  });
+});
+
+describe('saved meals by part', () => {
+  it('stores a meal as its dishes by part id and reads it back', async () => {
+    const id = await addMeal({ name: 'Sunday lunch', parts: { [P.base]: [1], [P.extra]: [4, 5] }, created_at: '2026-01-01T00:00:00.000Z' });
+
+    expect(await getAllMeals()).toEqual([
+      { id, name: 'Sunday lunch', parts: { [P.base]: [1], [P.extra]: [4, 5] }, created_at: '2026-01-01T00:00:00.000Z' },
+    ]);
+  });
+
+  it('stamps a meal saved without a time, and deletes it', async () => {
+    const id = await addMeal({ parts: { [P.base]: [1] }, created_at: '' });
+
+    expect((await getAllMeals())[0].created_at).not.toBe('');
+    await deleteMeal(id);
+    expect(await getAllMeals()).toEqual([]);
   });
 });

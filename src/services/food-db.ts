@@ -147,38 +147,13 @@ export async function getAllMeals(): Promise<MealRecord[]> {
   return db.meals.toArray();
 }
 
-export async function addMeal(
-  meal: Omit<MealRecord, 'id'>,
-  extraIds: number[],
-): Promise<number> {
-  return db.transaction('rw', db.meals, db.meal_extras, async () => {
-    const mealRecord = {
-      ...meal,
-      created_at: meal.created_at || new Date().toISOString(),
-    };
-    const mealId = (await db.meals.add(mealRecord as MealRecord)) as number;
-    if (extraIds.length > 0) {
-      await db.meal_extras.bulkAdd(
-        extraIds.map(eid => ({ meal_id: mealId, component_id: eid })),
-      );
-    }
-    return mealId;
-  });
+export async function addMeal(meal: Omit<MealRecord, 'id'>): Promise<number> {
+  const record = { ...meal, created_at: meal.created_at || new Date().toISOString() };
+  return (await db.meals.add(record as MealRecord)) as number;
 }
 
 export async function deleteMeal(id: number): Promise<void> {
-  await db.transaction('rw', db.meals, db.meal_extras, async () => {
-    await db.meal_extras.where('meal_id').equals(id).delete();
-    await db.meals.delete(id);
-  });
-}
-
-export async function getMealExtras(mealId: number): Promise<ComponentRecord[]> {
-  const junctionRows = await db.meal_extras.where('meal_id').equals(mealId).toArray();
-  const componentIds = junctionRows.map(row => row.component_id);
-  if (componentIds.length === 0) return [];
-  const components = await db.components.bulkGet(componentIds);
-  return components.filter((c): c is ComponentRecord => c !== undefined);
+  await db.meals.delete(id);
 }
 
 // ─── Rule CRUD ────────────────────────────────────────────────────────────────

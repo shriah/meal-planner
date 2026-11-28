@@ -254,8 +254,7 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
 - **Plan board and meals.** The store and board hold plans by part. Each dish has its own lock and swap, each part row an "Add" (hidden on the first part while it holds a dish). A
   dish under a deleted part shows in an "Other" row. A hand pick replaces one dish of its part, or joins it from "Add". Meals list dishes in part order (`src/services/meal-order.ts`).
 - **Assistant.** `propose_dish` takes a part, category and tags by name or id and stores them; the old dish fields are gone from drafts. It cannot yet write `tags` leaves in rules.
-- **Still legacy.** `src/services/legacy-slots.ts` converters, `LegacyPlanSlot`/`LegacyPins` and the rule-case harness's legacy-shaped weeks and pins; the saved-meals table
-  (`meals`, `src/types/meal.ts`); the old dish fields (derived); `retrieve`, the picker and the tab filters, which still read the old tag fields; `convertedPartIds`.
+- **Still legacy.** `src/services/legacy-slots.ts` converters, `LegacyPlanSlot`/`LegacyPins` and the rule-case harness's legacy-shaped weeks and pins; the old dish fields (derived); `retrieve`, the picker and the tab filters, which still read the old tag fields; `convertedPartIds`.
 - **Known solver gap.** With no cap, a part has no replace move, so an avoided dish stays when a cheaper one exists. Tracked as the known rule case
   `avoided-dish-in-an-uncapped-part-at-sometimes`; its passing sibling `avoided-dish-in-an-uncapped-required-part` shows the gap appears only at Sometimes (a solver change would move converted weeks).
 

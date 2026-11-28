@@ -2,13 +2,13 @@ import Dexie, { type EntityTable } from 'dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
 import type { CategoryKind, CategoryRecord } from '@/types/category';
 import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type ComponentType, type CurryCategory } from '@/types/component';
-import type { MealRecord, MealExtraRecord } from '@/types/meal';
+import type { MealRecord } from '@/types/meal';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
 import type { DishLocks, LegacyWeeklyPlan, WeeklyPlan } from '@/types/plan';
 import { upgradeLocks, upgradeSlot } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
-import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, type ConvertLookup } from './parts';
+import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, hasConvertedParts, legacyPartIds, type ConvertLookup } from './parts';
 import { duplicateIds, remapSlots } from './dedupe';
 import { is, isLeaf, type Matcher } from '@/planner';
 import type { RuleRecord } from '@/rules';
@@ -49,6 +49,10 @@ export interface ActivePlanRecord {
 type LegacySavedPlanRecord = Omit<SavedPlanRecord, 'slots' | 'locks'> & { slots: LegacyWeeklyPlan; locks?: Record<string, boolean> };
 type LegacyActivePlanRecord = Omit<ActivePlanRecord, 'plan' | 'locks'> & { plan: LegacyWeeklyPlan; locks?: Record<string, boolean> };
 
+// Saved meals as stored before v26: one base, an optional curry and subzi, extras in `meal_extras`.
+type LegacyMealExtra = { meal_id: number; component_id: number };
+type LegacyMealRecord = { id: number; name?: string; base_id: number; curry_id?: number; subzi_id?: number; created_at: string };
+
 export interface CategorySeedInput {
   kind: CategoryKind;
   name: string;
@@ -84,7 +88,6 @@ const db = new Dexie('FoodPlannerDB') as Dexie & {
   categories: EntityTable<CategoryRecord, 'id'>;
   components: EntityTable<ComponentRecord, 'id'>;
   meals: EntityTable<MealRecord, 'id'>;
-  meal_extras: EntityTable<MealExtraRecord, 'meal_id'>;
   rules: EntityTable<RuleRecord, 'id'>;
   saved_plans: EntityTable<SavedPlanRecord, 'id'>;
   preferences: EntityTable<LegacyPreferencesRecord, 'id'>;
@@ -1127,9 +1130,9 @@ db.version(20).stores({
   const saved = await tx.table('saved_plans').toArray() as LegacySavedPlanRecord[];
   await tx.table('saved_plans').bulkPut(saved.map((p) => ({ ...p, slots: { slots: remapSlots(p.slots.slots, maps.component) } })));
   const one = (id: number | undefined) => (id === undefined ? id : maps.component.get(id) ?? id);
-  const meals = await tx.table('meals').toArray() as MealRecord[];
+  const meals = await tx.table('meals').toArray() as LegacyMealRecord[];
   await tx.table('meals').bulkPut(meals.map((m) => ({ ...m, base_id: one(m.base_id)!, curry_id: one(m.curry_id), subzi_id: one(m.subzi_id) })));
-  const extras = await tx.table('meal_extras').toArray() as MealExtraRecord[];
+  const extras = await tx.table('meal_extras').toArray() as LegacyMealExtra[];
   const moved = extras.filter((e) => maps.component.has(e.component_id));
   await tx.table('meal_extras').bulkDelete(moved.map((e) => [e.meal_id, e.component_id]));
   await tx.table('meal_extras').bulkPut(moved.map((e) => ({ ...e, component_id: maps.component.get(e.component_id)! })));
@@ -1355,6 +1358,44 @@ db.version(25).stores({
   }
   const saved = await tx.table('saved_plans').toArray() as LegacySavedPlanRecord[];
   await tx.table('saved_plans').bulkPut(saved.map((p) => ({ ...p, slots: byPart(p.slots), locks: upgradeLocks(p.locks ?? {}, p.slots.slots) })));
+});
+
+// v26 sets `meal_extras: null` and still reads it: Dexie runs the upgrade against the previous version's tables (checked
+// in rule-migration.test.ts, which would fail on a missing table), then drops it.
+// v26: a saved meal is stored by part, like a plan slot (`parts: { partId: [dishIds] }`), with its `meal_extras` rows
+// folded into the Extras part. A part a meal holds no dish for has no key. An extra whose dish was deleted is dropped.
+// A library without the converted parts (never seeded) is left alone.
+db.version(26).stores({
+  categories: '++id, kind, name, part_id',
+  components: '++id, componentType, base_type, base_category_id, extra_category, extra_category_id, part_id, category_id, *dietary_tags, *regional_tags, *occasion_tags',
+  meals: '++id',
+  meal_extras: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+}).upgrade(async (tx) => {
+  const parts = await tx.table('parts').toArray() as PartRecord[];
+  if (!hasConvertedParts(parts)) return;
+  const legacy = legacyPartIds(parts);
+  const dishes = new Set(await tx.table('components').toCollection().primaryKeys());
+  const extras = await tx.table('meal_extras').toArray() as LegacyMealExtra[];
+  const meals = await tx.table('meals').toArray() as LegacyMealRecord[];
+  await tx.table('meals').bulkPut(meals.map(({ base_id, curry_id, subzi_id, ...rest }) => {
+    const extraIds = extras.filter((e) => e.meal_id === rest.id && dishes.has(e.component_id)).map((e) => e.component_id);
+    return {
+      ...rest,
+      parts: {
+        [legacy.base]: [base_id],
+        ...(curry_id === undefined ? {} : { [legacy.curry]: [curry_id] }),
+        ...(subzi_id === undefined ? {} : { [legacy.subzi]: [subzi_id] }),
+        ...(extraIds.length ? { [legacy.extra]: extraIds } : {}),
+      },
+    };
+  }));
 });
 
 export { db, normalizeComponentCategoryRefs };

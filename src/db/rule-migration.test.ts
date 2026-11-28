@@ -927,6 +927,78 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
   });
 });
 
+const V25_STORES = V24_STORES;
+
+describe('v26 saved meals stored by part, the extras folded in', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Mains', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+  ];
+  const dish = (id: number, name: string, componentType: string, part_id: number) =>
+    ({ id, name, componentType, part_id, tags: {}, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: now });
+  const COMPONENTS = [dish(10, 'Rice', 'base', 1), dish(11, 'Dal', 'curry', 2), dish(12, 'Beans', 'subzi', 3), dish(13, 'Rasam', 'extra', 4), dish(14, 'Papad', 'extra', 4)];
+  const MEALS = [
+    { id: 1, name: 'Sunday lunch', base_id: 10, curry_id: 11, subzi_id: 12, created_at: now },
+    { id: 2, base_id: 10, created_at: now },
+    { id: 3, name: 'Plain', base_id: 10, created_at: now },
+  ];
+  // 999 is a deleted dish.
+  const EXTRAS = [{ meal_id: 1, component_id: 13 }, { meal_id: 1, component_id: 999 }, { meal_id: 2, component_id: 14 }, { meal_id: 2, component_id: 13 }];
+
+  async function openV25(fill: (v25: Dexie) => Promise<void>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v25 = new Dexie('FoodPlannerDB');
+    v25.version(25).stores(V25_STORES);
+    await v25.open();
+    await fill(v25);
+    v25.close();
+  }
+  const openRealistic = async () => {
+    await openV25(async (v25) => {
+      await v25.table('parts').bulkAdd(PARTS);
+      await v25.table('components').bulkAdd(COMPONENTS);
+      await v25.table('meals').bulkAdd(MEALS);
+      await v25.table('meal_extras').bulkAdd(EXTRAS);
+    });
+    await db.open();
+  };
+
+  const BY_PART = [
+    { id: 1, name: 'Sunday lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] }, created_at: now },
+    { id: 2, parts: { 1: [10], 4: [13, 14] }, created_at: now },
+    { id: 3, name: 'Plain', parts: { 1: [10] }, created_at: now },
+  ];
+
+  it('keys each meal by part id, folds in the extras and drops an extra whose dish was deleted', async () => {
+    await openRealistic();
+
+    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(db.tables.map((t) => t.name)).not.toContain('meal_extras');
+  });
+
+  it('changes nothing on a second open', async () => {
+    await openRealistic();
+    db.close();
+
+    await db.open();
+
+    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+  });
+
+  it('opens a never-seeded database with no meals unchanged', async () => {
+    await openV25(async () => {});
+
+    await db.open();
+
+    expect(await db.meals.count()).toBe(0);
+  });
+});
+
 const STAGE2_TEXT: Record<string, string> = {
   'extras-limit-breakfast': 'Extras: at most 2 per meal at breakfast',
   'extras-limit-lunch': 'Extras: at most 3 per meal at lunch',
