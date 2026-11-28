@@ -19,8 +19,8 @@ export interface Slice {
   rules: { id: number; name: string; description: string; enabled: boolean; ownerComponentId?: number }[];
   summary: {
     categories: string[];
-    /** Every tag group in order with its values; `multiple` = a dish may carry several of its values. */
-    tagGroups: { name: string; multiple: boolean; values: string[] }[];
+    /** Every tag group in order with its values, by id and name (a `tags` leaf is `"<group id>:<value id>"`); `multiple` = a dish may carry several of its values. */
+    tagGroups: { id: number; name: string; multiple: boolean; values: { id: number; name: string }[] }[];
     /** Every part in meal order, with its categories (a Curry part's are its curry types): the ids rules name. */
     parts: { id: number; name: string; /** A meal holds one dish of it: an enabled "At most one … per meal" rule covers it. */ capped: boolean; categories: { id: number; name: string }[] }[];
     dishCount: number;
@@ -135,7 +135,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     summary: {
       categories: userCategories(data).map((c) => c.name),
       parts: partsSummary(data),
-      tagGroups: [...data.tagGroups].sort((a, b) => a.position - b.position).map((g) => ({ name: g.name, multiple: g.multiple, values: g.values.map((v) => v.name) })),
+      tagGroups: [...data.tagGroups].sort((a, b) => a.position - b.position).map((g) => ({ id: g.id, name: g.name, multiple: g.multiple, values: g.values.map((v) => ({ id: v.id, name: v.name })) })),
       dishCount: data.library.length,
       ruleCount: data.rules.length,
       templates: HAND_TEMPLATE_IDS,

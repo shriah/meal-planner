@@ -540,6 +540,41 @@ describe('propose_rule', () => {
     }
   });
 
+  describe('tag values', () => {
+    const group = TEST_TAG_GROUPS[0];
+    const value = group.values[0];
+    const tagLeaf = is('tags', `${group.id}:${value.id}`);
+    const draftOver = (match: unknown) => ({ template: 'exclude', params: { match, strength: 'must' } });
+
+    it('accepts a draft matching a tag value of a group in the library, and writes nothing', async () => {
+      const r = await runTool('propose_rule', { name: 'No tag', spec: draftOver(tagLeaf) }, ctxOf({ library }));
+      expect(r.ok).toBe(true);
+      expect((r as { effect?: { kind: string } }).effect?.kind).toBe('rule-draft');
+    });
+
+    it('rejects an unknown tag group or value, naming it', async () => {
+      const noGroup = await runTool('propose_rule', { name: 'x', spec: draftOver(is('tags', '999:1')) }, ctxOf({ library }));
+      expect(noGroup.ok).toBe(false);
+      expect((noGroup as { error: string }).error).toContain('tag #999:1');
+      const noValue = await runTool('propose_rule', { name: 'x', spec: draftOver(is('tags', `${group.id}:999`)) }, ctxOf({ library }));
+      expect(noValue.ok).toBe(false);
+      expect((noValue as { error: string }).error).toContain(`tag #${group.id}:999`);
+      expect(noValue).not.toHaveProperty('effect');
+    });
+
+    it('rejects a draft on an old tag field, naming tags as the replacement', async () => {
+      for (const leaf of [is('protein_tag', 'fish'), is('dietary_tags', 'veg'), is('regional_tags', 'north-indian'), is('occasion_tags', 'festive')]) {
+        const nested = { template: 'skip_when', params: { when: { all: [is('id', 1), { not: leaf }] }, skip: [3], strength: 'must' } };
+        for (const [tool, spec] of [['propose_rule', nested], ['simulate_with_rule', draftOver(leaf)]] as const) {
+          const r = await runTool(tool, { name: 'x', spec }, ctxOf({ library }));
+          expect(r.ok, `${tool} ${JSON.stringify(leaf)}`).toBe(false);
+          expect((r as { error: string }).error).toMatch(/use the tags field/);
+          expect(r).not.toHaveProperty('effect');
+        }
+      }
+    });
+  });
+
   it('accepts a draft over a part and a category', async () => {
     const categories = [{ id: 5, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' }];
     const spec = { template: 'exclude', params: { match: { all: [is('part', 1), is('category', 5)] }, strength: 'must' } };

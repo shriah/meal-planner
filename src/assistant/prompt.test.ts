@@ -92,6 +92,12 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toMatch(/part and category ids from summary\.parts/);
     expect(SYSTEM_PROMPT).toMatch(/parts and skip params take part ids/);
   });
+  it('matches on tags and teaches no old tag field anywhere', () => {
+    const fields = SYSTEM_PROMPT.match(/Match fields: ([^.]*)\./)![1].split(', ');
+    expect(fields).toEqual(['part', 'id', 'category', 'tags', 'frequency']);
+    for (const old of ['protein_tag', 'dietary_tags', 'regional_tags', 'occasion_tags']) expect(SYSTEM_PROMPT).not.toContain(old);
+    expect(SYSTEM_PROMPT).toMatch(/\{ field: "tags", op: "has", value: "<group id>:<value id>" \}/);
+  });
   it('says a capped part holds one dish instead of one curry and one subzi', () => {
     expect(SYSTEM_PROMPT).not.toMatch(/A meal holds one curry and one subzi/);
     expect(SYSTEM_PROMPT).toMatch(/A part capped by an "At most one … per meal" rule holds one dish/);

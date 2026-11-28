@@ -121,8 +121,8 @@ describe('buildSlice', () => {
       { id: 9, name: 'Diet', position: 0, multiple: true, values: [{ id: 1, name: 'Veg' }], created_at: '' },
     ];
     expect(buildSlice('hello', data({ tagGroups })).summary.tagGroups).toEqual([
-      { name: 'Diet', multiple: true, values: ['Veg'] },
-      { name: 'Spice level', multiple: false, values: ['Mild', 'Hot'] },
+      { id: 9, name: 'Diet', multiple: true, values: [{ id: 1, name: 'Veg' }] },
+      { id: 8, name: 'Spice level', multiple: false, values: [{ id: 1, name: 'Mild' }, { id: 2, name: 'Hot' }] },
     ]);
   });
 

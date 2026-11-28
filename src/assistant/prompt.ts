@@ -1,18 +1,12 @@
 // The system prompt (a constant, never built from user text), the injection-safe data wrapper,
 // and a cheap off-topic shortcut.
-import { TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
-import type { FieldKey } from '@/planner';
+import { CONDITION_FIELDS, TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
 
 import { TOOL_DECLARATIONS } from './tools';
 import type { Slice } from './retrieve';
 
-/**
- * Fields the assistant may match on. Not the rule editor's `CONDITION_FIELDS`: the assistant's summary names tag groups
- * and values but not their ids, so it cannot yet write a `tags` leaf, and keeps the old tag fields.
- */
-const ASSISTANT_MATCH_FIELDS = [
-  'part', 'id', 'category', 'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags', 'frequency',
-] as const satisfies readonly FieldKey[];
+/** Fields the assistant may match on: the rule editor's, since the summary gives the ids of parts, categories and tag values. */
+const ASSISTANT_MATCH_FIELDS = CONDITION_FIELDS;
 
 export const REFUSAL = 'I can only help with your rules, dishes and meal plans here; ask me about those.';
 
@@ -28,11 +22,11 @@ const toolLines = TOOL_DECLARATIONS.map((t) => `- ${t.name}: ${t.description}`).
 
 const EXAMPLE = JSON.stringify({
   template: 'exclude',
-  params: { match: { field: 'protein_tag', op: 'eq', value: 'paneer' }, strength: 'must' },
+  params: { match: { field: 'tags', op: 'has', value: '1:2' }, strength: 'must' },
 });
 const SCOPED_EXAMPLE = JSON.stringify({
   template: 'exclude',
-  params: { match: { field: 'protein_tag', op: 'eq', value: 'fish' }, scope: { days: ['tuesday'] }, strength: 'must' },
+  params: { match: { field: 'category', op: 'eq', value: 3 }, scope: { days: ['tuesday'] }, strength: 'must' },
 });
 
 export const SYSTEM_PROMPT = `You are the rules assistant of a weekly meal planner. Weeks start on Monday.
@@ -72,7 +66,7 @@ ${toolLines}
 Rule drafts use only these templates. In propose_rule and simulate_with_rule, spec is JSON text of { template, params }, like the examples below. A "?" marks an optional param.
 ${templateLines}
 
-A match (or when/with) param is a matcher: a leaf { field, op, value } (ops eq, neq, in for single values; has, hasAny, hasAll for tag lists) or { all: [...] }, { any: [...] }, { not: matcher }. Match fields: ${ASSISTANT_MATCH_FIELDS.join(', ')}. Never put day or meal in a match; use scope for days and meals. Use dish ids from search_dishes, never guess them. A meal is made of parts: take part and category ids from summary.parts in the context (a part's categories are listed under it), and match a part with { field: "part", op: "eq", value: <part id> } or a category with { field: "category", ... }. Never use componentType, role, base_category_id, extra_category_id or curry_category. The parts and skip params take part ids from summary.parts too.
+A match (or when/with) param is a matcher: a leaf { field, op, value } (ops eq, neq, in for single values; has, hasAny, hasAll for tag lists) or { all: [...] }, { any: [...] }, { not: matcher }. Match fields: ${ASSISTANT_MATCH_FIELDS.join(', ')}. Never put day or meal in a match; use scope for days and meals. Use dish ids from search_dishes, never guess them. A meal is made of parts: take part and category ids from summary.parts in the context (a part's categories are listed under it), and match a part with { field: "part", op: "eq", value: <part id> } or a category with { field: "category", ... }. Match a tag with { field: "tags", op: "has", value: "<group id>:<value id>" } (hasAny with a list of values of one group), taking the ids from summary.tagGroups; never write a tag by name. Never use componentType, role, base_category_id, extra_category_id or curry_category. The parts and skip params take part ids from summary.parts too.
 EXAMPLE: ${EXAMPLE}
 
 scope is optional and strict: { days?: [...], meals?: [...] } with lowercase values (monday..sunday; breakfast, lunch, dinner) and no other keys. Leave it out for every day and meal.
