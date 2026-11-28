@@ -11,7 +11,7 @@ import {
   singularNoun, STRENGTH_WORDS, type DishLink, type LinkMode, type LinkScope, type LinkSlot, type LinkStrength, type LinkTarget,
   type LinkValue, type LinkWhen,
 } from '@/rules'
-import { cappedOf, dishPart, linkNames, useLibraryLookup, type LibraryLookup } from '../LibraryLookup'
+import { cappedOf, linkNames, useLibraryLookup, type LibraryLookup } from '../LibraryLookup'
 import { OptionPicker, type Option } from './OptionPicker'
 
 type Lookup = Pick<LibraryLookup, 'dishes' | 'categories' | 'parts'>
@@ -41,7 +41,7 @@ const targetKey = (t: LinkTarget) => `${t.part}:${t.kind}`
 /** What a link to `target` can pick from: the part's dishes or its categories; a dish is never offered itself. */
 export function linkOptions(lookup: Lookup, target: LinkTarget, selfId?: number): Option[] {
   if (target.kind === 'dish') {
-    return lookup.dishes.filter((d) => dishPart(lookup, d) === target.part && d.id !== selfId).map((d) => ({ value: d.id, label: d.name }))
+    return lookup.dishes.filter((d) => d.part_id === target.part && d.id !== selfId).map((d) => ({ value: d.id, label: d.name }))
   }
   return lookup.categories.filter((c) => c.part_id === target.part).map((c) => ({ value: c.id, label: c.name }))
 }

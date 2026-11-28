@@ -104,7 +104,7 @@ describe('ConditionEditor tags', () => {
 })
 
 describe('ConditionEditor dishes', () => {
-  it('labels a dish by the part it is in, by name, and a dish saved without a part by its type\'s part', () => {
+  it('labels a dish by the part it is in, by name', () => {
     // A converted Curry part renamed "Gravy", and a user part "Dessert".
     const parts: PartRecord[] = [
       { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: '' },
@@ -113,8 +113,8 @@ describe('ConditionEditor dishes', () => {
       { id: 4, name: 'Extras', position: 3, varied: true, legacy: 'extra', created_at: '' },
       { id: 5, name: 'Dessert', position: 4, varied: false, created_at: '' },
     ]
-    const dish = (id: number, name: string, over: object) => ({ id, name, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '', ...over }) as ComponentRecord
-    const components = [dish(1, 'Kheer', { part_id: 5 }), dish(2, 'Fish Curry', { part_id: 2, componentType: 'curry' }), dish(3, 'Old Dal', { componentType: 'curry' })]
+    const dish = (id: number, name: string, over: object) => ({ id, name, tags: {}, created_at: '', ...over }) as ComponentRecord
+    const components = [dish(1, 'Kheer', { part_id: 5 }), dish(2, 'Fish Curry', { part_id: 2 }), dish(3, 'Old Dal', { part_id: 2 })]
     const data: EditorData = { ...DATA, components, parts, names: libraryNames({ dishes: components, categories: [], parts, tagGroups: TAG_GROUPS }) }
     renderEditor(oneOf('id', [1, 2, 3]), data)
     expect(screen.getByText('Kheer (Dessert)')).toBeInTheDocument()

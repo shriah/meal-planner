@@ -16,7 +16,7 @@ import {
 import { cn } from '@/lib/utils';
 import { addPart, deletePart, deleteRefusal, movePart, renamePart, setPartVaried } from '@/services/parts-edit';
 import type { PartRecord } from '@/types/part';
-import { dishPart, useLibraryLookup } from './LibraryLookup';
+import { useLibraryLookup } from './LibraryLookup';
 
 /** A name being edited: what the user typed, and the name shown when they started (the baseline). */
 type NameEdit = { value: string; baseline: string };
@@ -61,7 +61,7 @@ export function PartsManager() {
   const [saving, setSaving] = useState(false);
 
   const parts = lookup.parts;
-  const dishCount = (partId: number) => lookup.dishes.filter((d) => dishPart(lookup, d) === partId).length;
+  const dishCount = (partId: number) => lookup.dishes.filter((d) => d.part_id === partId).length;
 
   function handleOpenChange(next: boolean) {
     setOpen(next);

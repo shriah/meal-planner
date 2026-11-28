@@ -7,7 +7,7 @@ import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS } from '@/db/parts';
 import { resolveSeededCurryCompatibilityIds } from '@/db/seed-data';
 import { getCategoriesByKind } from '@/services/category-db';
-import { getComponentsByType, getOwnedRule, getOwnedRules } from '@/services/food-db';
+import { getComponentsByPart, getOwnedRule, getOwnedRules } from '@/services/food-db';
 import { getParts } from '@/services/parts-db';
 import type { CurryRecord, ExtraRecord } from '@/types/component';
 
@@ -56,10 +56,7 @@ describe('runSeed', () => {
   it('covers all four component types with category-backed component data', async () => {
     await runSeed();
 
-    const bases = await getComponentsByType('base');
-    const curries = await getComponentsByType('curry');
-    const subzis = await getComponentsByType('subzi');
-    const extras = await getComponentsByType('extra');
+    const [bases, curries, subzis, extras] = await Promise.all((await getParts()).map((p) => getComponentsByPart(p.id)));
 
     expect(bases.length).toBeGreaterThanOrEqual(20);
     expect(curries.length).toBeGreaterThanOrEqual(20);
@@ -67,11 +64,11 @@ describe('runSeed', () => {
     expect(extras.length).toBeGreaterThanOrEqual(15);
 
     for (const base of bases) {
-      expect(base.base_category_id).toEqual(expect.any(Number));
+      expect(base.category_id).toEqual(expect.any(Number));
     }
 
     for (const extra of extras) {
-      expect(extra.extra_category_id).toEqual(expect.any(Number));
+      expect(extra.category_id).toEqual(expect.any(Number));
       expect(extra).not.toHaveProperty('compatible_base_category_ids');
       expect(extra).not.toHaveProperty('compatible_base_types');
     }
@@ -103,7 +100,10 @@ describe('runSeed', () => {
   it('turns the calendar tags in the seed data into day rules each dish owns', async () => {
     await runSeed();
     const components = await db.components.toArray();
-    for (const c of components) expect((c.occasion_tags ?? []).every((t) => t === 'festive' || t === 'fasting'), c.name).toBe(true);
+    // Only fasting and festive stay tags (values 1 and 2 of the Occasion group); the days became rules.
+    const occasion = (await db.tag_groups.toArray()).find((g) => g.legacy === 'occasion')!;
+    expect(occasion.values.map((v) => v.name)).toEqual(['fasting', 'festive']);
+    for (const c of components) expect((c.tags?.[occasion.id] ?? []).every((v) => v === 1 || v === 2), c.name).toBe(true);
     const dayRules = (await getOwnedRules()).filter((r) => r.spec.template === 'allowed_days');
     expect(dayRules.length).toBeGreaterThan(0);
     for (const r of dayRules) expect(ruleDays(r)).toEqual(['saturday', 'sunday']);
@@ -163,10 +163,10 @@ describe('runSeed', () => {
       });
     }
     // Each window names a base category, which the seeded bases carry.
-    const bases = (await db.components.toArray()).filter((c) => c.componentType === 'base');
+    const bases = await getComponentsByPart((await getParts())[0].id);
     for (const rule of rules.filter((candidate) => categoryRuleNames.has(candidate.name))) {
       const category = (rule.spec.params as { match: { value: number } }).match.value;
-      expect(bases.some((b) => b.category_id === category && b.base_category_id === category), rule.name).toBe(true);
+      expect(bases.some((b) => b.category_id === category), rule.name).toBe(true);
     }
     expect(JSON.stringify(rules.filter((r) => r.owner_component_id === undefined).map((r) => r.spec))).not.toMatch(/componentType|base_category_id|extra_category_id|curry_category/);
 

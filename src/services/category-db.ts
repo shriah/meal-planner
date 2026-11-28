@@ -1,7 +1,6 @@
-import { db, normalizeComponentCategoryRefs } from '@/db/client';
+import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { linkRule, readLink } from '@/rules';
-import type { ComponentRecord } from '@/types/component';
 import type { CategoryKind, CategoryRecord } from '@/types/category';
 
 export async function getCategoriesByKind(kind: CategoryKind): Promise<CategoryRecord[]> {
@@ -44,9 +43,9 @@ export async function renameCategory(id: number, name: string): Promise<void> {
 }
 
 /**
- * Delete a category and clear component references to it, including in the base pairings that
- * components own. Other rules that refer to it are left as they are: planning skips them and names
- * them, so the user can see and fix what changed.
+ * Delete a category: the dishes in it are left with no category (no other dish is written), and the category links that
+ * dishes own lose it. Other rules that refer to it are left as they are: planning skips them and names them, so the
+ * user can see and fix what changed.
  */
 export async function deleteCategory(id: number): Promise<void> {
   await db.transaction('rw', db.categories, db.components, db.rules, db.parts, async () => {
@@ -55,13 +54,8 @@ export async function deleteCategory(id: number): Promise<void> {
       return;
     }
 
-    const components = await db.components.toArray();
-    for (const component of components) {
-      const cleared = normalizeComponentCategoryRefs(component, category) as ComponentRecord;
-      // `category_id` never points at a deleted category.
-      if (cleared.category_id === id) delete cleared.category_id;
-      await db.components.put(cleared);
-    }
+    // `category_id` never points at a deleted category.
+    await db.components.filter((c) => c.category_id === id).modify((c) => { delete c.category_id; });
 
     // A link to categories loses the deleted one; one left with none is removed (the dish is then unlimited).
     const parts = (await db.parts.toArray()).sort((a, b) => a.position - b.position);

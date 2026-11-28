@@ -8,7 +8,6 @@ import { getParts } from '@/services/parts-db'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CategoryManager } from './CategoryManager'
 import { ComponentTab } from './ComponentTab'
-import { dishPart } from './LibraryLookup'
 import { PartsManager } from './PartsManager'
 import { TagGroupsManager } from './TagGroupsManager'
 
@@ -22,7 +21,7 @@ export function ComponentLibrary() {
   const [picked, setPicked] = useState<{ forHash: string; part: number } | null>(null)
   // Remember where the dish was found, so deleting it does not move the user to another tab.
   const [found, setFound] = useState<{ forHash: string; part: number } | null>(null)
-  const dishPartId = dish && parts ? dishPart({ parts }, dish) : undefined
+  const dishPartId = dish && parts ? dish.part_id : undefined
   if (dishPartId !== undefined && (found?.forHash !== hash || found.part !== dishPartId)) {
     setFound({ forHash: hash, part: dishPartId })
   }

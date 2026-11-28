@@ -17,8 +17,15 @@ afterEach(() => cleanup());
 
 beforeEach(async () => {
   await Promise.all([db.categories.clear(), db.components.clear(), db.rules.clear()]);
-  await addComponent({ name: 'Fish Curry', componentType: 'curry', protein_tag: 'fish', dietary_tags: ['non-veg'], regional_tags: ['coastal-konkan'], occasion_tags: [], created_at: '' });
-  await addComponent({ name: 'Dal Tadka', componentType: 'curry', protein_tag: 'dal', dietary_tags: ['veg'], regional_tags: ['north-indian'], occasion_tags: [], created_at: '' });
+  const { parts, tagGroups } = await ensurePartsAndTagGroups();
+  const curry = parts.find((p) => p.legacy === 'curry')!.id;
+  // The converted groups' values by name, as `{ group id: [value ids] }`.
+  const tags = (named: Record<'dietary' | 'protein' | 'regional', string>) => Object.fromEntries(Object.entries(named).map(([key, name]) => {
+    const group = tagGroups.find((g) => g.legacy === key)!;
+    return [group.id, [group.values.find((v) => v.name === name)!.id]];
+  }));
+  await addComponent({ name: 'Fish Curry', part_id: curry, tags: tags({ dietary: 'non-veg', protein: 'fish', regional: 'coastal-konkan' }), created_at: '' });
+  await addComponent({ name: 'Dal Tadka', part_id: curry, tags: tags({ dietary: 'veg', protein: 'dal', regional: 'north-indian' }), created_at: '' });
 });
 
 /** Renders the editor and waits for it to show, once the parts have loaded. */
@@ -205,7 +212,8 @@ describe('RuleEditor', () => {
   });
 
   it('checks a draft against the library and reports conflicts', async () => {
-    await addComponent({ name: 'Rice', componentType: 'base', dietary_tags: ['veg'], regional_tags: ['pan-indian'], occasion_tags: [], created_at: '' });
+    const { parts } = await ensurePartsAndTagGroups();
+    await addComponent({ name: 'Rice', part_id: parts.find((p) => p.legacy === 'base')!.id, tags: {}, created_at: '' });
     const fish = await fishTag();
     await db.rules.add({
       name: 'No fish', enabled: true, created_at: '',
@@ -256,7 +264,7 @@ describe('RuleEditor', () => {
     const { parts } = await ensurePartsAndTagGroups();
     const curry = parts.find((p) => p.legacy === 'curry')!;
     const dessert = (await db.parts.add({ name: 'Dessert', position: parts.length, varied: false, created_at: '' } as never)) as number;
-    await db.components.add({ name: 'Kheer', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' } as never);
+    await db.components.add({ name: 'Kheer', part_id: dessert, tags: {}, created_at: '' });
     await db.parts.update(curry.id, { name: 'Gravy' });
     try {
       const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };

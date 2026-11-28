@@ -8,7 +8,7 @@ import {
 } from '@/services/tag-groups-db';
 
 const dish = (id: number, extra: Partial<ComponentRecord> = {}) =>
-  ({ id, name: `Dish ${id}`, componentType: 'curry', created_at: '', ...extra }) as ComponentRecord;
+  ({ id, name: `Dish ${id}`, part_id: 1, tags: {}, created_at: '', ...extra }) as ComponentRecord;
 
 beforeEach(async () => {
   await Promise.all([db.components.clear(), db.tag_groups.clear(), db.parts.clear()]);
@@ -55,15 +55,14 @@ describe('tag groups', () => {
     expect((await db.tag_groups.get(g))?.values.map((v) => v.id)).toEqual([1, 3]);
   });
 
-  it('removes a deleted converted value from the old tag arrays too', async () => {
+  it('removes a deleted converted value from the dishes that hold it, writing nothing else', async () => {
     const dietary = (await getTagGroups()).find((x) => x.legacy === 'dietary')!;
     const nonVeg = dietary.values.find((v) => v.name === 'non-veg')!;
     const veg = dietary.values.find((v) => v.name === 'veg')!;
-    await db.components.add(dish(1, { dietary_tags: ['veg', 'non-veg'], tags: { [dietary.id]: [veg.id, nonVeg.id] } }));
+    await db.components.bulkAdd([dish(1, { tags: { [dietary.id]: [veg.id, nonVeg.id] } }), dish(2, { tags: { [dietary.id]: [veg.id] } })]);
     await deleteTagValue(dietary.id, nonVeg.id);
-    const stored = await db.components.get(1);
-    expect(stored?.tags).toEqual({ [dietary.id]: [veg.id] });
-    expect(stored?.dietary_tags).toEqual(['veg']);
+    expect(await db.components.get(1)).toEqual(dish(1, { tags: { [dietary.id]: [veg.id] } }));
+    expect(await db.components.get(2)).toEqual(dish(2, { tags: { [dietary.id]: [veg.id] } }));
   });
 
   it('refuses turning multiple off while a dish holds two values, naming how many', async () => {
@@ -103,14 +102,11 @@ describe('tag groups', () => {
     expect(await addTagValue(g, 'Scorching')).toBe(5);
   });
 
-  it('gives a converted group a new id beyond its old list, so no old tag name comes back', async () => {
+  it('gives a converted group a new id beyond its old list, so it is never read as an old value', async () => {
     const dietary = (await getTagGroups()).find((x) => x.legacy === 'dietary')!;
     const last = dietary.values.at(-1)!;
     await deleteTagValue(dietary.id, last.id);
     const id = await addTagValue(dietary.id, 'Pescatarian-ish');
     expect(id).toBeGreaterThan(dietary.values.length);
-    await db.components.add(dish(1, { tags: { [dietary.id]: [id] } }));
-    await db.components.update(1, { tags: { [dietary.id]: [id] }, ...(await import('@/services/parts-db').then((m) => m.derivedChanges(dish(1, { tags: { [dietary.id]: [id] } })))) });
-    expect((await db.components.get(1))?.dietary_tags ?? []).toEqual([]);
   });
 });

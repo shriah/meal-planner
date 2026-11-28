@@ -1,8 +1,6 @@
 import { db } from '@/db/client';
 import { CONVERTED_TAG_GROUPS } from '@/db/parts';
-import type { ComponentRecord } from '@/types/component';
 import type { TagGroupRecord } from '@/types/tags';
-import { dishWrite } from './parts-db';
 
 function validName(name: string, what: string, taken: readonly { id: number; name: string }[], selfId?: number): string {
   const trimmed = name.trim();
@@ -23,10 +21,7 @@ async function groupOf(id: number): Promise<TagGroupRecord> {
   return group;
 }
 
-/**
- * Takes `remove` out of the tags of the dishes that hold it, and nothing else: a dish that holds none of it is not
- * written. The old tag fields are derived again, so a removed converted value leaves them too.
- */
+/** Takes `remove` out of the tags of the dishes that hold it, and nothing else: a dish that holds none of it is not written. */
 async function removeFromDishes(groupId: number, remove: (valueId: number) => boolean): Promise<void> {
   const holders = await db.components.filter((c) => (c.tags?.[groupId] ?? []).some(remove)).toArray();
   for (const dish of holders) {
@@ -34,8 +29,7 @@ async function removeFromDishes(groupId: number, remove: (valueId: number) => bo
     const kept = (tags[groupId] ?? []).filter((v) => !remove(v));
     if (kept.length > 0) tags[groupId] = kept;
     else delete tags[groupId];
-    const changes: Partial<ComponentRecord> = { tags };
-    await db.components.update(dish.id, { ...changes, ...(await dishWrite(dish, changes)) });
+    await db.components.update(dish.id, { tags });
   }
 }
 

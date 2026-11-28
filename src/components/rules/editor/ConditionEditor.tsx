@@ -13,7 +13,6 @@ import type { PartRecord } from '@/types/part'
 import type { TagGroupRecord } from '@/types/tags'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { dishPart } from '@/components/library/LibraryLookup'
 import { MultiPicker, type Option } from './widgets'
 
 /**
@@ -22,7 +21,7 @@ import { MultiPicker, type Option } from './widgets'
  */
 export function dishOptions(components: readonly ComponentRecord[], parts: readonly PartRecord[]): Option<number>[] {
   return [...components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
-    const part = parts.find((p) => p.id === dishPart({ parts: parts as PartRecord[] }, c))
+    const part = parts.find((p) => p.id === c.part_id)
     return { value: c.id as number, label: part ? `${c.name} (${part.name})` : c.name }
   })
 }
