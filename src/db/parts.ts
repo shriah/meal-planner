@@ -9,7 +9,7 @@ import {
   type CurryCategory,
 } from '@/types/component';
 import type { ConvertedPartKey, PartRecord } from '@/types/part';
-import type { OldDish } from './old-dish';
+import { OLD_DISH_KEYS, type OldDish } from './old-dish';
 import type { ConvertedTagGroupKey, TagGroupRecord } from '@/types/tags';
 
 /** Today's four component types as parts, in meal order. */
@@ -158,4 +158,28 @@ export function storedDish(c: Omit<ConvertedDish, 'id'> & { id?: number }): Comp
     ...(c.notes !== undefined && { notes: c.notes }),
     created_at: c.created_at,
   } as ComponentRecord;
+}
+
+/**
+ * Upgrade v28's rows: each dish that still holds an old field, without them. A dish missing its part or tags gets
+ * them from its old fields first (as v25 did), and a dish still in its type's part with no `category_id` gets the
+ * category its old fields name; `part_id`, `category_id` and `tags` are only filled in, never overwritten. A dish that
+ * cannot be given a part or tags (no `lookup`, or a type that is not a converted part) is left out, so it stays exactly
+ * as it was; so is a dish that holds no old field. Every other field a row holds is kept. Pure: running it over its
+ * own output returns nothing to write.
+ */
+export function withoutOldFields(rows: readonly OldDish[], lookup: ConvertLookup | undefined): Record<string, unknown>[] {
+  return rows.flatMap((c) => {
+    if (!OLD_DISH_KEYS.some((k) => k in c)) return [];
+    const converted = lookup && c.componentType !== undefined && c.componentType in lookup.parts ? convertDish(c, lookup) : undefined;
+    const part_id = c.part_id ?? converted?.part_id;
+    const tags = c.tags ?? converted?.tags;
+    if (part_id == null || tags == null) return [];
+    // A category the old fields name is the dish's only while it is still in its type's part.
+    const category = c.category_id === undefined && converted?.category_id !== undefined && converted.part_id === part_id
+      ? { category_id: converted.category_id } : {};
+    const kept: Record<string, unknown> = { ...c, part_id, ...category, tags };
+    for (const k of OLD_DISH_KEYS) delete kept[k];
+    return [kept];
+  });
 }

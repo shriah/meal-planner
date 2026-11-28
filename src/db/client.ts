@@ -10,7 +10,7 @@ import type { DishLocks, WeeklyPlan } from '@/types/plan';
 import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
-import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, type ConvertLookup } from './parts';
+import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, withoutOldFields, type ConvertLookup } from './parts';
 import { duplicateIds, remapSlots } from './dedupe';
 import { is, isLeaf, type Matcher } from '@/planner';
 import type { RuleRecord } from '@/rules';
@@ -1473,23 +1473,7 @@ db.version(28).stores({
     };
   }
 
-  const rows = old.flatMap((c) => {
-    if (c.part_id != null && c.tags != null) return [{ ...c, part_id: c.part_id, tags: c.tags }];
-    if (!lookup || c.componentType === undefined || !(c.componentType in lookup.parts)) return [];
-    const converted = convertDish(c, lookup);
-    return [{
-      ...c,
-      part_id: c.part_id ?? converted.part_id,
-      ...(c.category_id === undefined && converted.category_id !== undefined ? { category_id: converted.category_id } : {}),
-      tags: c.tags ?? converted.tags,
-    }];
-  });
-  // Every other field a row holds (beyond the ones a dish has today) is kept; only the old ones go.
-  await tx.table('components').bulkPut(rows.map((c) => {
-    const kept: Record<string, unknown> = { ...c };
-    for (const k of OLD_DISH_KEYS) delete kept[k];
-    return kept;
-  }));
+  await tx.table('components').bulkPut(withoutOldFields(old, lookup));
 });
 
 export { db };

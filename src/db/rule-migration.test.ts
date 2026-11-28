@@ -3,8 +3,8 @@ import Dexie from 'dexie';
 import { afterAll, describe, expect, it } from 'vitest';
 import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID } from '@/db/client';
 import { all, compileMatcher, is, matcherFields, not, oneOf, type ComponentLike, type Matcher } from '@/planner';
-import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, legacyPartIds } from '@/db/parts';
-import { OLD_DISH_KEYS } from '@/db/old-dish';
+import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, convertedValueIds, legacyPartIds, withoutOldFields, type ConvertLookup } from '@/db/parts';
+import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
 import { runSeed } from '@/db/seed';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
@@ -1283,6 +1283,10 @@ describe('v28 dishes keep only their part, category and tags', () => {
     { id: 13, name: 'Dal tadka', ...old('curry', { curry_category: 'lentil', protein_tag: 'dal', regional_tags: ['north-indian'] }) },
     // Made in a part of the user's own: it never had the old fields.
     { id: 14, name: 'Sooji halwa', part_id: 5, category_id: 4, tags: { 1: [1] }, created_at: now },
+    // A part and tags but no category_id: the category its old fields name is filled in.
+    { id: 16, name: 'Curd rice', ...old('base', { base_category_id: 1, part_id: 1, tags: { 1: [1] } }) },
+    // A part but no tags: the tags come from its old lists, and the category from its old field.
+    { id: 17, name: 'Tomato rasam', ...old('extra', { extra_category_id: 2, part_id: 4 }) },
   ];
   const EXPECTED = [
     { id: 10, name: 'Rice', part_id: 1, category_id: 1, tags: { 1: [1], 2: [], 3: [1], 4: [] }, frequency: 'frequent', notes: 'daily', created_at: now },
@@ -1290,6 +1294,8 @@ describe('v28 dishes keep only their part, category and tags', () => {
     { id: 12, name: 'Dal fry', part_id: 3, category_id: null, tags: { 1: [2] }, created_at: now },
     { id: 13, name: 'Dal tadka', part_id: 2, category_id: 3, tags: { 1: [1], 2: [6], 3: [2], 4: [] }, created_at: now },
     { id: 14, name: 'Sooji halwa', part_id: 5, category_id: 4, tags: { 1: [1] }, created_at: now },
+    { id: 16, name: 'Curd rice', part_id: 1, category_id: 1, tags: { 1: [1] }, created_at: now },
+    { id: 17, name: 'Tomato rasam', part_id: 4, category_id: 2, tags: { 1: [1], 2: [], 3: [1], 4: [] }, created_at: now },
   ];
 
   async function openAt(version: 24 | 25 | 27, components: object[] = COMPONENTS) {
@@ -1312,14 +1318,25 @@ describe('v28 dishes keep only their part, category and tags', () => {
     expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
   });
 
-  it('changes nothing on a second open', async () => {
+  // The converter's lookup over the fixture, as v28 builds it from the stored parts, categories and tag groups.
+  const LOOKUP: ConvertLookup = {
+    parts: { base: 1, curry: 2, subzi: 3, extra: 4 },
+    curryCategory: new Map([['lentil', 3]]),
+    knownCategories: new Set(CATEGORIES.map((c) => c.id)),
+    tagGroups: Object.fromEntries(CONVERTED_TAG_GROUP_KEYS.map((k, i) => [k, { id: i + 1, valueId: convertedValueIds(k) }])) as ConvertLookup['tagGroups'],
+  };
+
+  it('gives the same rows as its pure transform, which finds nothing to change in its own output', async () => {
+    const once = withoutOldFields(COMPONENTS as OldDish[], LOOKUP);
+    expect(withoutOldFields(once as unknown as OldDish[], LOOKUP)).toEqual([]);
     await openAt(27);
-    const once = JSON.stringify(await db.components.orderBy('id').toArray());
-    db.close();
+    const written = new Map(once.map((r) => [r.id, r]));
+    for (const row of await db.components.orderBy('id').toArray()) if (written.has(row.id)) expect(row).toEqual(written.get(row.id));
+  });
 
-    await db.open();
-
-    expect(JSON.stringify(await db.components.orderBy('id').toArray())).toBe(once);
+  it('fills no category from the old fields of a dish moved out of its type\'s part', () => {
+    const moved = { id: 1, name: 'Dal fry', ...old('curry', { curry_category: 'lentil', part_id: 3, tags: {} }) } as OldDish;
+    expect(withoutOldFields([moved], LOOKUP)).toEqual([{ id: 1, name: 'Dal fry', part_id: 3, tags: {}, created_at: now }]);
   });
 
   it('upgrades a v24 and a v25 database to the same dishes', async () => {
