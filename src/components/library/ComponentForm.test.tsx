@@ -396,6 +396,17 @@ describe('ComponentForm dynamic category wiring', () => {
     });
   });
 
+  it('stores a new dish given only a name with its part and empty tags, and no old field', async () => {
+    render(<ComponentForm partId={P.subzi} mode="add" onSave={() => {}} onDiscard={() => {}} />);
+    await userEvent.type(await screen.findByLabelText('Name'), 'Plain Beans');
+    await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
+
+    await waitFor(async () => expect(await getComponentsByPart(P.subzi)).toHaveLength(1));
+    const [beans] = await getComponentsByPart(P.subzi);
+    expect(beans).toMatchObject({ name: 'Plain Beans', part_id: P.subzi, tags: {} });
+    expect(beans).not.toHaveProperty('componentType');
+  });
+
   it('does not give a new subzi a base pairing', async () => {
     await addCategory({ part_id: P.base, name: 'Rice Plates' });
 
