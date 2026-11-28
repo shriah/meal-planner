@@ -758,7 +758,7 @@ db.version(13).stores({
 // v14: rules move from compiled_filter to rule templates. Rules are converted by the meaning the old
 // form stated; any that cannot be converted faithfully are dropped and listed in a notice.
 export const RULE_MIGRATION_NOTICE_ID = 'rule-migration-v14';
-/** The rules v27 could not move to `tags`; written only when there are some. Nothing shows it yet. */
+/** The rules v27 could not move to `tags`; written only when there are some. */
 export const RULE_MIGRATION_NOTICE_V27_ID = 'rule-migration-v27';
 
 db.version(14).stores({

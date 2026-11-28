@@ -191,7 +191,7 @@ const TAG_FIELDS: Record<string, ConvertedTagGroupKey> = {
   dietary_tags: 'dietary', protein_tag: 'protein', regional_tags: 'regional', occasion_tags: 'occasion',
 };
 
-/** `"<group id>:<value id>"` for an old value name: value id k is the k-th entry of the old list, as `legacyFields` reads it. */
+/** `"<group id>:<value id>"` for an old value name: value id k is the k-th entry of the old list, (`convertedValueIds`). */
 function tagOf(key: ConvertedTagGroupKey, name: unknown, groups: TagGroupIds): string {
   const group = groups[key];
   if (group === undefined) throw new Error(`the ${key} tag group no longer exists, so "${String(name)}" cannot be matched`);

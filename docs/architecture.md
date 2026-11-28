@@ -112,7 +112,7 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
   only then and when there are no groups; a starting part or group the user deleted is never recreated. The seed itself runs only on a
   library with no dishes that still holds all four starting parts and groups (it is written over them); otherwise it is skipped.
 - **Reading and writing dishes.** A dish is stored as `part_id`, `category_id` and `tags` only; a save writes exactly the fields it is given
-  (`dishWrite`, `src/services/parts-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,
+  (`saveComponent`/`updateComponent` in `src/services/food-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,
   so renaming is always safe.
 
 ### Meal parts (Stage 2)
@@ -235,8 +235,7 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
   pins each locked dish in its current `part_id`. It is dropped (and counted in `droppedLocks`; the board says "N locks no longer fit and were removed" once) when its
   dish was deleted or when it would put a second dish in the first part. A locked empty part no longer holds on Regenerate (an empty part cannot be locked).
 - **Source of truth.** `part_id`, `category_id` and `tags` (group id to value ids) are stored and read. Stage 4 derived the old dish fields from them; Stage 5 removed
-  them (v28). `CategoryRecord.kind` is optional: only categories of a starting part have one. Dish writes (`dishWrite`, `src/services/parts-db.ts`) never
-  rewrite a field the edit did not change.
+  them (v28). `CategoryRecord.kind` is optional: only categories of a starting part have one. Dish writes never touch a field the edit did not change.
 - **Editing parts, categories and tag groups.** `src/services/parts-edit.ts` (`addPart`, `renamePart`, `movePart`, `setPartVaried`, `deletePart`),
   `category-db.ts` (`addCategory({ part_id, name })`, rename, delete) and `tag-groups-db.ts` (groups and values; `multiple` toggle). UI: `PartsManager`,
   `CategoryManager`, `TagGroupsManager` and the dish form (`ComponentForm`: part, category from that part, tags by group, move to another part). Each form keeps a baseline, so a
@@ -272,7 +271,10 @@ shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` unt
   `avoided-dish-in-an-uncapped-part-at-sometimes`). The repair loop's replace move now swaps such a dish (see the planner section).
 - **Old vocabulary kept only for stored rules.** The words base, curry, subzi, extra and the old dish fields stay only where stored data or stored rules speak them: upgrades v14 to
   v28, the seed, the rule schemas and describers that read rules saved before parts (`planner/matcher.ts`, `rules/conditions.ts`, `rules/record.ts`, `rules/describe.ts`), the
-  assistant's refusal lists and the rule-case library. `src/rule-cases/source-check.test.ts` allows each file by name with a reason.
+  assistant's refusal lists and the rule-case library. Two live uses are not stored-rule vocabulary and the source-check allowlist carries them: `CategoryKind`
+  (`'base' | 'extra' | 'curry'`, the stored kind of a category) in `category-db.ts`, `LibraryLookup.tsx`, `RuleEditor.tsx` and `assistant/retrieve.ts`, and the part `legacy` key in
+  `rules/defaults.ts` and `components/rules/presets.ts`. `src/rule-cases/source-check.test.ts` allows each file by name with a reason; its part-name pattern matches quoted
+  tokens only, so it is a floor, not a proof.
 
 Rules that are invalid or refer to deleted components or categories are skipped and named, never
 applied with a changed meaning.
