@@ -1377,3 +1377,85 @@ function parseSpecOrThrow(spec: unknown) {
   if (!parsed.ok) throw new Error(parsed.message);
   return parsed.spec;
 }
+
+describe('a v25 database upgrades to v28 in one open', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+  ];
+  const GROUPS = CONVERTED_TAG_GROUP_KEYS.map((k, i) => {
+    const { name, position, multiple, values } = CONVERTED_TAG_GROUPS[k];
+    return { id: i + 1, name, position, multiple, values: values.map((v, j) => ({ id: j + 1, name: v })), legacy: k, created_at: now };
+  });
+  const CATEGORIES = [
+    { id: 1, kind: 'base', name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, kind: 'extra', name: 'liquid', part_id: 4, created_at: now },
+    { id: 3, kind: 'curry', name: 'lentil', part_id: 2, created_at: now },
+  ];
+  const old = (componentType: string, more: object) =>
+    ({ componentType, dietary_tags: ['veg'], regional_tags: ['south-indian'], occasion_tags: [], created_at: now, ...more });
+  const FULL = { 1: [1], 2: [], 3: [1], 4: [] };
+  const COMPONENTS = [
+    { id: 10, name: 'Rice', ...old('base', { base_category_id: 1, part_id: 1, category_id: 1, tags: FULL }) },
+    // A part but no category: the category its old field names is filled in, and so are its tags.
+    { id: 11, name: 'Dal tadka', ...old('curry', { curry_category: 'lentil', protein_tag: 'dal', part_id: 2 }) },
+    { id: 12, name: 'Beans poriyal', ...old('subzi', { part_id: 3, tags: FULL }) },
+    { id: 13, name: 'Rasam', ...old('extra', { extra_category_id: 2, part_id: 4, category_id: 2, tags: FULL }) },
+    // No part, and no part for its type: left exactly as it was.
+    { id: 15, name: 'Mystery', ...old('dessert', {}) },
+  ];
+  const MEALS = [{ id: 1, name: 'Sunday lunch', base_id: 10, curry_id: 11, subzi_id: 12, created_at: now }, { id: 2, base_id: 10, created_at: now }];
+  const EXTRAS = [{ meal_id: 1, component_id: 13 }, { meal_id: 1, component_id: 999 }, { meal_id: 2, component_id: 13 }];
+  const RULES = [
+    { name: 'Veg curries', enabled: true, created_at: now, spec: { template: 'only_allow', params: { strength: 'must', match: is('dietary_tags', 'veg'), parts: [2] } } },
+    { name: 'No repeat', enabled: true, created_at: now, spec: { template: 'no_repeat', params: { match: { all: [] }, within: 'week', strength: 'prefer', cost: 2 } } },
+  ];
+  const PLAN = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] } }] };
+  const LOCKS = { 'monday-lunch': [10, 11] };
+
+  it('folds the meals, rewrites the rules to tags, strips and fills the dishes, and leaves the plan alone', async () => {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v25 = new Dexie('FoodPlannerDB');
+    v25.version(25).stores(V25_STORES);
+    await v25.open();
+    await v25.table('parts').bulkAdd(PARTS);
+    await v25.table('tag_groups').bulkAdd(GROUPS);
+    await v25.table('categories').bulkAdd(CATEGORIES);
+    await v25.table('components').bulkAdd(COMPONENTS);
+    await v25.table('meals').bulkAdd(MEALS);
+    await v25.table('meal_extras').bulkAdd(EXTRAS);
+    await v25.table('rules').bulkAdd(RULES);
+    await v25.table('active_plan').put({ id: 'current', updated_at: now, plan: PLAN, locks: LOCKS });
+    const noRepeat = JSON.stringify((await v25.table('rules').toArray())[1]);
+    v25.close();
+
+    await db.open();
+
+    expect(await db.meals.orderBy('id').toArray()).toEqual([
+      { id: 1, name: 'Sunday lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] }, created_at: now },
+      { id: 2, parts: { 1: [10], 4: [13] }, created_at: now },
+    ]);
+    expect(db.tables.map((t) => t.name)).not.toContain('meal_extras');
+
+    const rules = await db.rules.orderBy('id').toArray();
+    expect((rules[0].spec as { params: { match: Matcher } }).params.match).toEqual({ field: 'tags', op: 'has', value: '1:1' });
+    expect(JSON.stringify(rules[1])).toBe(noRepeat);
+    expect(await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID)).toBeUndefined();
+
+    const withoutOld = (c: object) => Object.fromEntries(Object.entries(c).filter(([k]) => !(OLD_DISH_KEYS as readonly string[]).includes(k)));
+    expect(await db.components.orderBy('id').toArray()).toEqual([
+      withoutOld(COMPONENTS[0]),
+      { ...withoutOld(COMPONENTS[1]), category_id: 3, tags: { 1: [1], 2: [6], 3: [1], 4: [] } },
+      withoutOld(COMPONENTS[2]),
+      withoutOld(COMPONENTS[3]),
+      COMPONENTS[4],
+    ]);
+
+    expect(await db.active_plan.get('current')).toEqual({ id: 'current', updated_at: now, plan: PLAN, locks: LOCKS });
+  });
+});
