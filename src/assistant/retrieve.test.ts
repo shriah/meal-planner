@@ -8,7 +8,7 @@ import { buildSlice, type AssistantData } from './retrieve';
 import { TEST_TAG_GROUPS, withParts } from '@/services/test-input';
 
 const dish = (id: number, name: string, extra: Partial<ComponentRecord> = {}): ComponentRecord =>
-  ({ id, name, componentType: 'curry', dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '', ...extra });
+  ({ id, name, part_id: 2, tags: {}, created_at: '', ...extra });
 const rule = (id: number, spec: unknown, extra: Partial<RuleRecord> = {}): RuleRecord =>
   ({ id, name: `Rule ${id}`, enabled: true, spec: spec as RuleRecord['spec'], created_at: '', ...extra });
 const exclude = (componentId: number) => ({ template: 'exclude', params: { match: is('id', componentId) } });
@@ -42,11 +42,6 @@ describe('buildSlice', () => {
     expect(slice.dishes.map((d) => d.id)).toEqual([1]);
   });
 
-  it('reads tags, not the old fields: a dish is not found by a value only its old field holds', () => {
-    const library = [dish(1, 'Palak', { protein_tag: 'paneer' }), dish(2, 'Sambar', { curry_category: 'lentil' })];
-    expect(buildSlice('any paneer or lentil dishes?', data({ library })).dishes).toEqual([]);
-  });
-
   it('does not match a value named none', () => {
     const library = [dish(1, 'Palak', { tags: { 2: [7] } })];
     expect(buildSlice('none of these', data({ library })).dishes).toEqual([]);
@@ -58,10 +53,10 @@ describe('buildSlice', () => {
       { id: 6, kind: 'extra', name: 'liquid', created_at: '' },
       { id: 7, kind: 'curry', name: 'lentil', created_at: '' },
     ];
-    const library = [dish(1, 'Sambar', { curry_category: 'lentil' })];
+    const library = [dish(1, 'Sambar', { category_id: 7 })];
     expect(buildSlice('anything', data({ library, categories })).summary.categories).toEqual(['bread-based', 'liquid']);
     // Nor is a dish matched through a curry category's name.
-    const named = [dish(2, 'Rasam', { base_category_id: 7 })];
+    const named = [dish(2, 'Rasam', { category_id: 7 })];
     expect(buildSlice('too much lentil', data({ library: named, categories })).dishes).toEqual([]);
   });
 

@@ -1,21 +1,20 @@
-// Planning input for tests: the converted parts (ids 1 to 4) and each dish placed in the part of its type.
-import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, legacyPartIds, withPart } from '@/db/parts';
+// Planning input for tests: the converted parts (ids 1 to 4) and tag groups (ids 1 to 4).
+import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS } from '@/db/parts';
 import { capRules, type RuleRecord } from '@/rules';
-import type { ComponentRecord, ComponentType } from '@/types/component';
-import type { PartRecord } from '@/types/part';
+import type { ConvertedPartKey, PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 import type { PlanningInput } from './plan-generation';
 
-const LEGACY_TYPES = Object.keys(CONVERTED_PARTS) as ComponentType[];
+const LEGACY_TYPES = Object.keys(CONVERTED_PARTS) as ConvertedPartKey[];
 
 export const TEST_PART_RECORDS: PartRecord[] = Object.values(CONVERTED_PARTS).map((p, i) => ({ ...p, id: i + 1, legacy: LEGACY_TYPES[i], created_at: '' }));
 
-const partOf = legacyPartIds(TEST_PART_RECORDS);
+/** The id of each test part, by the old type it was converted from. */
+export const TEST_PART: Record<ConvertedPartKey, number> = { base: 1, curry: 2, subzi: 3, extra: 4 };
 
-/** The input with the test parts, and every dish without a `part_id` given the part of its type. */
+/** The input with the test parts. */
 export function withParts<T extends Omit<PlanningInput, 'parts'>>(input: T): T & { parts: PartRecord[] } {
-  const library = input.library.map((c: ComponentRecord) => withPart(c, partOf));
-  return { ...input, library, parts: TEST_PART_RECORDS };
+  return { ...input, parts: TEST_PART_RECORDS };
 }
 
 /** The stored curry and subzi caps every library has (`capRules(parts)`), with ids from `firstId`. */

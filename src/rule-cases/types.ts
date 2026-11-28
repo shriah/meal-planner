@@ -2,7 +2,6 @@
 // produce). Cases cover the rule engine and the planner only; nothing here touches app UI code.
 import type { Justification, PartSlot, PlannerPart, WeekPartPins } from '@/planner';
 import type { RuleIssue, RuleRecord } from '@/rules';
-import type { DishWithPart } from '@/db/parts';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { TagGroupRecord } from '@/types/tags';
@@ -12,7 +11,7 @@ export type CaseGroup = 'Pairings' | 'Days and meals' | 'Variety' | 'Locks and p
 export interface CaseLibrary {
   /** The library's parts in meal order: the four converted parts (ids 1 to 4) unless the library names its own. */
   parts: PlannerPart[];
-  dishes: DishWithPart[];
+  dishes: ComponentRecord[];
   categories: CategoryRecord[];
   /** Tag groups a library with its own parts names its dishes' tags by; absent on the converted test library. */
   tagGroups?: TagGroupRecord[];

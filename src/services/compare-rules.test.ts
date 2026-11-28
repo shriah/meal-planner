@@ -4,7 +4,7 @@ import { linkRule as buildLink, ownedChanges, type DishLink, type LinkChange, ty
 import type { ComponentRecord } from '@/types/component';
 import { planFromData, type PlanningInput, type PlanningOptions } from './plan-generation';
 import { compareRuleSets, pendingRules } from './compare-rules';
-import { capRecords, withParts } from './test-input';
+import { capRecords, withParts, TEST_PART } from './test-input';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
 // The converted parts, ids 1 to 4 (Base, Curry, Subzi, Extras), as link targets.
@@ -14,8 +14,7 @@ const LINK_TARGET = {
 } as const;
 const linkRule = (owner: { id: number; name: string }, link: Parameters<typeof buildLink>[1]) => buildLink(owner, link, TEST_RULE_PARTS.list);
 
-const dish = (id: number, name: string, componentType: string): ComponentRecord =>
-  ({ id, name, componentType, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' } as ComponentRecord);
+const dish = (id: number, name: string, type: keyof typeof TEST_PART): ComponentRecord => ({ id, name, part_id: TEST_PART[type], tags: {}, created_at: '' });
 const library = [dish(1, 'Pulao', 'base'), dish(2, 'Paneer', 'curry'), dish(3, 'Dal', 'curry'), dish(4, 'Rajma', 'curry')];
 const run = async (input: PlanningInput, opts: PlanningOptions) => planFromData(input, opts);
 

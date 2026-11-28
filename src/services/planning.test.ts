@@ -41,7 +41,7 @@ describe('generatePlan (seeded database, in-thread)', () => {
     const categories = await db.categories.toArray();
     const riceId = categories.find((c) => c.name === 'rice-based')!.id;
     const components = await db.components.toArray();
-    const riceBases = new Set(components.filter((c) => c.base_category_id === riceId).map((c) => c.id));
+    const riceBases = new Set(components.filter((c) => c.category_id === riceId).map((c) => c.id));
     const P = await partIds();
     for (const slot of outcome.plan.slots.filter((s) => riceBases.has(s.parts[P.base][0]))) expect(slot.meal_slot).toBe('lunch');
   });
@@ -87,30 +87,26 @@ describe('planFromData', () => {
 
   it('applies the seeded per-meal extras limit, an ordinary rule the user can change', async () => {
     await runSeed();
+    const P = await partIds();
     const lunchLimit = (await db.rules.toArray()).find((r) => r.name === 'Extras at lunch: at most 3')!;
     await db.rules.update(lunchLimit.id, {
       name: 'Extras at lunch: at most 1',
       spec: { template: 'limit', params: { match: is('componentType', 'extra'), per: 'meal', max: 1, scope: { meals: ['lunch'] }, strength: 'must' } },
     });
     const input = await loadPlanningInput();
-    const extras = input.library.filter((c) => c.componentType === 'extra').map((c) => c.id);
+    const extras = input.library.filter((c) => c.part_id === P.extra).map((c) => c.id);
     const outcome = planFromData(input, { seed: 4, pins: { 'monday-lunch': { [legacyPartIds(input.parts).extra]: extras.slice(0, 2) } } });
     expect(outcome.problems).toContainEqual(expect.objectContaining({ level: 'hard', day: 'monday', meal: 'lunch', reason: 'Extras: at most 1 per meal at lunch', message: 'Extras: at most 1 per meal at lunch — Monday lunch' }));
   });
 });
 
 describe('loadPlanningInput parts', () => {
-  it('gives the input the library parts, and a stored dish without a part the part of its type', async () => {
+  it('gives the input the library parts in meal order and every dish as stored', async () => {
     await runSeed();
-    const curry = (await db.components.toArray()).find((c) => c.componentType === 'curry')!;
-    await db.components.update(curry.id, { part_id: undefined });
-    expect((await db.components.get(curry.id))!.part_id).toBeUndefined();
 
     const input = await loadPlanningInput();
     expect(input.parts.map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
-    const curryPart = input.parts.find((p) => p.name === 'Curry')!;
-    expect(input.library.find((c) => c.id === curry.id)!.part_id).toBe(curryPart.id);
-    expect(input.library.every((c) => c.part_id !== undefined)).toBe(true);
+    expect(input.library).toEqual(await db.components.toArray());
   });
 
   it('throws an Error naming the missing part when the library has no parts', async () => {
@@ -184,7 +180,8 @@ describe('links to specific dishes', () => {
   it('plans a curry only with the chosen bases and never with the chosen extra', async () => {
     await runSeed();
     const input = await loadPlanningInput();
-    const byType = (t: string) => input.library.filter((c) => c.componentType === t);
+    const P = legacyPartIds(input.parts);
+    const byType = (t: keyof typeof P) => input.library.filter((c) => c.part_id === P[t]);
     const curry = byType('curry')[0];
     const [onlyBase] = byType('base');
     const [avoided] = byType('extra');
@@ -195,7 +192,6 @@ describe('links to specific dishes', () => {
     // Sides are left out unless a rule asks for them, so ask for this curry wherever it fits.
     await addRule({ name: 'This curry when it fits', enabled: true, created_at: now, spec: { template: 'require', params: { match: is('id', curry.id), strength: 'prefer' } } });
 
-    const P = legacyPartIds(input.parts);
     let seen = 0;
     for (const seed of [1, 2, 3]) {
       const { plan, problems } = await generatePlan({ seed });
@@ -220,7 +216,7 @@ describe('slotConflicts', () => {
     const riceId = input.categories.find((c) => c.name === 'rice-based')!.id;
     const P = legacyPartIds(input.parts);
     const riceLunch = plan.slots.find((s) => s.meal_slot === 'lunch'
-      && input.library.find((c) => c.id === s.parts[P.base][0])?.base_category_id === riceId)!;
+      && input.library.find((c) => c.id === s.parts[P.base][0])?.category_id === riceId)!;
 
     const conflicts = slotConflicts(input, plan, riceLunch.day, 'lunch', P.curry, [byName('Sambar'), byName('Chole'), byName('Rasam')], riceLunch.parts[P.curry][0]);
 
@@ -236,11 +232,11 @@ describe('slotConflicts', () => {
     const { plan } = planFromData(input, { seed: 1 });
     const chole = input.library.find((c) => c.name === 'Chole')!.id;
     const P = legacyPartIds(input.parts);
-    const riceLunch = plan.slots.find((s) => s.meal_slot === 'lunch' && input.library.find((c) => c.id === s.parts[P.base][0])?.base_category_id === input.categories.find((c) => c.name === 'rice-based')!.id)!;
+    const riceLunch = plan.slots.find((s) => s.meal_slot === 'lunch' && input.library.find((c) => c.id === s.parts[P.base][0])?.category_id === input.categories.find((c) => c.name === 'rice-based')!.id)!;
     const reasons = slotConflicts(input, plan, riceLunch.day, 'lunch', P.curry, [chole], riceLunch.parts[P.curry][0]).get(chole)!.map((p) => p.reason);
     expect(reasons).toEqual(['Chole only with bread-based bases']);
 
-    const broken = planFromData(input, { seed: 2, pins: { 'monday-lunch': { [P.curry]: [input.library.filter((c) => c.componentType === 'curry')[0].id], [P.subzi]: [input.library.find((c) => c.componentType === 'base')!.id] } } });
+    const broken = planFromData(input, { seed: 2, pins: { 'monday-lunch': { [P.curry]: [input.library.filter((c) => c.part_id === P.curry)[0].id], [P.subzi]: [input.library.find((c) => c.part_id === P.base)!.id] } } });
     const builtin = broken.problems.find((p) => p.reason === 'Component used in the wrong role');
     expect(builtin?.message).toContain('has 1, must be at most 0');
     for (const p of broken.problems.filter((p) => p.ruleId !== undefined)) expect(p.message, p.reason).not.toMatch(/must be|should be|has \d/);

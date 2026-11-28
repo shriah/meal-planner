@@ -271,8 +271,9 @@ describe('AssistantPanel: drafts and comparisons', () => {
 
   it('opens a proposed pairing in the dish\'s own form, merged over its links, without saving it', async () => {
     const all = await db.components.toArray();
-    const side = all.find((c) => c.componentType === 'curry')!;
-    const base = all.find((c) => c.componentType === 'base')!;
+    const P = legacyPartIds(await db.parts.toArray());
+    const side = all.find((c) => c.part_id === P.curry)!;
+    const base = all.find((c) => c.part_id === P.base)!;
     const rulesBefore = await db.rules.toArray();
     const { gemini } = fakeGemini([
       callTool('propose_pairing', { dish: side.id, links: [{ part: 'Base', dishes: [String(base.id)], strength: 'sometimes' }] }),
@@ -308,8 +309,8 @@ describe('AssistantPanel: plan and empty replies', () => {
   beforeEach(() => setApiKey('test-key'));
 
   it('loads the stored plan when the plan store is not hydrated, so tools see it', async () => {
-    const [base] = (await db.components.toArray()).filter((c) => c.componentType === 'base');
     const first = legacyPartIds(await db.parts.toArray()).base;
+    const [base] = (await db.components.toArray()).filter((c) => c.part_id === first);
     await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [first]: [base.id] } }] }, locks: {} });
     expect(usePlanStore.getState().hydrated).toBe(false);
     const { gemini, calls } = fakeGemini([callTool('get_plan', {}), say('Here it is')]);
@@ -324,9 +325,9 @@ describe('AssistantPanel: plan and empty replies', () => {
 
   it('hands the tools a meal with two curries, part by part', async () => {
     const all = await db.components.toArray();
-    const base = all.find((c) => c.componentType === 'base')!;
-    const [curry1, curry2] = all.filter((c) => c.componentType === 'curry');
     const legacy = legacyPartIds(await db.parts.toArray());
+    const base = all.find((c) => c.part_id === legacy.base)!;
+    const [curry1, curry2] = all.filter((c) => c.part_id === legacy.curry);
     await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [legacy.base]: [base.id], [legacy.curry]: [curry1.id, curry2.id] } }] }, locks: {} });
     const { gemini, calls } = fakeGemini([callTool('get_plan', {}), say('Here it is')]);
     render(<AssistantPanel gemini={gemini} />);

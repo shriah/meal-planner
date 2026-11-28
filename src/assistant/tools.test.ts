@@ -7,12 +7,12 @@ import type { AssistantData } from './retrieve';
 import { TOOL_DECLARATIONS, problemsForSlot, runTool, slotDishes } from './tools';
 import type { PlanProblem } from '@/services/plan-generation';
 import { capRules, dayRule, linkRule as buildLink, HAND_TEMPLATE_IDS } from '@/rules';
-import { ALL_DAYS, type LegacyWeeklyPlan as WeeklyPlan, type PlanSlot, type WeeklyPlan as PartWeek } from '@/types/plan';
+import { ALL_DAYS, type PlanSlot, type WeeklyPlan as PartWeek } from '@/types/plan';
+import { upgradeSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/db/plan-upgrade';
 import type { TagGroupRecord } from '@/types/tags';
 import { MEALS } from '@/planner';
 import type { ToolContext } from './types';
 import { TEST_PART_RECORDS, TEST_TAG_GROUPS, withParts } from '@/services/test-input';
-import { fromLegacySlot } from '@/services/legacy-slots';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
 // The converted parts, ids 1 to 4 (Base, Curry, Subzi, Extras), as link targets.
@@ -23,13 +23,13 @@ const LINK_TARGET = {
 const linkRule = (owner: { id: number; name: string }, link: Parameters<typeof buildLink>[1]) => buildLink(owner, link, TEST_RULE_PARTS.list);
 
 const dish = (id: number, name: string, extra: Partial<ComponentRecord> = {}): ComponentRecord =>
-  ({ id, name, componentType: 'curry', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], notes: 'secret notes', created_at: '', ...extra } as ComponentRecord);
+  ({ id, name, part_id: 2, tags: { 1: [1] }, notes: 'secret notes', created_at: '', ...extra });
 const rule = (id: number, componentId: number): RuleRecord =>
   ({ id, name: `Rule ${id}`, enabled: id % 2 === 0, spec: { template: 'exclude', params: { match: is('id', componentId) } } as RuleRecord['spec'], created_at: '' });
 /** A week as legacy meals (one base, curry and subzi, many extras) or by part; a legacy one is stored by part on the test parts. */
 type AnyWeek = WeeklyPlan | PartWeek;
 const byPart = (plan: AnyWeek): PartWeek =>
-  ({ slots: plan.slots.map((s) => ('parts' in s ? s : fromLegacySlot(s, TEST_RULE_PARTS.legacy))) });
+  ({ slots: plan.slots.map((s) => ('parts' in s ? s : upgradeSlot(s, TEST_RULE_PARTS.legacy))) });
 type Over = Omit<Partial<AssistantData>, 'plan'> & { plan?: AnyWeek };
 const ctxOf = ({ plan, ...over }: Over = {}): ToolContext => ({
   data: { tagGroups: TEST_TAG_GROUPS, ...withParts({ library: [], categories: [], rules: [], ...over }), ...(plan ? { plan: byPart(plan) } : {}) },
@@ -173,7 +173,7 @@ describe('explain_plan_slot', () => {
 });
 
 describe('explain_rule', () => {
-  const pulao = dish(1, 'Pulao', { componentType: 'base' });
+  const pulao = dish(1, 'Pulao', { part_id: 1 });
   const tuesdayOnly = dayRule(pulao, ['tuesday']);
   const stored = (over: Partial<RuleRecord> = {}): RuleRecord => ({ id: 7, name: tuesdayOnly.name, spec: tuesdayOnly.spec, enabled: true, created_at: '', ...over });
   const plan: WeeklyPlan = { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 1, extra_ids: [] }] };
@@ -235,11 +235,11 @@ describe('problemsForSlot', () => {
 });
 
 describe('explain_plan_slot: dishes and why not', () => {
-  const pulao = dish(1, 'Pulao', { componentType: 'base' });
-  const rice = dish(4, 'Jeera Rice', { componentType: 'base' });
+  const pulao = dish(1, 'Pulao', { part_id: 1 });
+  const rice = dish(4, 'Jeera Rice', { part_id: 1 });
   const dal = dish(2, 'Dal Tadka');
   const chole = dish(3, 'Chole');
-  const raita = dish(5, 'Raita', { componentType: 'extra' });
+  const raita = dish(5, 'Raita', { part_id: 4 });
   const library = [pulao, rice, dal, chole, raita];
   const plan: WeeklyPlan = { slots: [
     { day: 'monday', meal_slot: 'lunch', base_id: 1, curry_id: 2, extra_ids: [5] },
@@ -293,7 +293,7 @@ describe('explain_plan_slot: dishes and why not', () => {
   });
 
   it('lists the dishes a pairing brought into the slot', async () => {
-    const pongal = dish(10, 'Pongal', { componentType: 'base' });
+    const pongal = dish(10, 'Pongal', { part_id: 1 });
     const sambar = dish(11, 'Sambar');
     const owned = linkRule(sambar, { mode: 'serve', target: LINK_TARGET.base_dish, values: [10], strength: 'always' });
     const link = { id: 5, name: owned.name, spec: owned.spec, enabled: true, created_at: '', owner_component_id: 11 } as RuleRecord;
@@ -338,7 +338,7 @@ describe('explain_plan_slot: dishes and why not', () => {
   });
 
   it('asks which dish when a name matches several, instead of guessing', async () => {
-    const r = await explain({ dish: 'rice' }, { library: [...library, dish(6, 'Lemon Rice', { componentType: 'base' })] });
+    const r = await explain({ dish: 'rice' }, { library: [...library, dish(6, 'Lemon Rice', { part_id: 1 })] });
     expect(r.ok).toBe(false);
     expect((r as { error: string }).error).toMatch(/Jeera Rice.*Lemon Rice|Lemon Rice.*Jeera Rice/);
   });
@@ -356,7 +356,7 @@ describe('get_plan', () => {
   });
 
   it('lists each day\'s meals as dish names, grouped by day, within the list cap', async () => {
-    const library = [dish(1, 'Pulao', { componentType: 'base' }), dish(2, 'Dal')];
+    const library = [dish(1, 'Pulao', { part_id: 1 }), dish(2, 'Dal')];
     const slots = ALL_DAYS.flatMap((day) => MEALS.map((meal) => ({ day, meal_slot: meal, base_id: 1, curry_id: 2, extra_ids: [] })));
     const r = await runTool('get_plan', undefined, ctxOf({ library, plan: { slots } }));
     const days = (r as { data: { days: { day: string; lunch?: string[] }[] } }).data.days;
@@ -494,7 +494,7 @@ describe('propose_rule', () => {
   });
 
   it('refuses a comes_with spec and points at propose_pairing', async () => {
-    const lib = [dish(1, 'Idiyappam', { componentType: 'base' }), dish(2, 'Kerala Stew')];
+    const lib = [dish(1, 'Idiyappam', { part_id: 1 }), dish(2, 'Kerala Stew')];
     const comes = linkRule({ id: 1, name: 'Idiyappam' }, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [2] }).spec;
     const r = await runTool('propose_rule', { name: 'x', spec: comes }, ctxOf({ library: lib }));
     expect(r.ok).toBe(false);
@@ -611,7 +611,7 @@ describe('propose_dish', () => {
     { id: 2, kind: 'extra' as const, name: 'crunchy', part_id: 4, created_at: '' },
     { id: 3, kind: 'curry' as const, name: 'paneer', part_id: 2, created_at: '' },
   ];
-  const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { componentType: 'base' })];
+  const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { part_id: 1 })];
   const ctx = () => ctxOf({ library, categories });
   const effectOf = (r: unknown) => (r as { effect?: { kind: string; draft: Record<string, unknown> } }).effect;
 
@@ -625,7 +625,7 @@ describe('propose_dish', () => {
   });
 
   it('drafts a dish with the bases it is served with, resolved by name', async () => {
-    const lib = [...library, dish(3, 'Idli', { componentType: 'base' })];
+    const lib = [...library, dish(3, 'Idli', { part_id: 1 })];
     const r = await runTool('propose_dish', { name: 'Coconut Chutney', part: 'Extras', links: [{ part: 'Base', dishes: ['idli'], categories: ['Rice-Based'], strength: 'Often' }] }, ctxOf({ library: lib, categories }));
     expect(r.ok).toBe(true);
     expect((r as { effect: { links: unknown } }).effect.links).toEqual([
@@ -706,7 +706,7 @@ describe('propose_dish', () => {
 
 describe('propose_pairing', () => {
   const categories = [{ id: 1, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' }];
-  const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { componentType: 'base' }), dish(3, 'Idli', { componentType: 'base' }), dish(4, 'Dosa', { componentType: 'base' })];
+  const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { part_id: 1 }), dish(3, 'Idli', { part_id: 1 }), dish(4, 'Dosa', { part_id: 1 })];
   const ctx = (over: Over = {}) => ctxCapped({ library, categories, ...over });
 
   it('pairs an existing dish with bases and base categories, resolved by name or id', async () => {
@@ -744,7 +744,7 @@ describe('propose_pairing', () => {
   });
 
   it('refuses a second curry always served with the same base, but accepts a softer one', async () => {
-    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' })];
+    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { part_id: 1 })];
     const sambarIdli = { id: 9, enabled: true, created_at: '', ...linkRule({ id: 1, name: 'Sambar' }, { mode: 'serve', target: LINK_TARGET.base_dish, values: [3], strength: 'always' }) };
     const message = 'Sambar is already always served with Idli, and a meal holds one curry.';
     const c = () => ctxCapped({ library: lib, categories, rules: [sambarIdli] });
@@ -756,7 +756,7 @@ describe('propose_pairing', () => {
   });
 
   it('propose_pairing refuses a pairing clashing with a comes-with link', async () => {
-    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' })];
+    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { part_id: 1 })];
     const comes = { id: 9, enabled: true, created_at: '', ...linkRule({ id: 3, name: 'Idli' }, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [1], strength: 'always' }) };
     const c = () => ctxCapped({ library: lib, categories, rules: [comes] });
     expect(await runTool('propose_pairing', { dish: 'Rasam', links: [{ part: 'Base', dishes: ['Idli'] }] }, c())).toMatchObject({ ok: false, error: expect.stringContaining('Idli always comes with Sambar') });
@@ -764,7 +764,7 @@ describe('propose_pairing', () => {
   });
 
   it('checks every base a firmer strength applies to, not only the bases asked for', async () => {
-    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' }), dish(4, 'Pongal', { componentType: 'base' })];
+    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { part_id: 1 }), dish(4, 'Pongal', { part_id: 1 })];
     const link = (id: number, owner: number, name: string, values: number[], strength: 'always' | 'usually') =>
       ({ id, enabled: true, created_at: '', ...linkRule({ id: owner, name }, { mode: 'serve', target: LINK_TARGET.base_dish, values, strength }) });
     const c = () => ctxCapped({ library: lib, categories, rules: [link(9, 1, 'Sambar', [3], 'always'), link(10, 5, 'Rasam', [3, 4], 'usually')] });
@@ -776,7 +776,7 @@ describe('propose_pairing', () => {
   });
 
   it('does not refuse a conflict that is already stored, only what the proposal adds', async () => {
-    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { componentType: 'base' }), dish(4, 'Dosa', { componentType: 'base' })];
+    const lib = [dish(1, 'Sambar'), dish(5, 'Rasam'), dish(3, 'Idli', { part_id: 1 }), dish(4, 'Dosa', { part_id: 1 })];
     const rule = (id: number, owner: number, name: string, values: number[]) =>
       ({ id, enabled: true, created_at: '', ...linkRule({ id: owner, name }, { mode: 'serve', target: LINK_TARGET.base_dish, values, strength: 'always' }) });
     const rules = [rule(9, 1, 'Sambar', [3]), rule(10, 5, 'Rasam', [3])];
@@ -788,7 +788,7 @@ describe('propose_pairing', () => {
   });
 
   it('links only a dish named exactly or by id, and says which dish it linked', async () => {
-    const lib = [dish(1, 'Sambar'), dish(6, 'Lemon Rice', { componentType: 'base' })];
+    const lib = [dish(1, 'Sambar'), dish(6, 'Lemon Rice', { part_id: 1 })];
     const r = await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['Rice'] }] }, ctxCapped({ library: lib, categories }));
     expect(r).toEqual({ ok: false, error: 'no base named exactly "Rice". Close matches: Lemon Rice. Call again with the exact name or id.' });
     const exact = await runTool('propose_pairing', { dish: 'Sambar', links: [{ part: 'Base', dishes: ['lemon rice'] }] }, ctxCapped({ library: lib, categories }));
@@ -797,7 +797,7 @@ describe('propose_pairing', () => {
   });
 
   it('takes an exact base name as that base, not a side that contains it', async () => {
-    const r = await runTool('propose_pairing', { dish: 'idli', links: [{ part: 'Base', dishes: ['Dosa'] }] }, ctx({ library: [...library, dish(5, 'Idli podi', { componentType: 'extra' })] }));
+    const r = await runTool('propose_pairing', { dish: 'idli', links: [{ part: 'Base', dishes: ['Dosa'] }] }, ctx({ library: [...library, dish(5, 'Idli podi', { part_id: 4 })] }));
     expect(r.ok).toBe(false);
     expect((r as { error: string }).error).toContain('a base cannot be served with bases');
   });
@@ -820,12 +820,12 @@ describe('comes-with drafts', () => {
   // The curry type soup is a category of the Curry part (2).
   const categories = [{ id: 2, kind: 'extra' as const, name: 'crunchy', part_id: 4, created_at: '' }, { id: 7, kind: 'curry' as const, name: 'soup', part_id: 2, created_at: '' }];
   const library = [
-    dish(1, 'Idli', { componentType: 'base' }),
+    dish(1, 'Idli', { part_id: 1 }),
     dish(2, 'Sambar'),
-    dish(3, 'Rasam', { componentType: 'extra' }),
+    dish(3, 'Rasam', { part_id: 4 }),
     dish(4, 'Mutton Curry'),
-    dish(5, 'Beans Poriyal', { componentType: 'subzi' }),
-    dish(6, 'Cabbage Thoran', { componentType: 'subzi' }),
+    dish(5, 'Beans Poriyal', { part_id: 3 }),
+    dish(6, 'Cabbage Thoran', { part_id: 3 }),
   ];
   const ctx = (over: Over = {}) => ctxCapped({ library, categories, ...over });
   const effectOf = (r: unknown) => (r as { effect?: unknown }).effect;
@@ -909,7 +909,7 @@ describe('comes-with drafts', () => {
 
   describe('a base with a conditional comes-with link', () => {
     const lib = [
-      dish(10, 'Rice', { componentType: 'base' }), dish(11, 'Sambar'), dish(12, 'Papad', { componentType: 'extra' }), dish(13, 'Beans Poriyal', { componentType: 'subzi' }),
+      dish(10, 'Rice', { part_id: 1 }), dish(11, 'Sambar'), dish(12, 'Papad', { part_id: 4 }), dish(13, 'Beans Poriyal', { part_id: 3 }),
     ];
     const conditional = linkRule({ id: 10, name: 'Rice' }, { mode: 'comes', target: LINK_TARGET.extra_dish, values: [12], strength: 'always', when: { 2: [11] } });
     const stored = { id: 5, name: conditional.name, spec: conditional.spec, enabled: true, created_at: '', owner_component_id: 10 } as RuleRecord;
@@ -938,7 +938,7 @@ describe('comes-with drafts', () => {
   });
 
   it('explain_plan_slot says Idiyappam comes with Kerala Stew (Veg)', async () => {
-    const lib = [dish(10, 'Idiyappam', { componentType: 'base' }), dish(11, 'Kerala Stew (Veg)')];
+    const lib = [dish(10, 'Idiyappam', { part_id: 1 }), dish(11, 'Kerala Stew (Veg)')];
     const owned = linkRule({ id: 10, name: 'Idiyappam' }, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [11], strength: 'always' });
     const link = { id: 5, name: owned.name, spec: owned.spec, enabled: true, created_at: '', owner_component_id: 10 } as RuleRecord;
     const r = await runTool('explain_plan_slot', { day: 'monday', meal: 'lunch' }, ctxOf({
@@ -963,7 +963,7 @@ describe('comes-with drafts', () => {
   });
 
   it('says in each meal which link brought a side that has both a comes link and a serve link', async () => {
-    const lib = [dish(10, 'Rice', { componentType: 'base' }), dish(11, 'Mutton Curry'), dish(12, 'Rasam', { componentType: 'extra' }), dish(13, 'Appam', { componentType: 'base' })];
+    const lib = [dish(10, 'Rice', { part_id: 1 }), dish(11, 'Mutton Curry'), dish(12, 'Rasam', { part_id: 4 }), dish(13, 'Appam', { part_id: 1 })];
     const comes = linkRule({ id: 11, name: 'Mutton Curry' }, { mode: 'comes', target: LINK_TARGET.extra_dish, values: [12], strength: 'always' });
     const serve = linkRule({ id: 12, name: 'Rasam' }, { mode: 'serve', target: LINK_TARGET.base_dish, values: [10], strength: 'always' });
     const rules = [
@@ -980,7 +980,7 @@ describe('comes-with drafts', () => {
   });
 
   it('propose_pairing appends a comes link beside a stored one instead of merging into it', async () => {
-    const lib = [dish(1, 'Idli', { componentType: 'base' }), dish(2, 'Sambar'), dish(3, 'Rasam', { componentType: 'extra' })];
+    const lib = [dish(1, 'Idli', { part_id: 1 }), dish(2, 'Sambar'), dish(3, 'Rasam', { part_id: 4 })];
     const stored = { id: 9, enabled: true, created_at: '', ...linkRule({ id: 1, name: 'Idli' }, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [2], strength: 'always' }) } as RuleRecord;
     const r = await runTool('propose_pairing', { dish: 'Idli', links: [{ part: 'Extras', dishes: ['Rasam'] }] }, ctxOf({ library: lib, categories, rules: [stored] }));
     expect(effectOf(r)).toEqual({
@@ -998,10 +998,10 @@ describe('links by part on Main, Side and Dessert', () => {
     { id: 3, name: 'Dessert', position: 2, varied: true, created_at: '' },
   ];
   const library = [
-    dish(1, 'Biryani', { componentType: 'base', part_id: 1 }),
-    dish(2, 'Raita', { componentType: 'extra', part_id: 2 }),
-    dish(3, 'Salan', { componentType: 'curry', part_id: 2 }),
-    dish(4, 'Kheer', { componentType: 'extra', part_id: 3 }),
+    dish(1, 'Biryani', { part_id: 1 }),
+    dish(2, 'Raita', { part_id: 2 }),
+    dish(3, 'Salan', { part_id: 2 }),
+    dish(4, 'Kheer', { part_id: 3 }),
   ];
   const sideCap = { id: 50, name: 'At most one Side per meal', enabled: true, created_at: '', spec: { template: 'limit', params: { match: is('part', 2), per: 'meal', max: 1, strength: 'must' } } } as RuleRecord;
   const categories = [{ id: 30, name: 'Sweets', part_id: 3, created_at: '' }, { id: 31, name: 'Breads', part_id: 1, created_at: '' }];
@@ -1094,7 +1094,7 @@ describe('links by part on Main, Side and Dessert', () => {
   });
 
   it('refuses to link a dish that has no part', async () => {
-    const data = { library: [...library, dish(5, 'Papad', { componentType: 'extra' })], categories: [], rules: [], parts, tagGroups };
+    const data = { library: [...library, dish(5, 'Papad', { part_id: 4 })], categories: [], rules: [], parts, tagGroups };
     const r = await runTool('propose_pairing', { dish: 'Papad', links: [{ part: 'Main', dishes: ['Biryani'] }] }, { data, compare: async () => { throw new Error('unused'); } });
     expect(r).toEqual({ ok: false, error: 'Papad has no part, so it cannot be linked yet' });
   });
@@ -1118,8 +1118,8 @@ describe('a week by part, with a Dessert part and two curries', () => {
   // The converted parts (1 to 4) and Dessert (5); no cap rule, so a meal may hold two curries.
   const parts = [...TEST_PART_RECORDS, { id: 5, name: 'Dessert', position: 4, varied: true, created_at: '' }];
   const library = [
-    dish(1, 'Rice', { componentType: 'base' }), dish(2, 'Sambar'), dish(3, 'Rasam'),
-    dish(4, 'Kheer', { componentType: undefined, part_id: 5 }), dish(6, 'Payasam', { componentType: undefined, part_id: 5 }),
+    dish(1, 'Rice', { part_id: 1 }), dish(2, 'Sambar'), dish(3, 'Rasam'),
+    dish(4, 'Kheer', { part_id: 5 }), dish(6, 'Payasam', { part_id: 5 }),
   ];
   const plan: PartWeek = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 5: [4], 1: [1], 2: [2, 3] } }] };
   const ctx = (rules: RuleRecord[] = []): ToolContext =>

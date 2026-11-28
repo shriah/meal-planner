@@ -4,7 +4,8 @@
 // v14 to v22) and its tests import this file. It may use the planner's matcher builders and zod, which keep their
 // meaning, but never `src/rules`.
 import { all, DAYS, MEALS, is, isLeaf, not, oneOf, type Day, type Matcher, type Meal } from '@/planner';
-import type { ComponentType, CurryCategory } from '@/types/component';
+import type { CurryCategory } from '@/types/component';
+import type { ConvertedPartKey as ComponentType } from '@/types/part';
 
 /** The stored shape of a rule as these builders read and write it. */
 export interface LegacyRuleRecord {

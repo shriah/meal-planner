@@ -1,5 +1,4 @@
 // Before-and-after sample week: plans with and without a draft rule, same seed and pins.
-import { dishesWithParts } from '@/db/parts';
 import { compileMatcher, type Matcher, type WeekPartPins } from '@/planner';
 import { matchesDish, parseSpec, type RuleSpecInput } from '@/rules';
 import { COMPARE_SEED, compareRuleSets } from '@/services/compare-rules';
@@ -17,8 +16,7 @@ export function makeCompare(data: PlanningInput, pins?: WeekPartPins, run = runP
     const parsed = parseSpec(spec);
     const match = parsed.ok && 'match' in parsed.spec.params ? (parsed.spec.params.match as Matcher) : undefined;
     const test = match ? compileMatcher(match) : undefined;
-    // A dish saved without a part is matched in the part planning gives it.
-    const library = new Map(dishesWithParts(data.library, data.parts).map((c) => [c.id, c]));
+    const library = new Map(data.library.map((c) => [c.id, c]));
     const touches = (id: number) => {
       const c = library.get(id);
       return !!(test && c && matchesDish(test, c));

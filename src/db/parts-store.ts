@@ -1,10 +1,11 @@
 import { db } from '@/db/client';
 import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, legacyPartIds, type ConvertLookup } from '@/db/parts';
-import type { ComponentType, CurryCategory } from '@/types/component';
+import type { CurryCategory } from '@/types/component';
+import type { ConvertedPartKey } from '@/types/part';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 
-const partTypes = Object.keys(CONVERTED_PARTS) as ComponentType[];
+const partTypes = Object.keys(CONVERTED_PARTS) as ConvertedPartKey[];
 
 const byPosition = <T extends { position: number }>(rows: T[]) => [...rows].sort((a, b) => a.position - b.position);
 

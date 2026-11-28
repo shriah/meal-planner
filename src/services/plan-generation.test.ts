@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { is } from '@/planner';
 import { dayRule, defaultRules, exclusionRule, linkRule as buildLink, type RuleRecord } from '@/rules';
 import type { ComponentRecord } from '@/types/component';
-import type { LegacyPlanSlot, WeeklyPlan } from '@/types/plan';
+import type { WeeklyPlan } from '@/types/plan';
 import type { PartRecord } from '@/types/part';
 import { legacyPartIds } from '@/db/parts';
-import { upgradeSlot } from '@/db/plan-upgrade';
+import { upgradeSlot, type LegacyPlanSlot } from '@/db/plan-upgrade';
 import { diffPlans, explainPlan, missingDishIds, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
-import { capRecords, TEST_PART_RECORDS, withParts } from './test-input';
+import { capRecords, TEST_PART_RECORDS, withParts, TEST_PART } from './test-input';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
 // The converted parts, ids 1 to 4 (Base, Curry, Subzi, Extras), as link targets.
@@ -17,8 +17,7 @@ const LINK_TARGET = {
 } as const;
 const linkRule = (owner: { id: number; name: string }, link: Parameters<typeof buildLink>[1]) => buildLink(owner, link, TEST_RULE_PARTS.list);
 
-const dish = (id: number, name: string, componentType: string): ComponentRecord =>
-  ({ id, name, componentType, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' } as ComponentRecord);
+const dish = (id: number, name: string, type: keyof typeof TEST_PART): ComponentRecord => ({ id, name, part_id: TEST_PART[type], tags: {}, created_at: '' });
 
 const pulao = dish(1, 'Pulao', 'base');
 const input = (rules: RuleRecord[] = []): PlanningInput => withParts({ library: [pulao], categories: [], rules });
@@ -320,7 +319,7 @@ describe('planFromData without the curry cap rule', () => {
 describe('planFromData over a part beyond the converted four', () => {
   const DESSERT = 5;
   const parts: PartRecord[] = [...TEST_PART_RECORDS, { id: DESSERT, name: 'Dessert', position: 4, varied: false, created_at: '' }];
-  const payasam = { ...dish(40, 'Payasam', 'extra'), componentType: undefined, part_id: DESSERT } as ComponentRecord;
+  const payasam: ComponentRecord = { ...dish(40, 'Payasam', 'extra'), part_id: DESSERT };
   const library = [dish(1, 'Rice', 'base'), dish(2, 'Sambar', 'curry'), dish(3, 'Beans Poriyal', 'subzi'), payasam];
   const dinnerDessert: RuleRecord = {
     id: 1, name: 'Dinner has a Dessert', enabled: true, created_at: '',

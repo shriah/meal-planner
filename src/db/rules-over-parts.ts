@@ -4,7 +4,8 @@
 // dish of a higher part becomes a dish added when that dish is in the meal. Pure; nothing here reads the database.
 import { isLeaf, type Matcher, type PlannerPart } from '@/planner';
 import { defaultRules, RuleSpecSchema, type RuleSpecInput } from '@/rules';
-import type { ComponentType, CurryCategory } from '@/types/component';
+import type { CurryCategory } from '@/types/component';
+import type { ConvertedPartKey as ComponentType } from '@/types/part';
 import { defaultRules as legacyDefaultRules } from './legacy-rules';
 import { convertedValueIds, type LegacyParts } from './parts';
 import type { ConvertedTagGroupKey } from '@/types/tags';

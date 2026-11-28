@@ -8,7 +8,7 @@ import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
-import { legacyPartIds, withPart } from '@/db/parts';
+import { legacyPartIds } from '@/db/parts';
 import { mealDishIds } from './meal-order';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
@@ -75,8 +75,7 @@ function whereText(g: Justification['group']): string {
 function modelFromData(input: PlanningInput) {
   const { categories, rules, parts } = input;
   const legacy = legacyPartIds(parts);
-  // A dish saved by a path that gave it no part is placed by its type.
-  const library = input.library.map((c) => withPart(c, legacy));
+  const library = input.library;
   const known = {
     components: new Set(library.map((c) => c.id)),
     categories: new Set(categories.map((c) => c.id)),

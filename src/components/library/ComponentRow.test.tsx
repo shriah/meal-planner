@@ -60,8 +60,7 @@ describe('ComponentRow category and tags', () => {
       <ComponentRow
         component={{
           id: 1, name: 'Kulfi', part_id: dessert, category_id: cold,
-          tags: { [dietary.id]: [valueId(dietary, 'veg')], [region.id]: [valueId(region, 'north-indian')] },
-          dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '',
+          tags: { [dietary.id]: [valueId(dietary, 'veg')], [region.id]: [valueId(region, 'north-indian')] }, created_at: '',
         }}
         {...handlers}
       />,
@@ -77,7 +76,7 @@ describe('ComponentRow category and tags', () => {
     const dessert = await addPart('Dessert');
     render(
       <ComponentRow
-        component={{ id: 1, name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }}
+        component={{ id: 1, name: 'Kulfi', part_id: dessert, tags: {}, created_at: '' }}
         {...handlers}
         expanded
       />,
@@ -97,13 +96,8 @@ describe('ComponentRow curry compatibility summary', () => {
         component={{
           id: 1,
           name: 'Rasam',
-          componentType: 'extra',
-          part_id: P.extra,
-          extra_category_id: liquidId,
+          part_id: P.extra, tags: {},
           category_id: liquidId,
-          dietary_tags: ['veg'],
-          regional_tags: ['south-indian'],
-          occasion_tags: [],
           created_at: new Date().toISOString(),
         }}
         expanded={false}
@@ -130,10 +124,7 @@ describe('ComponentRow curry compatibility summary', () => {
         component={{
           id: 1,
           name: 'Sambar',
-          componentType: 'curry',
-          dietary_tags: ['veg'],
-          regional_tags: ['south-indian'],
-          occasion_tags: [],
+          part_id: P.curry, tags: {},
           created_at: new Date().toISOString(),
         }}
         expanded={false}
@@ -158,10 +149,7 @@ describe('ComponentRow curry compatibility summary', () => {
         component={{
           id: 1,
           name: 'Sambar',
-          componentType: 'curry',
-          dietary_tags: ['veg'],
-          regional_tags: ['south-indian'],
-          occasion_tags: [],
+          part_id: P.curry, tags: {},
           created_at: new Date().toISOString(),
         }}
         expanded={false}
@@ -194,10 +182,7 @@ describe('ComponentRow curry compatibility summary', () => {
         component={{
           id: 1,
           name: 'Tomato Curry',
-          componentType: 'curry',
-          dietary_tags: ['veg'],
-          regional_tags: ['south-indian'],
-          occasion_tags: [],
+          part_id: P.curry, tags: {},
           created_at: new Date().toISOString(),
         }}
         expanded={false}
@@ -222,10 +207,7 @@ describe('ComponentRow curry compatibility summary', () => {
         component={{
           id: 1,
           name: 'Any Base Curry',
-          componentType: 'curry',
-          dietary_tags: ['veg'],
-          regional_tags: ['south-indian'],
-          occasion_tags: [],
+          part_id: P.curry, tags: {},
           created_at: new Date().toISOString(),
         }}
         expanded={false}
@@ -247,10 +229,7 @@ describe('ComponentRow curry compatibility summary', () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     const curryId = await saveComponent(undefined, {
       name: 'Tomato Curry',
-      componentType: 'curry',
-      dietary_tags: ['veg'],
-      regional_tags: ['south-indian'],
-      occasion_tags: [],
+      part_id: P.curry, tags: {},
       created_at: new Date().toISOString(),
     }, {}, [{ kind: 'add', link: { mode: 'with', target: LINK_TARGET.base_category, values: [riceId], strength: 'always' } }]);
 
@@ -292,8 +271,7 @@ describe('ComponentRow curry compatibility summary', () => {
     ['rare', 'Rare'],
   ] as const)('shows a %s dish with a "%s" badge, and no badge for normal', async (frequency, label) => {
     const base = {
-      id: 1, name: 'Dal', componentType: 'curry' as const, dietary_tags: ['veg' as const], regional_tags: [],
-      occasion_tags: [], created_at: new Date().toISOString(),
+      id: 1, name: 'Dal', part_id: P.curry, tags: {}, created_at: new Date().toISOString(),
     };
     const handlers = { expanded: false, confirmingDelete: false, onExpand: () => {}, onCollapse: () => {}, onRequestDelete: () => {}, onCancelDelete: () => {}, onDelete: () => {} };
     const { rerender } = render(<ComponentRow component={{ ...base, frequency }} {...handlers} />);
@@ -307,8 +285,8 @@ describe('ComponentRow curry compatibility summary', () => {
 describe('ComponentTab library lookup', () => {
   it('renders 25 rows from one lookup', async () => {
     // Stored dishes are in their part (the tab lists a part's dishes).
-    const dish = (name: string, componentType: 'base' | 'curry') =>
-      ({ name, componentType, part_id: P[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+    const dish = (name: string, type: 'base' | 'curry') =>
+      ({ name, part_id: P[type], tags: {}, created_at: '' });
     const idliId = (await db.components.add(dish('Idli', 'base'))) as number;
     for (let i = 1; i <= 30; i++) {
       const id = (await db.components.add(dish(`Curry ${String(i).padStart(2, '0')}`, 'curry'))) as number;

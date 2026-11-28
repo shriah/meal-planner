@@ -1,6 +1,22 @@
 // Converts plans stored before v25 (base/curry/subzi/extras, locks by role) to plans by part and locks by dish.
 import type { LegacyParts } from './parts';
-import type { DishLocks, LegacyPlanSlot, MealKey, PlanSlot } from '@/types/plan';
+import type { DayOfWeek, DishLocks, MealKey, PlanSlot } from '@/types/plan';
+import type { MealSlot } from '@/types/preferences';
+
+/** A meal as plans stored it before v25 (one base, curry and subzi, many extras). For upgrades and tests of them. */
+export interface LegacyPlanSlot {
+  day: DayOfWeek;
+  meal_slot: MealSlot;
+  base_id: number;
+  curry_id?: number;
+  subzi_id?: number;
+  extra_ids: number[];
+}
+
+/** A week of meals as plans stored it before v25. */
+export interface LegacyWeeklyPlan {
+  slots: LegacyPlanSlot[];
+}
 
 /** A legacy meal by part. Every converted part is present, `[]` when it holds no dish. */
 export function upgradeSlot(s: LegacyPlanSlot, legacy: LegacyParts): PlanSlot {

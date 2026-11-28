@@ -1,11 +1,13 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
 import type { CategoryKind, CategoryRecord } from '@/types/category';
-import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type ComponentType, type CurryCategory } from '@/types/component';
+import { CURRY_CATEGORIES, type ComponentRecord, type CurryCategory } from '@/types/component';
+import { OLD_DISH_KEYS, type BaseType, type OldDish } from './old-dish';
+import type { ConvertedPartKey } from '@/types/part';
 import type { MealRecord } from '@/types/meal';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
-import type { DishLocks, LegacyWeeklyPlan, WeeklyPlan } from '@/types/plan';
-import { upgradeLocks, upgradeSlot } from './plan-upgrade';
+import type { DishLocks, WeeklyPlan } from '@/types/plan';
+import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, type ConvertLookup } from './parts';
@@ -60,7 +62,7 @@ export interface CategorySeedInput {
 
 // Pre-insert shapes: the migration fixture is plain data that has not been assigned ids by Dexie yet.
 // Before v15, components carried their own compatibility lists.
-type LegacyComponent = Omit<ComponentRecord, 'id' | 'occasion_tags'> & {
+type LegacyComponent = Omit<OldDish, 'id' | 'occasion_tags'> & {
   /** Before v16 these included calendar tags (`everyday`, `weekday`, `weekend`, `monday` …). */
   occasion_tags?: string[];
   compatible_base_category_ids?: number[];
@@ -728,7 +730,7 @@ db.version(12).stores({
     .equals('curry')
     .modify((component) => {
       component.compatible_base_category_ids = backfillLegacyCurryCompatibility(
-        component as ComponentRecord,
+        component as LegacyComponent,
         categoryLookup,
       );
     });
@@ -771,7 +773,7 @@ db.version(14).stores({
   notices: 'id',
 }).upgrade(async (tx) => {
   const categories: CategoryRecord[] = await tx.table('categories').toArray();
-  const components: ComponentRecord[] = await tx.table('components').toArray();
+  const components: OldDish[] = await tx.table('components').toArray();
   const oldRules: { id: number; name: string; enabled: boolean; compiled_filter: unknown; created_at: string }[] =
     await tx.table('rules').toArray();
   if (oldRules.length === 0) return;
@@ -783,7 +785,7 @@ db.version(14).stores({
       extraCategories: new Set(categories.filter((c) => c.kind === 'extra').map((c) => c.id)),
     },
     // Rows this old upgrade reads all have a type.
-    componentTypes: new Map(components.map((c) => [c.id, c.componentType as ComponentType])),
+    componentTypes: new Map(components.map((c) => [c.id, c.componentType as ConvertedPartKey])),
   };
   const converted: ConvertedRule[] = [];
   const dropped: DroppedRule[] = [];
@@ -873,7 +875,7 @@ db.version(16).stores({
   await tx.table('preferences').clear();
 
   const rules: LegacyRuleRecord[] = await rulesTable.toArray();
-  const names = new Map((await tx.table('components').toArray() as ComponentRecord[]).map((c) => [c.id, c.name]));
+  const names = new Map((await tx.table('components').toArray() as OldDish[]).map((c) => [c.id, c.name]));
   const owns = (id: number, template: string) => rules.some((r) => r.owner_component_id === id && r.spec.template === template);
 
   for (const rule of rules) {
@@ -984,7 +986,7 @@ db.version(19).stores({
 }).upgrade(async (tx) => {
   const rulesTable = tx.table('rules');
   const rules = (await rulesTable.toArray() as LegacyRuleRecord[]).sort((a, b) => a.id - b.id);
-  const components = new Map((await tx.table('components').toArray() as ComponentRecord[]).map((c) => [c.id, c]));
+  const components = new Map((await tx.table('components').toArray() as OldDish[]).map((c) => [c.id, c]));
   const baseCategories = new Set(
     (await tx.table('categories').toArray() as CategoryRecord[]).filter((c) => c.kind === 'base').map((c) => c.id),
   );
@@ -1088,7 +1090,7 @@ db.version(20).stores({
   const byKind = (kind: CategoryKind) => new Map([...categoryMap].filter(([id]) => kindOf.get(id) === kind));
   const maps: IdMaps = { component: new Map(), baseCategory: byKind('base'), extraCategory: byKind('extra') };
 
-  const components = (await tx.table('components').toArray() as ComponentRecord[]).map((c) => ({
+  const components = (await tx.table('components').toArray() as OldDish[]).map((c) => ({
     ...c,
     ...(c.base_category_id != null ? { base_category_id: maps.baseCategory.get(c.base_category_id) ?? c.base_category_id } : {}),
     ...(c.extra_category_id != null ? { extra_category_id: maps.extraCategory.get(c.extra_category_id) ?? c.extra_category_id } : {}),
@@ -1178,7 +1180,7 @@ db.version(21).stores({
   const converted = convertLibrary(
     {
       categories: await tx.table('categories').toArray() as CategoryRecord[],
-      components: await tx.table('components').toArray() as ComponentRecord[],
+      components: await tx.table('components').toArray() as OldDish[],
     },
     { parts, tagGroups },
   );
@@ -1272,7 +1274,7 @@ db.version(24).stores({
   if (rules.length === 0 || base === undefined || curry === undefined || subzi === undefined || extra === undefined) return;
   const legacy = { base, curry, subzi, extra };
 
-  const components = await tx.table('components').toArray() as ComponentRecord[];
+  const components = await tx.table('components').toArray() as OldDish[];
   const categories = await tx.table('categories').toArray() as CategoryRecord[];
   const curryCategories = new Map(categories.filter((c) => c.part_id === curry).map((c) => [c.id, c]));
   // A curry type's category: the one its curries were given (it may since have been renamed), else the one of its name.
@@ -1297,7 +1299,7 @@ db.version(24).stores({
     legacy,
     parts: parts.map(({ id, name, varied, legacy: l }) => ({ id, name, varied, ...(l && { legacy: l }) })),
     curryCategory,
-    partOf: new Map(components.map((c) => [c.id, c.part_id ?? legacy[c.componentType as ComponentType]])),
+    partOf: new Map(components.map((c) => [c.id, c.part_id ?? legacy[c.componentType as ConvertedPartKey]])),
   };
   const changed = rules.flatMap((rule) => {
     const out = convertRuleSpec(rule.spec, ctx, rule.default_key);
@@ -1331,7 +1333,7 @@ db.version(25).stores({
   // Dishes first: only those with no part, and only the fields they lack.
   const groups = await tx.table('tag_groups').toArray() as TagGroupRecord[];
   const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => groups.find((g) => g.legacy === k);
-  const partless = (await tx.table('components').toArray() as ComponentRecord[]).filter((c) => c.part_id == null && c.componentType !== undefined && c.componentType in legacy);
+  const partless = (await tx.table('components').toArray() as OldDish[]).filter((c) => c.part_id == null && c.componentType !== undefined && c.componentType in legacy);
   if (partless.length && CONVERTED_TAG_GROUP_KEYS.every((k) => groupOf(k))) {
     const categories = await tx.table('categories').toArray() as CategoryRecord[];
     const lookup: ConvertLookup = {
@@ -1382,7 +1384,7 @@ db.version(26).stores({
 }).upgrade(async (tx) => {
   // A dish saved without a part takes the part whose `legacy` marker is its type (as `withPart` does); none, none.
   const parts = await tx.table('parts').toArray() as PartRecord[];
-  const partOf = new Map((await tx.table('components').toArray() as ComponentRecord[]).map((c) => [
+  const partOf = new Map((await tx.table('components').toArray() as OldDish[]).map((c) => [
     c.id, c.part_id ?? (c.componentType === undefined ? undefined : parts.find((p) => p.legacy === c.componentType)?.id),
   ]));
   const extras = await tx.table('meal_extras').toArray() as LegacyMealExtra[];
@@ -1431,4 +1433,63 @@ db.version(27).stores({
   }
 });
 
-export { db, normalizeComponentCategoryRefs };
+// v28: a dish keeps only its part, category and tags; the old fields (component type, base and extra categories, curry
+// type, the four tag lists) are dropped, and with them their indexes. A dish still missing its part or tags is
+// converted first, as v25 did; its part, category and tags are only ever filled in, never overwritten. A dish that
+// cannot be given a part (no converted parts, or a type that is not one of them) is left exactly as it was. Rules that
+// still name an old field (ones v24 or v27 could not rewrite) are left too: `compileRules` names and skips them.
+db.version(28).stores({
+  categories: '++id, kind, name, part_id',
+  components: '++id, part_id, category_id',
+  meals: '++id',
+  meal_extras: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+}).upgrade(async (tx) => {
+  const old = (await tx.table('components').toArray() as OldDish[]).filter((c) => OLD_DISH_KEYS.some((k) => k in c));
+  if (old.length === 0) return;
+
+  // The converter's lookup, as v25 built it; undefined when the library lacks a converted part or tag group.
+  const parts = await tx.table('parts').toArray() as PartRecord[];
+  const groups = await tx.table('tag_groups').toArray() as TagGroupRecord[];
+  const partOf = (t: ConvertedPartKey) => parts.find((p) => p.legacy === t)?.id;
+  const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => groups.find((g) => g.legacy === k);
+  const [base, curry, subzi, extra] = (['base', 'curry', 'subzi', 'extra'] as const).map(partOf);
+  let lookup: ConvertLookup | undefined;
+  if (base !== undefined && curry !== undefined && subzi !== undefined && extra !== undefined && CONVERTED_TAG_GROUP_KEYS.every((k) => groupOf(k))) {
+    const categories = await tx.table('categories').toArray() as CategoryRecord[];
+    lookup = {
+      parts: { base, curry, subzi, extra },
+      curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as CurryCategory, c.id])),
+      knownCategories: new Set(categories.map((c) => c.id)),
+      tagGroups: Object.fromEntries(
+        CONVERTED_TAG_GROUP_KEYS.map((k) => [k, { id: groupOf(k)!.id, valueId: new Map(groupOf(k)!.values.map((v) => [v.name, v.id])) }]),
+      ) as ConvertLookup['tagGroups'],
+    };
+  }
+
+  const rows = old.flatMap((c) => {
+    if (c.part_id != null && c.tags != null) return [{ ...c, part_id: c.part_id, tags: c.tags }];
+    if (!lookup || c.componentType === undefined || !(c.componentType in lookup.parts)) return [];
+    const converted = convertDish(c, lookup);
+    return [{
+      ...c,
+      part_id: c.part_id ?? converted.part_id,
+      ...(c.category_id === undefined && converted.category_id !== undefined ? { category_id: converted.category_id } : {}),
+      tags: c.tags ?? converted.tags,
+    }];
+  });
+  // Every other field a row holds (beyond the ones a dish has today) is kept; only the old ones go.
+  await tx.table('components').bulkPut(rows.map((c) => {
+    const kept: Record<string, unknown> = { ...c };
+    for (const k of OLD_DISH_KEYS) delete kept[k];
+    return kept;
+  }));
+});
+
+export { db };

@@ -48,7 +48,7 @@ describe('PartsManager', () => {
   it('gives the dish count as the reason a part with dishes cannot be deleted, and deletes an empty one', async () => {
     const dessert = await addPart('Dessert');
     await addPart('Drinks');
-    await db.components.add({ name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+    await db.components.add({ name: 'Kulfi', part_id: dessert, tags: {}, created_at: '' });
     render(<PartsManager />);
     const sheet = await open();
 

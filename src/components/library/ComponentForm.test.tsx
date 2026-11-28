@@ -12,7 +12,6 @@ import { addCategory, deleteCategory, renameCategory } from '@/services/category
 import { capRules, readLink as readLinkOver, linkRule as buildLink, pairingCategories, pairingRule as buildPairing, ruleDays, ruleMeals, type DishLink, type LinkKind, type RuleRecord } from '@/rules';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import type { ComponentType } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import * as foodDb from '@/services/food-db';
 import { movePart } from '@/services/parts-edit';
@@ -25,6 +24,8 @@ import { dayRule, mealRule } from '@/rules';
 // The stored parts and the converted part of each type; a link target names a part and its dishes or categories.
 let PARTS: PartRecord[] = [];
 let P: LegacyParts;
+/** A converted part, by the old type it was made from. */
+type ComponentType = keyof LegacyParts;
 const to = (type: ComponentType, kind: LinkKind) => ({ part: P[type], kind });
 const readLink = (rule: Pick<RuleRecord, 'spec'>) => readLinkOver(rule, PARTS);
 const linkRule = (owner: { id: number; name: string }, link: Parameters<typeof buildLink>[1]) => buildLink(owner, link, PARTS);

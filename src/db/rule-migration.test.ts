@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID } from '@/db/client';
 import { all, compileMatcher, is, matcherFields, not, oneOf, type ComponentLike, type Matcher } from '@/planner';
 import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, legacyPartIds } from '@/db/parts';
+import { OLD_DISH_KEYS } from '@/db/old-dish';
 import { runSeed } from '@/db/seed';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
@@ -21,6 +22,12 @@ const V13_STORES = {
   preferences: 'id',
   active_plan: 'id',
 };
+
+/** The Occasion tag names a dish holds (the old occasion tags, as v21 made them tags): dishes keep no old list since v28. */
+async function occasionTags() {
+  const group = (await db.tag_groups.toArray()).find((g) => g.legacy === 'occasion')!;
+  return { of: (c: { tags?: Record<number, number[]> } | undefined) => (c?.tags?.[group.id] ?? []).map((id) => group.values.find((v) => v.id === id)!.name) };
+}
 
 const oldRule = (name: string, compiled_filter: unknown, enabled = true) =>
   ({ name, enabled, compiled_filter, created_at: '2026-01-01T00:00:00.000Z' });
@@ -124,8 +131,10 @@ describe('v14 rule migration', () => {
       }],
     ]);
     const [puri, upma] = await db.components.bulkGet([pooriId, weekdayId]);
-    expect(puri?.occasion_tags).toEqual(['festive']);
-    expect(upma?.occasion_tags).toEqual([]);
+    // The occasion tags left after v16 are what v21 made tags of (v28 then drops the old list).
+    const occasion = await occasionTags();
+    expect(occasion.of(puri)).toEqual(['festive']);
+    expect(occasion.of(upma)).toEqual([]);
     expect(rules.every((r) => RuleSpecSchema.safeParse(r.spec).success)).toBe(true);
     for (const c of await db.components.bulkGet([sambarId, rasamId, anyId, subziId, anySubziId, papadId])) {
       expect(c).not.toHaveProperty('compatible_base_category_ids');
@@ -177,8 +186,9 @@ describe('v14 rule migration', () => {
     for (const r of defaultRules({ breakfast: 1, lunch: 4, dinner: 2 })) expect(names).toContain(r.name);
     expect(await db.preferences.count()).toBe(0);
     expect(rules.every((r) => RuleSpecSchema.safeParse(r.spec).success)).toBe(true);
+    const occasion = await occasionTags();
     for (const c of await db.components.toArray()) {
-      expect(c.occasion_tags, c.name).toEqual(c.name === 'Puri' ? ['festive'] : []);
+      expect(occasion.of(c), c.name).toEqual(c.name === 'Puri' ? ['festive'] : []);
       expect(c).not.toHaveProperty('incompatible_curry_categories');
     }
   });
@@ -385,7 +395,8 @@ describe('v14 rule migration', () => {
     await db.open();
 
     expect((await db.categories.toArray()).map((c) => c.id)).toEqual([1, 2]);
-    expect((await db.components.toArray()).map((c) => [c.id, c.base_category_id ?? c.extra_category_id ?? null])).toEqual([[1, 1], [2, null], [3, 2]]);
+    // The base and extra category each kept dish points at, as v21 made its category of them.
+    expect((await db.components.toArray()).map((c) => [c.id, c.category_id ?? null])).toEqual([[1, 1], [2, null], [3, 2]]);
     const rules = await db.rules.toArray();
     // The kept Sambar keeps its own served-with link; the copy's identical one is dropped.
     expect(rules.filter((r) => r.owner_component_id === 2).map((r) => newReadLink(r, TODAY_PARTS))).toEqual([{ mode: 'serve', target: { part: PART.base, kind: 'dish' }, values: [1], strength: 'always' }]);
@@ -908,11 +919,13 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
     const dishes = await db.components.orderBy('id').toArray();
     const valueId = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number], name: string) => CONVERTED_TAG_GROUPS[k].values.indexOf(name as never) + 1;
     const group = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => CONVERTED_TAG_GROUP_KEYS.indexOf(k) + 1;
+    // v28 then drops the old fields every dish was stored with.
+    const withoutOld = (c: object) => Object.fromEntries(Object.entries(c).filter(([k]) => !(OLD_DISH_KEYS as readonly string[]).includes(k)));
     expect(dishes[1]).toEqual({
-      ...COMPONENTS[1], part_id: 2, category_id: 3,
+      ...withoutOld(COMPONENTS[1]), part_id: 2, category_id: 3,
       tags: { [group('dietary')]: [valueId('dietary', 'veg')], [group('protein')]: [valueId('protein', 'dal')], [group('regional')]: [valueId('regional', 'north-indian')], [group('occasion')]: [] },
     });
-    expect([dishes[0], ...dishes.slice(2)]).toEqual([COMPONENTS[0], ...COMPONENTS.slice(2)]);
+    expect([dishes[0], ...dishes.slice(2)]).toEqual([COMPONENTS[0], ...COMPONENTS.slice(2)].map(withoutOld));
   });
 
   it('opens a never-seeded database with no plans unchanged', async () => {
@@ -1232,6 +1245,102 @@ describe('v27 stored rules match tags instead of the old tag fields', () => {
 
     const rules = await db.rules.orderBy('id').toArray();
     expect(matchersOf(rules[0])[0][1]).toEqual(all(is('tags', '21:1'), not(oneOf('tags', ['23:1', '23:3']))));
+  });
+});
+
+// v27 changed no stores, so v27 has v26's.
+const V27_STORES = V26_STORES;
+
+describe('v28 dishes keep only their part, category and tags', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+    { id: 5, name: 'Dessert', position: 4, varied: true, created_at: now },
+  ];
+  const GROUPS = CONVERTED_TAG_GROUP_KEYS.map((k, i) => {
+    const { name, position, multiple, values } = CONVERTED_TAG_GROUPS[k];
+    return { id: i + 1, name, position, multiple, values: values.map((v, j) => ({ id: j + 1, name: v })), legacy: k, created_at: now };
+  });
+  const CATEGORIES = [
+    { id: 1, kind: 'base', name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, kind: 'extra', name: 'liquid', part_id: 4, created_at: now },
+    { id: 3, kind: 'curry', name: 'lentil', part_id: 2, created_at: now },
+    { id: 4, name: 'Halwa', part_id: 5, created_at: now },
+  ];
+  const old = (componentType: string, more: object) =>
+    ({ componentType, dietary_tags: ['veg'], regional_tags: ['south-indian'], occasion_tags: [], created_at: now, ...more });
+  const COMPONENTS = [
+    // Converted: old fields beside the new ones, which agree.
+    { id: 10, name: 'Rice', ...old('base', { base_category_id: 1, base_type: 'rice-based', part_id: 1, category_id: 1, tags: { 1: [1], 2: [], 3: [1], 4: [] }, frequency: 'frequent', notes: 'daily' }) },
+    { id: 11, name: 'Rasam', ...old('extra', { extra_category_id: 2, extra_category: 'liquid', protein_tag: 'none', part_id: 4, category_id: 2, tags: { 1: [1], 2: [7], 3: [1], 4: [] } }) },
+    // Moved to Subzi and retagged after conversion: its old fields disagree, and the new ones are kept as they are.
+    { id: 12, name: 'Dal fry', ...old('curry', { curry_category: 'lentil', protein_tag: 'dal', part_id: 3, category_id: null, tags: { 1: [2] } }) },
+    // Saved with no part (and no category or tags): converted from its old fields first, as v25 did.
+    { id: 13, name: 'Dal tadka', ...old('curry', { curry_category: 'lentil', protein_tag: 'dal', regional_tags: ['north-indian'] }) },
+    // Made in a part of the user's own: it never had the old fields.
+    { id: 14, name: 'Sooji halwa', part_id: 5, category_id: 4, tags: { 1: [1] }, created_at: now },
+  ];
+  const EXPECTED = [
+    { id: 10, name: 'Rice', part_id: 1, category_id: 1, tags: { 1: [1], 2: [], 3: [1], 4: [] }, frequency: 'frequent', notes: 'daily', created_at: now },
+    { id: 11, name: 'Rasam', part_id: 4, category_id: 2, tags: { 1: [1], 2: [7], 3: [1], 4: [] }, created_at: now },
+    { id: 12, name: 'Dal fry', part_id: 3, category_id: null, tags: { 1: [2] }, created_at: now },
+    { id: 13, name: 'Dal tadka', part_id: 2, category_id: 3, tags: { 1: [1], 2: [6], 3: [2], 4: [] }, created_at: now },
+    { id: 14, name: 'Sooji halwa', part_id: 5, category_id: 4, tags: { 1: [1] }, created_at: now },
+  ];
+
+  async function openAt(version: 24 | 25 | 27, components: object[] = COMPONENTS) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v = new Dexie('FoodPlannerDB');
+    v.version(version).stores(version === 27 ? V27_STORES : V25_STORES);
+    await v.open();
+    await v.table('parts').bulkAdd(PARTS);
+    await v.table('tag_groups').bulkAdd(GROUPS);
+    await v.table('categories').bulkAdd(CATEGORIES);
+    await v.table('components').bulkAdd(components);
+    v.close();
+    await db.open();
+  }
+
+  it('strips the old fields from every dish, keeping part, category and tags as stored', async () => {
+    await openAt(27);
+
+    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+  });
+
+  it('changes nothing on a second open', async () => {
+    await openAt(27);
+    const once = JSON.stringify(await db.components.orderBy('id').toArray());
+    db.close();
+
+    await db.open();
+
+    expect(JSON.stringify(await db.components.orderBy('id').toArray())).toBe(once);
+  });
+
+  it('upgrades a v24 and a v25 database to the same dishes', async () => {
+    await openAt(24);
+    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+
+    await openAt(25);
+    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+  });
+
+  it('leaves a dish it cannot give a part exactly as it was', async () => {
+    const lost = { id: 15, name: 'Mystery', ...old('dessert', {}) };
+    await openAt(27, [...COMPONENTS, lost]);
+
+    expect(await db.components.get(15)).toEqual(lost);
+  });
+
+  it('drops the indexes on the old fields', async () => {
+    await openAt(27);
+
+    expect(db.components.schema.indexes.map((i) => i.name).sort()).toEqual(['category_id', 'part_id']);
   });
 });
 

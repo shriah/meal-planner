@@ -3,7 +3,7 @@
 import { CASE_PARTS, caseLink, caseLookup } from './library';
 import type { CategoryRecord } from '@/types/category';
 import { materializePooriSeed, materializeSeedComponents, type SeedCategoryLookup } from '@/db/seed-data';
-import { convertDish, legacyPartIds } from '@/db/parts';
+import { convertDish, legacyPartIds, storedDish } from '@/db/parts';
 import type { ComponentLike } from '@/planner';
 import { capRules, compileRules, defaultRules, partsOfDishes, type RuleRecord } from '@/rules';
 
@@ -17,7 +17,7 @@ const CATEGORIES: CategoryRecord[] = [...Object.values(CAT.base), ...Object.valu
 export function seededLibrary(): ComponentLike[] {
   const lookup = caseLookup(CATEGORIES);
   return [...materializeSeedComponents(CAT), materializePooriSeed(CAT)].map((c, i) =>
-    convertDish({ ...c, id: 100 + i, frequency: i % 7 === 0 ? 'frequent' : i % 11 === 0 ? 'rare' : 'normal' }, lookup));
+    storedDish(convertDish({ ...c, id: 100 + i, frequency: i % 7 === 0 ? 'frequent' : i % 11 === 0 ? 'rare' : 'normal' }, lookup)));
 }
 
 export function seedDish(lib: ComponentLike[], name: string): ComponentLike {

@@ -1,8 +1,6 @@
+import type { BaseType, ExtraCategory, OldDish } from './old-dish';
 import type {
-  ComponentRecord,
-  BaseType,
   CurryCategory,
-  ExtraCategory,
   DietaryTag,
   ProteinTag,
   RegionalTag,
@@ -90,7 +88,7 @@ function makeBase(
     regional_tags: RegionalTag[];
     occasion_tags: SeedOccasionTag[];
   },
-): Omit<ComponentRecord, 'id'> {
+): Omit<OldDish, 'id'> {
   return {
     name,
     componentType: 'base',
@@ -112,7 +110,7 @@ function makeCurry(
     occasion_tags: SeedOccasionTag[];
     curry_category?: CurryCategory;
   },
-): Omit<ComponentRecord, 'id'> {
+): Omit<OldDish, 'id'> {
   return {
     name,
     componentType: 'curry',
@@ -133,7 +131,7 @@ function makeSubzi(
     regional_tags: RegionalTag[];
     occasion_tags: SeedOccasionTag[];
   },
-): Omit<ComponentRecord, 'id'> {
+): Omit<OldDish, 'id'> {
   return {
     name,
     componentType: 'subzi',
@@ -154,7 +152,7 @@ function makeExtra(
     regional_tags: RegionalTag[];
     occasion_tags: SeedOccasionTag[];
   },
-): Omit<ComponentRecord, 'id'> {
+): Omit<OldDish, 'id'> {
   return {
     name,
     componentType: 'extra',
@@ -168,9 +166,9 @@ function makeExtra(
 }
 
 function applySeedCategoryIds(
-  component: Omit<ComponentRecord, 'id'>,
+  component: Omit<OldDish, 'id'>,
   categoryLookup: SeedCategoryLookup,
-): Omit<ComponentRecord, 'id'> {
+): Omit<OldDish, 'id'> {
   if (component.componentType === 'base' && component.base_type) {
     return {
       ...component,
@@ -904,7 +902,7 @@ const gulabJamun = makeExtra(
 
 // ─── Exported seed arrays ─────────────────────────────────────────────────────
 
-export const SEED_COMPONENTS: Omit<ComponentRecord, 'id'>[] = [
+export const SEED_COMPONENTS: Omit<OldDish, 'id'>[] = [
   // Bases (rice-based)
   plainRice,
   basmatiRice,
@@ -999,11 +997,11 @@ export const SEED_COMPONENTS: Omit<ComponentRecord, 'id'>[] = [
   gulabJamun,
 ];
 
-export function materializeSeedComponents(categoryLookup: SeedCategoryLookup): Omit<ComponentRecord, 'id'>[] {
+export function materializeSeedComponents(categoryLookup: SeedCategoryLookup): Omit<OldDish, 'id'>[] {
   return SEED_COMPONENTS.map((component) => applySeedCategoryIds(component, categoryLookup));
 }
 
-export function materializePooriSeed(categoryLookup: SeedCategoryLookup): Omit<ComponentRecord, 'id'> {
+export function materializePooriSeed(categoryLookup: SeedCategoryLookup): Omit<OldDish, 'id'> {
   return applySeedCategoryIds(POORI_SEED, categoryLookup);
 }
 

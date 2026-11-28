@@ -2,7 +2,8 @@
 // every `role` and `componentType` leaf is rewritten to a `part` leaf. Conversion only; stored rules are not changed.
 import type { Constraint, Matcher, PlannerPart } from '@/planner';
 import { isLeaf } from '@/planner';
-import type { ComponentType } from '@/types/component';
+/** A converted part, by the old component type it was made from (`PlannerPart.legacy`). */
+type ComponentType = NonNullable<PlannerPart['legacy']>;
 import type { Names } from './describe';
 
 /** The part id of each component type (same shape as `LegacyParts` in `src/db/parts.ts`). */

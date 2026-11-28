@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { upgradeLocks, upgradeSlot } from './plan-upgrade';
-import type { LegacyPlanSlot } from '@/types/plan';
+import { upgradeLocks, upgradeSlot, type LegacyPlanSlot } from './plan-upgrade';
 
 const LEGACY = { base: 1, curry: 2, subzi: 3, extra: 4 };
 const slot = (more: Partial<LegacyPlanSlot> = {}): LegacyPlanSlot =>

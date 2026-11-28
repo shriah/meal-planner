@@ -5,9 +5,9 @@ import { capRules, linkRule as buildLink } from '@/rules';
 import { legacyPartIds as legacyPartIds, type LegacyParts } from '@/db/parts';
 import { usePlanStore } from './plan-store';
 import { saveActivePlan, saveWeekPlan } from '@/services/plan-db';
-import { fromLegacySlot, toLegacySlot } from '@/services/legacy-slots';
+import { upgradeSlot, type LegacyPlanSlot, type LegacyWeeklyPlan } from '@/db/plan-upgrade';
 import { getISOWeekStart, addWeeks } from '@/services/week-utils';
-import type { LegacyPlanSlot, LegacyWeeklyPlan, PlanSlot, WeeklyPlan } from '@/types/plan';
+import type { PlanSlot, WeeklyPlan } from '@/types/plan';
 import * as planningService from '@/services/planning';
 import { getParts } from '@/services/parts-db';
 import { movePart } from '@/services/parts-edit';
@@ -28,10 +28,22 @@ const linkRule = async (owner: { id: number; name: string }, link: Parameters<ty
 /** The converted parts as stored (read in beforeEach). */
 let P: LegacyParts;
 /** A legacy week by the stored parts, as the store holds it. */
-const toPartPlan = (plan: LegacyWeeklyPlan, parts: LegacyParts): WeeklyPlan => ({ slots: plan.slots.map((s) => fromLegacySlot(s, parts)) });
+const toPartPlan = (plan: LegacyWeeklyPlan, parts: LegacyParts): WeeklyPlan => ({ slots: plan.slots.map((s) => upgradeSlot(s, parts)) });
 const byPart = async (plan: LegacyWeeklyPlan): Promise<WeeklyPlan> => toPartPlan(plan, legacyPartIds(await db.parts.toArray()));
-/** A meal by part, read back as a legacy meal to compare. */
-const legacy = (s: PlanSlot): LegacyPlanSlot => toLegacySlot(s, P);
+/** A meal by part, read back as a legacy meal to compare: one dish in Base, Curry and Subzi, the extras listed. */
+function legacy(s: PlanSlot): LegacyPlanSlot {
+  const one = (part: number) => {
+    const ids = s.parts[part] ?? [];
+    if (ids.length > 1) throw new Error(`part ${part} holds ${ids.length} dishes`);
+    return ids[0];
+  };
+  const curry = one(P.curry);
+  const subzi = one(P.subzi);
+  return {
+    day: s.day, meal_slot: s.meal_slot, base_id: one(P.base)!,
+    ...(curry !== undefined && { curry_id: curry }), ...(subzi !== undefined && { subzi_id: subzi }), extra_ids: [...(s.parts[P.extra] ?? [])],
+  };
+}
 
 function legacyPlan(): LegacyWeeklyPlan {
   const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
@@ -49,7 +61,7 @@ function legacyPlan(): LegacyWeeklyPlan {
 }
 
 /** Rice, dish 1, as a stored base, so a lock on it can be kept. */
-const storeRice = () => db.components.put({ id: 1, name: 'Rice', componentType: 'base', dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+const storeRice = () => db.components.put({ id: 1, name: 'Rice', part_id: P.base, tags: {}, created_at: '' });
 
 /** Every meal Rice (dish 1) alone, by part. */
 const makePlan = (): WeeklyPlan => toPartPlan(legacyPlan(), P);
@@ -150,7 +162,7 @@ describe('plan-store', () => {
     // Rice (1) and Idli (3) are both bases; the stored lock holds both in Monday breakfast, and dish 99 is gone.
     async function storeTwoBaseLocks() {
       await db.components.clear();
-      const dish = (id: number, name: string, componentType: 'base' | 'curry') => ({ id, name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+      const dish = (id: number, name: string, componentType: 'base' | 'curry') => ({ id, name, part_id: P[componentType], tags: {}, created_at: '' });
       await db.components.bulkAdd([dish(1, 'Rice', 'base'), dish(3, 'Idli', 'base')]);
       return { 'monday-breakfast': [1, 3], 'monday-lunch': [99] };
     }
@@ -259,7 +271,7 @@ describe('plan-store', () => {
     for (const cap of capRules((await db.parts.toArray()).sort((x, y) => x.position - y.position))) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
     const now = '';
     const add = async (name: string, componentType: 'base' | 'curry' | 'extra') =>
-      await db.components.add({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: now }) as number;
+      await db.components.add({ name, part_id: P[componentType], tags: {}, created_at: now }) as number;
     const rice = await add('Rice', 'base');
     const idli = await add('Idli', 'base');
     const dal = await add('Dal', 'curry');
@@ -296,7 +308,7 @@ describe('plan-store', () => {
     async function setup() {
       const now = '';
       const add = async (name: string, componentType: 'base' | 'curry' | 'extra') =>
-        await db.components.add({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: now }) as number;
+        await db.components.add({ name, part_id: P[componentType], tags: {}, created_at: now }) as number;
       const ids = {
         rice: await add('Rice', 'base'), idli: await add('Idli', 'base'),
         dal: await add('Dal', 'curry'), sambar: await add('Sambar', 'curry'), rasam: await add('Rasam', 'curry'), kootu: await add('Kootu', 'curry'),
@@ -365,7 +377,7 @@ describe('plan-store', () => {
     it('after the parts are reordered, a swap leaves the meal with a dish of the new first part', async () => {
       const { ids } = await setup();
       // Subzi moves to the top; no stored meal holds a subzi, so the re-plan must choose one.
-      const bhindi = await db.components.add({ name: 'Bhindi', componentType: 'subzi', dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }) as number;
+      const bhindi = await db.components.add({ name: 'Bhindi', part_id: P.subzi, tags: {}, created_at: '' }) as number;
       const order = (await getParts()).map((p) => p.id);
       await movePart(P.subzi, 0);
       try {
@@ -468,7 +480,7 @@ describe('plan-store', () => {
   /** Base 1 and the incompatible curry 999 as stored dishes: a lock on a dish that is gone is dropped. */
   const storeLockedDishes = async () => {
     await db.components.clear();
-    const dish = (id: number, name: string, componentType: 'base' | 'curry') => ({ id, name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+    const dish = (id: number, name: string, componentType: 'base' | 'curry') => ({ id, name, part_id: P[componentType], tags: {}, created_at: '' });
     await db.components.bulkAdd([dish(1, 'Rice', 'base'), dish(999, 'Incompatible curry', 'curry')]);
   };
 
@@ -578,7 +590,7 @@ describe('week navigation', () => {
       await db.components.clear();
       await db.rules.clear();
       const add = async (name: string, componentType: 'base' | 'curry') =>
-        await db.components.add({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }) as number;
+        await db.components.add({ name, part_id: P[componentType], tags: {}, created_at: '' }) as number;
       const rice = await add('Rice', 'base');
       const pongal = await add('Pongal', 'base');
       const sambar = await add('Sambar', 'curry');

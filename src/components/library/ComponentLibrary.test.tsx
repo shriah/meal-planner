@@ -27,8 +27,8 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-const dish = (name: string, componentType: 'base' | 'curry') =>
-  ({ name, componentType, part_id: P[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+const dish = (name: string, type: 'base' | 'curry') =>
+  ({ name, part_id: P[type], tags: {}, created_at: '' });
 
 describe('ComponentLibrary deep link', () => {
   it('opens the tab of the dish named in the URL hash and expands it', async () => {
@@ -57,7 +57,7 @@ describe('ComponentLibrary deep link', () => {
 
   it('opens the part of a dish in a part the user made', async () => {
     const dessert = await addPart('Dessert');
-    const kulfi = (await db.components.add({ name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' })) as number;
+    const kulfi = (await db.components.add({ name: 'Kulfi', part_id: dessert, tags: {}, created_at: '' })) as number;
     window.location.hash = `#dish-${kulfi}`;
     render(<ComponentLibrary />);
 
@@ -169,7 +169,7 @@ describe('ComponentLibrary by part', () => {
 
   it('shows a tab per part, in part order, with a Dessert tab for a part the user made', async () => {
     const dessert = await addPart('Dessert');
-    await db.components.add({ name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+    await db.components.add({ name: 'Kulfi', part_id: dessert, tags: {}, created_at: '' });
     render(<ComponentLibrary />);
 
     await waitFor(() => expect(tabNames()).toEqual(['Base', 'Curry', 'Subzi', 'Extras', 'Dessert']));

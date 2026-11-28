@@ -1,6 +1,5 @@
 // Local, no-LLM retrieval: picks the small slice of the user's data relevant to a chat message.
 import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
-import { dishesWithParts } from '@/db/parts';
 import type { PlanningInput } from '@/services/plan-generation';
 import type { ComponentRecord } from '@/types/component';
 import type { WeeklyPlan } from '@/types/plan';
@@ -115,7 +114,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     .filter((x) => x.k >= 0)
     .sort((a, b) => a.k - b.k);
 
-  const dishes = dishesWithParts(matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => c), data.parts).map((c) => ({ id: c.id, name: c.name, part: partName(data, c.part_id) }));
+  const dishes = matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => c).map((c) => ({ id: c.id, name: c.name, part: partName(data, c.part_id) }));
   const rules = matchedRules.slice(0, MAX_LIST_ITEMS).map(({ r }) => {
     const parsed = parseSpec(r.spec);
     return {
