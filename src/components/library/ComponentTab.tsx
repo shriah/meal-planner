@@ -62,8 +62,8 @@ function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
 
   const filtered = useMemo(() => {
     const byTags = filterComponents(components ?? [], searchText, activeTags)
-    return isFirstPart && activeMeal ? byTags.filter(c => allowedMealsOf(c, rules).includes(activeMeal)) : byTags
-  }, [isFirstPart, components, rules, searchText, activeTags, activeMeal])
+    return isFirstPart && activeMeal ? byTags.filter(c => allowedMealsOf(c, rules, parts).includes(activeMeal)) : byTags
+  }, [isFirstPart, components, rules, parts, searchText, activeTags, activeMeal])
 
   const lastPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1)
   const currentPage = Math.min(page, lastPage)

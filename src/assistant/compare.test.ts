@@ -54,6 +54,13 @@ describe('makeCompare', () => {
     expect(calls[1].input.rules).toEqual([...data.rules, expect.objectContaining({ id: -1, enabled: true, name: 'No paneer' })]);
   });
 
+  it('marks a dish as touched by a stored-style rule still naming its component type', async () => {
+    const c = await makeCompare(data, undefined, run)(exclude(is('componentType', 'curry')), 'No curry');
+    const removed = c.changes.filter((x) => x.before.includes('Paneer') && !x.after.includes('Paneer'));
+    expect(removed.length).toBeGreaterThan(0);
+    expect(removed.every((x) => x.touchedByRule)).toBe(true);
+  });
+
   it('marks a dish as touched by a rule over its part', async () => {
     // The draft names the Curry part (id 2).
     const c = await makeCompare(data, undefined, run)(exclude(is('part', 2)), 'No curry');

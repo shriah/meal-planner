@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { all, is, TRUE } from '@/planner';
+import { all, is, oneOf, TRUE } from '@/planner';
+import { TEST_RULE_PARTS } from './test-parts';
 import { categoryChoices, newSpec, type FormContext, previewMatches, TEMPLATE_FORMS, validateDraft, type StoredDish } from './form';
 import { RuleSpecSchema, TEMPLATE_IDS } from './templates';
 
@@ -73,6 +74,18 @@ describe('rule forms', () => {
     expect(previewMatches(is('part', 4), lib).map((c) => c.name)).toEqual(['Fish Fry']);
     // A stored rule's old field matches no dish: dishes no longer have it.
     expect(previewMatches(is('protein_tag', 'fish'), lib)).toEqual([]);
+  });
+
+  it('previews a stored rule still naming a component type as planning reads it, over the parts', () => {
+    const lib = [
+      { id: 1, name: 'Rice', part_id: 1, tags: {} },
+      { id: 2, name: 'Dal', part_id: 2, tags: {} },
+      { id: 3, name: 'Fry', part_id: 4, tags: {} },
+    ] satisfies StoredDish[];
+    expect(previewMatches(is('componentType', 'curry'), lib, TEST_RULE_PARTS.list).map((c) => c.name)).toEqual(['Dal']);
+    expect(previewMatches(oneOf('role', ['base', 'extra']), lib, TEST_RULE_PARTS.list).map((c) => c.name)).toEqual(['Rice', 'Fry']);
+    // Once a converted part is deleted the rule is not planned (it is named instead), so it previews no dish.
+    expect(previewMatches(is('componentType', 'curry'), lib, TEST_RULE_PARTS.list.filter((p) => p.legacy !== 'subzi'))).toEqual([]);
   });
 
   describe('a new rule on the converted parts', () => {

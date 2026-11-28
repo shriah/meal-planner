@@ -1,6 +1,7 @@
 // Form metadata for rule templates, draft validation, and match previews. Lets any UI render
 // an editor for every template without template-specific code.
-import { compileMatcher, TRUE, type ComponentLike, type Matcher, type MatchFn } from '@/planner';
+import { compileMatcher, TRUE, type ComponentLike, type Matcher, type MatchFn, type PlannerPart } from '@/planner';
+import { matcherOverParts, rulePartsOf } from './legacy-parts';
 import { fromMatcher, groupProblems } from './conditions';
 import { RuleSpecSchema, type RuleSpec, type RuleSpecInput, type TemplateId } from './templates';
 
@@ -246,8 +247,13 @@ export type StoredDish = ComponentLike;
 export const matchesDish = (test: MatchFn, c: StoredDish): boolean =>
   test({ c, part: c.part_id, day: 'monday', meal: 'lunch' });
 
-/** Library components a matcher picks out, each in its own part. */
-export function previewMatches<C extends StoredDish>(matcher: Matcher, library: readonly C[]): C[] {
-  const test = compileMatcher(matcher);
+/**
+ * Library components a matcher picks out, each in its own part. Given the library's `parts`, a stored rule still
+ * naming a component type is read over parts as planning reads it (`rulePartsOf`), so the preview agrees with the
+ * week. A leaf on an old dish field is left as it is: dishes no longer have those fields and planning skips such a
+ * rule, so it previews no dish.
+ */
+export function previewMatches<C extends StoredDish>(matcher: Matcher, library: readonly C[], parts: readonly PlannerPart[] = []): C[] {
+  const test = compileMatcher(matcherOverParts(matcher, rulePartsOf(parts)));
   return library.filter((c) => matchesDish(test, c));
 }
