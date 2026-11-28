@@ -255,8 +255,8 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
   dish under a deleted part shows in an "Other" row. A hand pick replaces one dish of its part, or joins it from "Add". Meals list dishes in part order (`src/services/meal-order.ts`).
 - **Assistant.** `propose_dish` takes a part, category and tags by name or id and stores them; the old dish fields are gone from drafts. It cannot yet write `tags` leaves in rules.
 - **Still legacy.** `src/services/legacy-slots.ts` converters, `LegacyPlanSlot`/`LegacyPins` and the rule-case harness's legacy-shaped weeks and pins; the old dish fields (derived); `retrieve`, the picker and the tab filters, which still read the old tag fields; `convertedPartIds`.
-- **Known solver gap.** With no cap, a part has no replace move, so an avoided dish stays when a cheaper one exists. Tracked as the known rule case
-  `avoided-dish-in-an-uncapped-part-at-sometimes`; its passing sibling `avoided-dish-in-an-uncapped-required-part` shows the gap appears only at Sometimes (a solver change would move converted weeks).
+- **Replace move (Stage 5).** A part with no cap had no replace move, so an avoided dish stayed when a cheaper one existed (rule case
+  `avoided-dish-in-an-uncapped-part-at-sometimes`, once known). The repair loop's replace move now swaps such a dish (see the planner section).
 
 Rules that are invalid or refer to deleted components or categories are skipped and named, never
 applied with a changed meaning.
@@ -333,7 +333,7 @@ flowchart TD
     C --> D["Local search (late acceptance): change, swap, first part + joint part, add/remove a dish of a many-dish part"]
     D --> E{"No hard violations and no improvement for N iterations, or the step budget (or time cap) reached?"}
     E -->|no| D
-    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, re-pick, polish; sweep and retry only with a conditional link"]
+    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, replace, re-pick, polish; sweep and retry only with a conditional link"]
     H --> F["Best plan found"]
     F --> G["Best plan + score (hard, soft) + justification per violated group"]
 ```
@@ -362,11 +362,14 @@ Every step that places a dish brings its pairings with it (see below), so a base
   `when-curry-lock-nudge`). A locked dish no base brings pulls nowhere. Rule cases: `locked-side-pulls-to-*`,
   `locked-side-no-link-brings-it`, `locked-side-base-already-brings-it`.
 - The **repair loop** runs after the random search: a round runs the move kinds in a fixed order, each over the whole week
-  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; re-pick of a link's dish;
+  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; replace: in a free part with
+  no cap (on a converted library, the extras), every swap of one held dish for a candidate of its part the meal does not
+  hold, kept if it strictly improves, so an avoided dish in a part a rule requires gives way to a cheaper one (unit
+  members and sides only a conditional link brought stay); re-pick of a link's dish;
   sweep of conditional sides that break a hard rule; polish: drop a side whose removal improves; retry of a refused
   conditional side). Polish keeps its own part-major order over the week: part by part, in order (on a converted library: curry, subzi, then
   extras, the extras last dish to first). Sweep and retry run only when a link waits for a curry or subzi (a
-  conditional link); without one the kinds are descent, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
+  conditional link); without one the kinds are descent, replace, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
   not-worse changes, so each remembers across rounds what it already tried. The safety cap does not cut it short.
 - **Search budget** (`src/planner/budget.ts`): the random search runs `searchBudget` iterations, where
   `clamp(36000 + 150 * dishes + 400 * pairs, 36000, 200000)`, and stops earlier on a plateau (3000 iterations with no

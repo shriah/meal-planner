@@ -450,6 +450,43 @@ describe('lockNudge', () => {
   });
 });
 
+describe('replace move (a part with no cap)', () => {
+  // Every meal must hold exactly one extra; extra 31 costs 3 and extra 32 nothing. Removing 31 alone breaks the
+  // must and adding 32 first breaks the one-extra limit, so only swapping 31 for 32 improves. A high temperature
+  // makes construction pick 31 in some meals; the search is skipped.
+  const lib: ComponentLike[] = [component('base', { id: 1 }), component('base', { id: 2 }), component('extra', { id: 31 }), component('extra', { id: 32 })];
+  const extras = (id: string, bounds: CountConstraint['bounds']): Constraint =>
+    ({ kind: 'count', id, label: id, origin: 'rule', select: is('componentType', 'extra'), groupBy: 'slot', bounds, level: 'rule' });
+  const constraints: Constraint[] = [
+    extras('one-extra', { hardMin: 1, hardMax: 1 }),
+    { kind: 'prefer', id: 'avoid-31', label: 'avoid-31', origin: 'rule', select: is('id', 31), weight: 3, level: 'frequency' },
+  ];
+  const run = (seed: number, repairRounds?: number) =>
+    solve(buildModel({ library: lib, constraints }), { seed, timeLimitMs: Infinity, maxIterations: 0, temperature: 100, ...(repairRounds !== undefined && { repairRounds }) });
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+  it('construction leaves the costly extra in some meal, and with no repair round it stays', () => {
+    expect(SEEDS.some((seed) => run(seed, 0).plan.some((s) => s.extras.includes(31)))).toBe(true);
+  });
+
+  it.each(SEEDS)('swaps every costly extra for the cheaper one (seed %i)', (seed) => {
+    const r = run(seed);
+    expect(r.score.hard).toBe(0);
+    for (const s of r.plan) expect(s.extras).toEqual([32]);
+  });
+
+  it('the repair loop ends on its own below the bound, and stops at the bound', () => {
+    for (const seed of SEEDS) {
+      // A round that keeps a swap is followed by one that keeps nothing.
+      const r = run(seed);
+      expect(r.stats.repairRounds).toBeLessThanOrEqual(2);
+      // With one round allowed, the loop stops after it even though it kept something.
+      expect(run(seed, 1).stats.repairRounds).toBe(1);
+    }
+    expect(SEEDS.some((seed) => run(seed).stats.repairRounds === 2)).toBe(true);
+  });
+});
+
 describe('compareBrought', () => {
   const b = (hard: number, overrides: number, limits: number, soft: number): BroughtScore => ({ hard, overrides, limits, soft });
   it('orders tiers', () => {
@@ -577,7 +614,8 @@ describe('repair loop', () => {
     // is locked. Extra 31 is slightly liked, base 2 is liked most, base 3 next. 31 and base 3 together cost a
     // little, 31 and base 2 together a lot. Construction adds 31 at breakfast, then takes base 3 at lunch;
     // by then 31 costs more than it gives. Round 1: descent cannot take base 2 while 31 stays; polish drops
-    // 31. Only round 2's descent can then take base 2.
+    // 31. Only round 2's descent can then take base 2. Extra 32 is avoided, so the replace move has no cheaper
+    // extra to swap 31 for and polish is what drops it.
     const lunch = slotIndex('monday', 'lunch');
     const breakfast = slotIndex('monday', 'breakfast');
     const pins: LegacyPins = {};
@@ -591,6 +629,7 @@ describe('repair loop', () => {
     });
     const constraints: Constraint[] = [
       prefer('like-31', is('id', 31), -1, 'dish'),
+      prefer('avoid-32', is('id', 32), 5, 'dish'),
       prefer('like-2', is('id', 2), -12, 'dish'),
       prefer('like-3', is('id', 3), -10, 'dish'),
       together('31-with-3', 3, 3),

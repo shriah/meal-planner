@@ -37,7 +37,8 @@ describe('repair loop', () => {
         expect(r.stats.repairRounds).toBeLessThanOrEqual(3);
       }
     }
-    for (const id of ['when-curry-brings', 'when-curry-retried-after-polish', 'when-curry-lock-nudge']) {
+    // The last two: a lock's pull toward a base, and the replace move in a part with no cap.
+    for (const id of ['when-curry-brings', 'when-curry-retried-after-polish', 'when-curry-lock-nudge', 'locked-side-pulls-to-a-conditional-base', 'avoided-dish-in-an-uncapped-part-at-sometimes']) {
       const { library: lib, parts, constraints, pins } = caseModel(id);
       for (const seed of SEEDS) {
         const r = planWeek({ library: lib, parts, constraints }, { seed, pins, timeLimitMs: Infinity });
