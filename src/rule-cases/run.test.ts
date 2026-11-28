@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { everyMealHasInPart, everyMealWith, partDishes, plannedAtLeast, lockedMealKept, neverAt, nearNoRulesCount, noHardProblems, someMealWith } from './expect';
+import { everyMealHasInPart, everyMealWith, partDishes, lockedMealKept, neverAt, nearNoRulesCount, noHardProblems, someMealWith } from './expect';
 import { capped, compileModel, is, type Constraint } from '@/planner';
 import { capConstraints } from '@/planner/test-utils';
 import { compileRules, exclusionRule, mealRule } from '@/rules';
@@ -11,12 +11,16 @@ import { seededLibrary } from './seeded-library';
 import { failsWithoutSubject, knownIds, recordsOf, rulePartsOf, runPlanCase, statusOf } from './run';
 import type { CaseRule, CaseWeeks, PlanCase } from './types';
 
-const weeks = (lib = TEST_LIBRARY): CaseWeeks => ({ weeks: [[]], hard: [[]], soft: [[]], suppressed: [[]], lib });
+const BASE = TEST_LIBRARY.partId('Base');
+const CURRY = TEST_LIBRARY.partId('Curry');
+/** A Monday meal holding these dishes by part. */
+const meal = (meal_slot: PartSlot['meal_slot'], parts: PartSlot['parts']): PartSlot => ({ day: 'monday', meal_slot, parts });
+const weeks = (lib = TEST_LIBRARY): CaseWeeks => ({ parts: [[]], hard: [[]], soft: [[]], suppressed: [[]], lib });
 /** Weeks where Pongal is planned `n` times in total. */
 const withPongal = (n: number): CaseWeeks => {
   const id = TEST_LIBRARY.dish('Pongal').id;
-  const slots = Array.from({ length: n }, () => ({ day: 'monday' as const, meal_slot: 'breakfast' as const, base_id: id, extra_ids: [] }));
-  return { weeks: [slots], hard: [[]], soft: [[]], suppressed: [[]], lib: TEST_LIBRARY };
+  const slots = Array.from({ length: n }, () => meal('breakfast', { [BASE]: [id] }));
+  return { parts: [slots], hard: [[]], soft: [[]], suppressed: [[]], lib: TEST_LIBRARY };
 };
 
 describe('TEST_LIBRARY', () => {
@@ -144,7 +148,7 @@ describe('failsWithoutSubject', () => {
   it('takes the pins away too', () => {
     const lock: PlanCase = {
       ...lunchOnly, rules: () => [],
-      pins: { 'monday-lunch': { curry_id: TEST_LIBRARY.dish('Chole').id } },
+      pins: { 'monday-lunch': { [CURRY]: [TEST_LIBRARY.dish('Chole').id] } },
       expect: [lockedMealKept('monday-lunch', 'curry', 'Chole')],
     };
     expect(runPlanCase(lock).status).toBe('pass');
@@ -155,8 +159,8 @@ describe('failsWithoutSubject', () => {
 describe('wording', () => {
   it('uses "or" for neverAt and singular meals', () => {
     expect(neverAt('Dal', { meals: ['breakfast', 'dinner'] }).says).toBe('Dal is never planned at breakfast or dinner');
-    const slot = { day: 'monday' as const, meal_slot: 'breakfast' as const, base_id: TEST_LIBRARY.dish('Dal').id, extra_ids: [] };
-    const one: CaseWeeks = { weeks: [[slot]], hard: [[]], soft: [[]], suppressed: [[]], lib: TEST_LIBRARY };
+    const slot = meal('breakfast', { [BASE]: [TEST_LIBRARY.dish('Dal').id] });
+    const one: CaseWeeks = { parts: [[slot]], hard: [[]], soft: [[]], suppressed: [[]], lib: TEST_LIBRARY };
     expect(neverAt('Dal', { meals: ['breakfast'] }).check(one, { baseline: () => one }).got).toBe('1 meal');
     expect(neverAt('Dal', { meals: ['lunch'] }).check(one, { baseline: () => one }).got).toBe('0 meals');
   });
@@ -168,24 +172,24 @@ describe('wording', () => {
 describe('failing seed and highlights', () => {
   it('points at the first week that breaks the expectation', () => {
     const dal = TEST_LIBRARY.dish('Dal').id;
-    const ok = { day: 'monday' as const, meal_slot: 'lunch' as const, base_id: dal, extra_ids: [] };
+    const ok = meal('lunch', { [BASE]: [dal] });
     const bad = { ...ok, meal_slot: 'dinner' as const };
-    const w: CaseWeeks = { weeks: [[ok], [ok], [bad]], hard: [[], [], []], soft: [[], [], []], suppressed: [[], [], []], lib: TEST_LIBRARY };
+    const w: CaseWeeks = { parts: [[ok], [ok], [bad]], hard: [[], [], []], soft: [[], [], []], suppressed: [[], [], []], lib: TEST_LIBRARY };
     expect(neverAt('Dal', { meals: ['dinner'] }).failingSeed?.(w, { baseline: () => w })).toBe(2);
     expect(neverAt('Dal', { meals: ['breakfast'] }).failingSeed?.(w, { baseline: () => w })).toBeUndefined();
   });
   it('neverAt highlights the dish wherever it is planned', () => {
     const e = neverAt('Dal', { meals: ['breakfast', 'dinner'] });
-    const slot = { day: 'monday' as const, meal_slot: 'lunch' as const, base_id: TEST_LIBRARY.dish('Dal').id, extra_ids: [] };
+    const slot = meal('lunch', { [BASE]: [TEST_LIBRARY.dish('Dal').id] });
     expect(e.highlights?.(slot, TEST_LIBRARY)).toBe(true);
-    expect(e.highlights?.({ ...slot, base_id: TEST_LIBRARY.dish('Idli').id }, TEST_LIBRARY)).toBe(false);
+    expect(e.highlights?.({ ...slot, parts: { [BASE]: [TEST_LIBRARY.dish('Idli').id] } }, TEST_LIBRARY)).toBe(false);
   });
   it('someMealWith needs a meal at those times to have the pairing', () => {
     const p = TEST_LIBRARY.dish('Pongal').id;
     const s = TEST_LIBRARY.dish('Sambar').id;
-    const at = (meal_slot: 'breakfast' | 'lunch', curry?: number) => ({ day: 'monday' as const, meal_slot, base_id: p, curry_id: curry, extra_ids: [] });
+    const at = (meal_slot: 'breakfast' | 'lunch', curry?: number) => meal(meal_slot, { [BASE]: [p], [CURRY]: curry === undefined ? [] : [curry] });
     const e = someMealWith('Pongal', ['Sambar'], ['breakfast', 'dinner']);
-    const run = (slots: ReturnType<typeof at>[]) => e.check({ weeks: [slots], hard: [[]], soft: [[]], suppressed: [[]], lib: TEST_LIBRARY }, { baseline: weeks }).pass;
+    const run = (slots: ReturnType<typeof at>[]) => e.check({ parts: [slots], hard: [[]], soft: [[]], suppressed: [[]], lib: TEST_LIBRARY }, { baseline: weeks }).pass;
     expect(run([at('lunch', s)])).toBe(false);
     expect(run([at('breakfast', s)])).toBe(true);
   });
@@ -237,7 +241,7 @@ describe('cases on a library with its own parts', () => {
   it('names the part in the expectation sentence and fails when a meal lacks the dish', () => {
     expect(everyMealHasInPart(MAIN, [1]).says).toBe('Every meal has dish 1 in part 7');
     const w: CaseWeeks = {
-      weeks: [[]], hard: [[]], soft: [[]], suppressed: [[]], lib: library,
+      hard: [[]], soft: [[]], suppressed: [[]], lib: library,
       parts: [[{ day: 'monday', meal_slot: 'lunch', parts: { [MAIN]: [1], [SIDE]: [], [DESSERT]: [] } }]],
     };
     expect(everyMealHasInPart(SIDE, [11]).check(w, { baseline: () => w })).toEqual({ pass: false, got: '0 of 1' });
@@ -255,10 +259,6 @@ describe('cases on a library with its own parts', () => {
       expect(partDishes(meal.slot as PartSlot, SIDE)).toEqual([]);
       expect(partDishes(meal.slot as PartSlot, DESSERT)).toEqual([]);
     }
-  });
-  it('reads no converted-shape expectation', () => {
-    const w: CaseWeeks = { weeks: [[]], hard: [[]], soft: [[]], suppressed: [[]], lib: library, parts: [[]] };
-    expect(() => plannedAtLeast('Biryani', 1).check(w, { baseline: () => w })).toThrow(/converted shape/);
   });
   it('lists a referenced custom dish by its part name', () => {
     const limit = { name: 'One Biryani', spec: { template: 'limit', params: { match: is('id', 1), per: 'meal', max: 1, strength: 'must' } } } as CaseRule;

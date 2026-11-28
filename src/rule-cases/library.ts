@@ -104,6 +104,11 @@ export function libraryOf(
     dishes: converted,
     categories,
     ...(tagGroups && { tagGroups }),
+    partId(name) {
+      const p = (parts ?? CASE_PARTS).find((x) => x.name === name);
+      if (!p) throw new Error(`no part "${name}"`);
+      return p.id;
+    },
     dish(name) {
       const d = converted.find((x) => x.name === name);
       if (!d) throw new Error(`no test dish "${name}"`);

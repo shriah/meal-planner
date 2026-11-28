@@ -1,4 +1,5 @@
 import { DAYS } from '@/planner';
+import { firstInPart } from '../expect';
 import type { RuleCase } from '../types';
 
 export const VARIETY_CASES: RuleCase[] = [
@@ -15,10 +16,10 @@ export const VARIETY_CASES: RuleCase[] = [
         says: 'No base is planned on two consecutive days in any of the 8 weeks',
         check: (w) => {
           let repeats = 0;
-          for (const week of w.weeks) {
+          for (const week of w.parts) {
             for (let d = 0; d + 1 < DAYS.length; d++) {
-              const today = new Set(week.filter((s) => s.day === DAYS[d]).map((s) => s.base_id));
-              repeats += week.filter((s) => s.day === DAYS[d + 1] && s.base_id !== undefined && today.has(s.base_id)).length;
+              const today = new Set(week.filter((s) => s.day === DAYS[d]).map((s) => firstInPart(s, w.lib, 'Base')));
+              repeats += week.filter((s) => s.day === DAYS[d + 1] && firstInPart(s, w.lib, 'Base') !== undefined && today.has(firstInPart(s, w.lib, 'Base'))).length;
             }
           }
           return { pass: repeats === 0, got: `${repeats === 1 ? '1 meal repeats' : `${repeats} meals repeat`} the previous day's base` };

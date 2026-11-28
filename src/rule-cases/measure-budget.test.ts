@@ -7,8 +7,6 @@ import { ALL_CASES } from './cases';
 import { failsWithoutSubject, knownIds, libraryFor, recordsOf, rulePartsOf, runPlanCase, type CaseBudget } from './run';
 import { constraintsFor, seedDish, seededLibrary, seededLinks } from './seeded-library';
 import { CASE_PARTS, caseLink } from './library';
-import { legacyPartIds } from '@/db/parts';
-import { toWeekPartPins } from '@/services/legacy-slots';
 import type { PlanCase } from './types';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -26,7 +24,7 @@ function measureCase(c: PlanCase) {
     const budget = at(b);
     if (runPlanCase(c, budget).status === 'pass' && failsWithoutSubject(c, budget).fails) {
       need = b;
-      used = Math.max(...SEEDS.map((seed) => planWeek({ library: lib.dishes, parts: lib.parts, constraints }, { ...budget, seed, pins: c.pins && toWeekPartPins(c.pins, legacyPartIds(lib.parts)) }).stats.iterations));
+      used = Math.max(...SEEDS.map((seed) => planWeek({ library: lib.dishes, parts: lib.parts, constraints }, { ...budget, seed, pins: c.pins }).stats.iterations));
       break;
     }
   }

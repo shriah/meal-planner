@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { planWeek, type PartSlot, type PlannerPart } from '@/planner';
 import { compileRules } from '@/rules';
 import { legacyPartIds } from '@/db/parts';
-import { toLegacySlot, toWeekPartPins } from '@/services/legacy-slots';
+import { toLegacySlot } from '@/services/legacy-slots';
 import { CASE_PARTS } from './library';
 import { ALL_CASES } from './cases';
 import { knownIds, libraryFor, recordsOf, rulePartsOf } from './run';
@@ -29,8 +29,7 @@ describe('repair: today\'s weeks', () => {
       if (!c) throw new Error(`no rule case ${id}`);
       const lib = libraryFor(c);
       const { constraints } = compileRules(recordsOf(c, c.rules(lib), c.given?.(lib) ?? []), knownIds(lib), rulePartsOf(lib));
-      const pins = c.pins && toWeekPartPins(c.pins, legacyPartIds(lib.parts));
-      return { id, weeks: SEEDS.map((seed) => legacyWeek(planWeek({ library: lib.dishes, parts: lib.parts, constraints }, { seed, pins, timeLimitMs: Infinity }).slots, lib.parts)) };
+      return { id, weeks: SEEDS.map((seed) => legacyWeek(planWeek({ library: lib.dishes, parts: lib.parts, constraints }, { seed, pins: c.pins, timeLimitMs: Infinity }).slots, lib.parts)) };
     });
     expect(weeks).toMatchSnapshot();
   });

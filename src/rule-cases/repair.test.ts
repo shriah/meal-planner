@@ -10,8 +10,6 @@ import { ALL_CASES } from './cases';
 import { knownIds, libraryFor, recordsOf, rulePartsOf } from './run';
 import { seededConstraints, seededLibrary } from './seeded-library';
 import { CASE_PARTS } from './library';
-import { legacyPartIds } from '@/db/parts';
-import { toWeekPartPins } from '@/services/legacy-slots';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const LONG = { timeout: 10 * 60 * 1000 };
@@ -21,7 +19,7 @@ const caseModel = (id: string) => {
   if (!c) throw new Error(`no rule case ${id}`);
   const lib = libraryFor(c);
   const { constraints } = compileRules(recordsOf(c, c.rules(lib), c.given?.(lib) ?? []), knownIds(lib), rulePartsOf(lib));
-  return { library: lib.dishes, parts: lib.parts, constraints, pins: c.pins && toWeekPartPins(c.pins, legacyPartIds(lib.parts)) };
+  return { library: lib.dishes, parts: lib.parts, constraints, pins: c.pins };
 };
 
 describe('repair loop', () => {

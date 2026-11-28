@@ -1,8 +1,7 @@
 import { all, is, type PartSlot } from '@/planner';
 import { bringMode, linkRule, mealRule, STRENGTH_COST } from '@/rules';
 import type { BaseRecord, ComponentRecord, CurryRecord, ExtraRecord } from '@/types/component';
-import { everyPartMeal, partDishes, ruleIssueNamed, atLeastPicked, eachPlanned, everyPicked, mealsPicked, mostPicked, nonePicked, someWeekPicks, type Pick, everyMealWith, everyMealWithOneOf, idsOf, nearNoRulesCount, neverWith, noHardProblems, notRarerThanNoRules, plannedAtLeast, yieldsTo } from '../expect';
-import type { LegacyPlanSlot } from '@/types/plan';
+import { everyPartMeal, firstInPart, partDishes, ruleIssueNamed, atLeastPicked, eachPlanned, everyPicked, mealsPicked, mostPicked, nonePicked, someWeekPicks, type Pick, everyMealWith, everyMealWithOneOf, idsOf, nearNoRulesCount, neverWith, noHardProblems, notRarerThanNoRules, plannedAtLeast, yieldsTo } from '../expect';
 import type { TagGroupRecord } from '@/types/tags';
 import type { CaseLibrary, CaseRule, CaseWeeks, PlanExpectation, RuleCase } from '../types';
 import { CASE_PARTS, caseLink, libraryOf, TEST_LIBRARY } from '../library';
@@ -39,11 +38,11 @@ const mondayLunchExtras = (names: string[]): PlanExpectation => ({
   says: `The pinned Monday lunch holds exactly the extras ${names.join(' and ')}`,
   check: (w) => {
     const want = names.map((n) => w.lib.dish(n).id).sort();
-    const k = w.weeks.filter((wk) => {
+    const k = w.parts.filter((wk) => {
       const s = wk.find((x) => x.day === 'monday' && x.meal_slot === 'lunch');
-      return s !== undefined && [...s.extra_ids].sort().join() === want.join();
+      return s !== undefined && [...partDishes(s, w.lib.partId('Extras'))].sort().join() === want.join();
     }).length;
-    return { pass: k === w.weeks.length, got: `${k} of ${w.weeks.length} weeks` };
+    return { pass: k === w.parts.length, got: `${k} of ${w.parts.length} weeks` };
   },
   highlights: (slot) => slot.day === 'monday' && slot.meal_slot === 'lunch',
 });
@@ -80,7 +79,7 @@ const PAIRING_CASES: RuleCase[] = [
         says: 'Kerala Stew (Veg) is planned with Idiyappam at least half again as often as Kerala Stew (Non-Veg)',
         check: (w) => {
           const idi = w.lib.dish('Idiyappam').id;
-          const meals = w.weeks.flat().filter((s) => idsOf(s).includes(idi));
+          const meals = w.parts.flat().filter((s) => idsOf(s).includes(idi));
           const count = (name: string) => meals.filter((s) => idsOf(s).includes(w.lib.dish(name).id)).length;
           const [frequent, rare] = STEWS.map(count);
           return { pass: 2 * frequent >= 3 * rare, got: `${frequent} with Kerala Stew (Veg), ${rare} with Kerala Stew (Non-Veg)` };
@@ -111,7 +110,7 @@ const PAIRING_CASES: RuleCase[] = [
       caseLink(lib.dish('Rice'), { mode: 'comes', to: 'extra', values: [lib.dish('Papad').id] }),
       caseLink(MUTTON_CURRY, { mode: 'comes', to: 'extra', values: [PEPPER_RASAM.id] }),
     ],
-    pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Rice').id, curry_id: MUTTON_CURRY.id } },
+    pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Rice').id], [TEST_LIBRARY.partId('Curry')]: [MUTTON_CURRY.id] } },
     expect: [mondayLunchExtras(['Papad', 'Pepper Rasam'])],
   },
   {
@@ -143,7 +142,7 @@ const PAIRING_CASES: RuleCase[] = [
         check: (w) => {
           const idi = w.lib.dish('Idiyappam').id;
           const stew = w.lib.dish('Kerala Stew (Veg)').id;
-          const meals = w.weeks.flat().filter((s) => idsOf(s).includes(idi));
+          const meals = w.parts.flat().filter((s) => idsOf(s).includes(idi));
           const k = meals.filter((s) => idsOf(s).includes(stew)).length;
           return { pass: meals.length > 0 && k * 2 > meals.length, got: `${k} of ${meals.length}` };
         },
@@ -194,7 +193,7 @@ const PAIRING_CASES: RuleCase[] = [
         check: (w) => {
           const sambar = w.lib.dish('Sambar').id;
           const bases = [w.lib.dish('Idli').id, w.lib.dish('Dosa').id];
-          const meals = w.weeks.flat().filter((s) => bases.some((b) => idsOf(s).includes(b)));
+          const meals = w.parts.flat().filter((s) => bases.some((b) => idsOf(s).includes(b)));
           const without = meals.filter((s) => !idsOf(s).includes(sambar)).length;
           return { pass: without > 0, got: `${without} of ${meals.length} Idli and Dosa meals` };
         },
@@ -259,7 +258,7 @@ const PAIRING_CASES: RuleCase[] = [
         check: (w) => {
           const idi = w.lib.dish('Idiyappam').id;
           const stew = w.lib.dish('Kerala Stew (Veg)').id;
-          const meals = w.weeks.flat().filter((s) => idsOf(s).includes(idi));
+          const meals = w.parts.flat().filter((s) => idsOf(s).includes(idi));
           const k = meals.filter((s) => idsOf(s).includes(stew)).length;
           return { pass: meals.length > 0 && k * 4 >= meals.length * 3, got: `${k} of ${meals.length}` };
         },
@@ -283,8 +282,8 @@ const PAIRING_CASES: RuleCase[] = [
         check: (w) => {
           const idi = w.lib.dish('Idiyappam').id;
           const stew = w.lib.dish('Kerala Stew (Veg)').id;
-          const bad = w.weeks.filter((wk) => wk.filter((s) => idsOf(s).includes(idi) && idsOf(s).includes(stew)).length > 1).length;
-          return { pass: bad === 0, got: `${bad} of ${w.weeks.length} weeks have more` };
+          const bad = w.parts.filter((wk) => wk.filter((s) => idsOf(s).includes(idi) && idsOf(s).includes(stew)).length > 1).length;
+          return { pass: bad === 0, got: `${bad} of ${w.parts.length} weeks have more` };
         },
         highlights: (slot, lib) => idsOf(slot).includes(lib.dish('Idiyappam').id),
       },
@@ -295,8 +294,8 @@ const PAIRING_CASES: RuleCase[] = [
         check: (w) => {
           const idi = w.lib.dish('Idiyappam').id;
           const stew = w.lib.dish('Kerala Stew (Veg)').id;
-          const good = w.weeks.filter((wk) => wk.some((s) => idsOf(s).includes(idi) && idsOf(s).includes(stew))).length;
-          return { pass: good * 8 >= w.weeks.length * 6, got: `${good} of ${w.weeks.length} weeks` };
+          const good = w.parts.filter((wk) => wk.some((s) => idsOf(s).includes(idi) && idsOf(s).includes(stew))).length;
+          return { pass: good * 8 >= w.parts.length * 6, got: `${good} of ${w.parts.length} weeks` };
         },
         highlights: (slot, lib) => idsOf(slot).includes(lib.dish('Idiyappam').id),
       },
@@ -323,10 +322,16 @@ const PAIRING_CASES: RuleCase[] = [
 const PAPAD_RULE = 'Papad only with Rice and Sambar: ';
 const dishId = (lib: CaseLibrary, name: string) => lib.dish(name).id;
 const hasDish = (name: string): Pick => (s, lib) => idsOf(s).includes(dishId(lib, name));
-const curryIs = (...names: string[]): Pick => (s, lib) => s.curry_id !== undefined && names.some((n) => s.curry_id === dishId(lib, n));
-const otherCurry = (...names: string[]): Pick => (s, lib) => s.curry_id !== undefined && !curryIs(...names)(s, lib);
-const subziIs = (name: string): Pick => (s, lib) => s.subzi_id === dishId(lib, name);
-const baseIs = (...names: string[]): Pick => (s, lib) => s.base_id !== undefined && names.some((n) => s.base_id === dishId(lib, n));
+const curryIs = (...names: string[]): Pick => (s, lib) => {
+  const curry = firstInPart(s, lib, 'Curry');
+  return curry !== undefined && names.some((n) => curry === dishId(lib, n));
+};
+const otherCurry = (...names: string[]): Pick => (s, lib) => firstInPart(s, lib, 'Curry') !== undefined && !curryIs(...names)(s, lib);
+const subziIs = (name: string): Pick => (s, lib) => firstInPart(s, lib, 'Subzi') === dishId(lib, name);
+const baseIs = (...names: string[]): Pick => (s, lib) => {
+  const base = firstInPart(s, lib, 'Base');
+  return base !== undefined && names.some((n) => base === dishId(lib, n));
+};
 const allOf = (...picks: Pick[]): Pick => (s, lib) => picks.every((p) => p(s, lib));
 const not = (p: Pick): Pick => (s, lib) => !p(s, lib);
 
@@ -433,7 +438,7 @@ function conditionalCases(): RuleCase[] {
         nonePicked('No Rice meal with Sambar and another or no subzi has Papad', allOf(riceSambar, not(subziIs('Beans Poriyal'))), papad),
         mondayLunchHas('Papad', false, 'pinned Monday lunch of Rice, Rasam and Beans Poriyal'),
       ],
-      pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Rice').id, curry_id: TEST_LIBRARY.dish('Rasam').id, subzi_id: TEST_LIBRARY.dish('Beans Poriyal').id } },
+      pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Rice').id], [TEST_LIBRARY.partId('Curry')]: [TEST_LIBRARY.dish('Rasam').id], [TEST_LIBRARY.partId('Subzi')]: [TEST_LIBRARY.dish('Beans Poriyal').id] } },
     },
     {
       kind: 'plan',
@@ -510,8 +515,8 @@ function conditionalCases(): RuleCase[] {
         {
           says: 'Papad is in at most two meals in any week',
           check: (w) => {
-            const bad = w.weeks.filter((wk) => wk.filter((s) => papad(s, w.lib)).length > 2).length;
-            return { pass: bad === 0, got: `${bad} of ${w.weeks.length} weeks have more` };
+            const bad = w.parts.filter((wk) => wk.filter((s) => papad(s, w.lib)).length > 2).length;
+            return { pass: bad === 0, got: `${bad} of ${w.parts.length} weeks have more` };
           },
           highlights: (slot, lib) => papad(slot, lib),
         },
@@ -534,7 +539,7 @@ function conditionalCases(): RuleCase[] {
       ],
       expect: [
         nearNoRulesRiceSambar,
-        nonePicked('No Rice and Sambar breakfast has more than 2 extras', riceSambar, (s) => s.extra_ids.length > 2),
+        nonePicked('No Rice and Sambar breakfast has more than 2 extras', riceSambar, (s, lib) => partDishes(s, lib.partId('Extras')).length > 2),
         noHardProblems(),
         reportedWhereMissing('Every Rice and Sambar breakfast without Papad has a soft problem naming the link, and some has one', riceSambar, 'Papad'),
       ],
@@ -547,7 +552,7 @@ function conditionalCases(): RuleCase[] {
       why: `${PAPAD_RULE}Monday lunch is locked to Rice and Sambar: the locked curry meets the condition, so the meal has Papad in every week, and so does every other Rice and Sambar meal. Passes today because the planner ignores the condition and brings Papad to every Rice meal, which is also what this case wants; it guards the condition once the planner reads it.`,
       rules: papadOnSambar,
       given: () => [CURRY_AT_EVERY_MEAL],
-      pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Rice').id, curry_id: TEST_LIBRARY.dish('Sambar').id } },
+      pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Rice').id], [TEST_LIBRARY.partId('Curry')]: [TEST_LIBRARY.dish('Sambar').id] } },
       expect: [mondayLunchHas('Papad', true), EVERY_RICE_SAMBAR_HAS_PAPAD],
     },
     {
@@ -558,7 +563,7 @@ function conditionalCases(): RuleCase[] {
       why: `${PAPAD_RULE}Monday lunch is locked to Rice and Rasam: the locked curry does not meet the condition, so the link never brings Papad to it, while other Rice and Sambar meals still have Papad.`,
       rules: papadOnSambar,
       given: () => [CURRY_AT_EVERY_MEAL],
-      pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Rice').id, curry_id: TEST_LIBRARY.dish('Rasam').id } },
+      pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Rice').id], [TEST_LIBRARY.partId('Curry')]: [TEST_LIBRARY.dish('Rasam').id] } },
       expect: [mondayLunchHas('Papad', false), EVERY_RICE_SAMBAR_HAS_PAPAD],
     },
     {
@@ -569,7 +574,7 @@ function conditionalCases(): RuleCase[] {
       why: `${PAPAD_RULE}Monday lunch is locked to Rice with Papad: the user locked the dish the link brings, so the planner nudges that meal toward Sambar, the curry the link waits for. Monday lunch has Sambar in at least 6 of 8 weeks, and in more weeks than with the same locks and no link, though Sambar is strongly avoided. The bug: the search never let the link move the curry; the only pull toward Sambar was that a Papad the link would bring stops paying "Curries, subzis and extras only when a rule asks", too weak to beat a Strongly avoided curry.`,
       rules: papadOnSambar,
       given: (lib) => [CURRY_AT_EVERY_MEAL, avoidSambarStrongly(lib)],
-      pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Rice').id, extra_ids: [TEST_LIBRARY.dish('Papad').id] } },
+      pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Rice').id], [TEST_LIBRARY.partId('Extras')]: [TEST_LIBRARY.dish('Papad').id] } },
       expect: [mondayLunchSambarNudged()],
     },
     {
@@ -642,14 +647,14 @@ const avoidSambarStrongly = (lib: CaseLibrary): CaseRule => ({
 
 /** Monday lunch has Sambar in at least 6 of 8 weeks, and in more weeks than with the same pins and no case rules. */
 function mondayLunchSambarNudged(): PlanExpectation {
-  const isMondayLunch = (s: LegacyPlanSlot) => s.day === 'monday' && s.meal_slot === 'lunch';
-  const weeksWithSambar = (w: CaseWeeks) => w.weeks.filter((wk) => wk.some((s) => isMondayLunch(s) && curryIs('Sambar')(s, w.lib))).length;
+  const isMondayLunch = (s: PartSlot) => s.day === 'monday' && s.meal_slot === 'lunch';
+  const weeksWithSambar = (w: CaseWeeks) => w.parts.filter((wk) => wk.some((s) => isMondayLunch(s) && curryIs('Sambar')(s, w.lib))).length;
   return {
     says: 'Monday lunch has Sambar in at least 6 of 8 weeks, and in more weeks than without the link',
     check: (w, ctx) => {
       const k = weeksWithSambar(w);
       const base = weeksWithSambar(ctx.baseline());
-      return { pass: k >= (w.weeks.length * 3) / 4 && k > base, got: `${k} of ${w.weeks.length} weeks (${base} without the link)` };
+      return { pass: k >= (w.parts.length * 3) / 4 && k > base, got: `${k} of ${w.parts.length} weeks (${base} without the link)` };
     },
     highlights: (slot) => isMondayLunch(slot),
   };
@@ -663,14 +668,14 @@ const OWN_RULE_ID = 1;
  * that meal; at least one such meal exists, so the check is not empty.
  */
 function reportedWhereMissing(says: string, where: Pick, dish: string): PlanExpectation {
-  const missing = (s: LegacyPlanSlot, lib: CaseLibrary) => where(s, lib) && !idsOf(s).includes(dishId(lib, dish));
+  const missing = (s: PartSlot, lib: CaseLibrary) => where(s, lib) && !idsOf(s).includes(dishId(lib, dish));
   return {
     says,
     check: (w) => {
       const id = dishId(w.lib, dish);
       let n = 0;
       let reported = 0;
-      w.weeks.forEach((wk, k) => {
+      w.parts.forEach((wk, k) => {
         for (const s of wk) {
           if (!missing(s, w.lib)) continue;
           n++;
@@ -686,15 +691,15 @@ function reportedWhereMissing(says: string, where: Pick, dish: string): PlanExpe
 
 /** The pinned Monday lunch has the dish in every week, or in none. */
 function mondayLunchHas(dish: string, has: boolean, meal = 'pinned Monday lunch'): PlanExpectation {
-  const at = (w: CaseWeeks, wk: LegacyPlanSlot[]) => {
+  const at = (w: CaseWeeks, wk: PartSlot[]) => {
     const slot = wk.find((x) => x.day === 'monday' && x.meal_slot === 'lunch');
     return slot !== undefined && idsOf(slot).includes(w.lib.dish(dish).id);
   };
   return {
     says: has ? `The ${meal} has ${dish} in every week` : `The ${meal} never has ${dish} from the link`,
     check: (w) => {
-      const k = w.weeks.filter((wk) => at(w, wk)).length;
-      return { pass: has ? k === w.weeks.length : k === 0, got: `${k} of ${w.weeks.length} weeks` };
+      const k = w.parts.filter((wk) => at(w, wk)).length;
+      return { pass: has ? k === w.parts.length : k === 0, got: `${k} of ${w.parts.length} weeks` };
     },
     highlights: (slot) => slot.day === 'monday' && slot.meal_slot === 'lunch',
   };
@@ -921,13 +926,13 @@ const CASE_BASE = CASE_PARTS.find((p) => p.legacy === 'base')!.id;
 const CASE_SUBZI = CASE_PARTS.find((p) => p.legacy === 'subzi')!.id;
 
 /** Every meal `where` picks names, among the pairings left out of it, the one that would have brought `dish`. */
-function leftOutIn(says: string, where: Pick, dish: (s: LegacyPlanSlot, lib: CaseLibrary) => number): PlanExpectation {
+function leftOutIn(says: string, where: Pick, dish: (s: PartSlot, lib: CaseLibrary) => number): PlanExpectation {
   return {
     says,
     check: (w) => {
       let n = 0;
       let reported = 0;
-      w.weeks.forEach((wk, k) => {
+      w.parts.forEach((wk, k) => {
         for (const s of wk) {
           if (!where(s, w.lib)) continue;
           n++;
@@ -989,14 +994,14 @@ const PART_ORDER_CASES: RuleCase[] = [
       caseLink(lib.dish('Beans Poriyal'), { mode: bringMode(CASE_SUBZI, CASE_CURRY, CASE_PARTS), to: 'curry', values: [dishId(lib, 'Sambar')] }),
       caseLink(lib.dish('Sambar'), { mode: bringMode(CASE_CURRY, CASE_BASE, CASE_PARTS), to: 'base', values: [dishId(lib, 'Idli')] }),
     ],
-    pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Idli').id, curry_id: TEST_LIBRARY.dish('Sambar').id, subzi_id: TEST_LIBRARY.dish('Beans Poriyal').id } },
+    pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Idli').id], [TEST_LIBRARY.partId('Curry')]: [TEST_LIBRARY.dish('Sambar').id], [TEST_LIBRARY.partId('Subzi')]: [TEST_LIBRARY.dish('Beans Poriyal').id] } },
     expect: [
       mondayLunchHas('Beans Poriyal', true),
       {
         says: "Every week has a hard problem at Monday lunch naming Idli's Always link to Avial",
         check: (w) => {
           const k = w.hard.filter((hs) => hs.some((j) => j.ruleId === OWN_RULE_ID && j.group.componentId === AVIAL.id && j.group.day === 'monday' && j.group.meal === 'lunch')).length;
-          return { pass: k === w.weeks.length, got: `${k} of ${w.weeks.length} weeks` };
+          return { pass: k === w.parts.length, got: `${k} of ${w.parts.length} weeks` };
         },
         highlights: (slot) => slot.day === 'monday' && slot.meal_slot === 'lunch',
       },
@@ -1014,7 +1019,7 @@ const PART_ORDER_CASES: RuleCase[] = [
       caseLink(lib.dish('Beans Poriyal'), { mode: bringMode(CASE_SUBZI, CASE_CURRY, CASE_PARTS), to: 'curry', values: [dishId(lib, 'Sambar')] }),
       caseLink(lib.dish('Sambar'), { mode: bringMode(CASE_CURRY, CASE_BASE, CASE_PARTS), to: 'base', values: [dishId(lib, 'Idli')] }),
     ],
-    pins: { 'monday-lunch': { base_id: TEST_LIBRARY.dish('Idli').id, curry_id: TEST_LIBRARY.dish('Sambar').id, subzi_id: TEST_LIBRARY.dish('Beans Poriyal').id } },
+    pins: { 'monday-lunch': { [TEST_LIBRARY.partId('Base')]: [TEST_LIBRARY.dish('Idli').id], [TEST_LIBRARY.partId('Curry')]: [TEST_LIBRARY.dish('Sambar').id], [TEST_LIBRARY.partId('Subzi')]: [TEST_LIBRARY.dish('Beans Poriyal').id] } },
     expect: [
       mondayLunchHas('Beans Poriyal', true),
       {
@@ -1022,7 +1027,7 @@ const PART_ORDER_CASES: RuleCase[] = [
         check: (w) => {
           const at = (j: { ruleId?: unknown; group: { componentId?: number; day?: string; meal?: string } }) => j.ruleId === OWN_RULE_ID && j.group.componentId === AVIAL.id && j.group.day === 'monday' && j.group.meal === 'lunch';
           const k = w.soft.filter((ss, i) => ss.some(at) && !w.hard[i].length).length;
-          return { pass: k === w.weeks.length, got: `${k} of ${w.weeks.length} weeks` };
+          return { pass: k === w.parts.length, got: `${k} of ${w.parts.length} weeks` };
         },
         highlights: (slot) => slot.day === 'monday' && slot.meal_slot === 'lunch',
       },
