@@ -6,7 +6,7 @@ import type { WeeklyPlan } from '@/types/plan';
 import type { PartRecord } from '@/types/part';
 import { legacyPartIds } from '@/db/parts';
 import { upgradeSlot, type LegacyPlanSlot } from '@/db/plan-upgrade';
-import { diffPlans, explainPlan, missingDishIds, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
+import { broughtByBase, diffPlans, explainPlan, missingDishIds, NO_PARTS_MESSAGE, pairedSides, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
 import { capRecords, TEST_PART_RECORDS, withParts, TEST_PART } from './test-input';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
@@ -347,5 +347,22 @@ describe('planFromData over a part beyond the converted four', () => {
     const order = [{ id: DESSERT }, { id: 1 }];
     expect(diffPlans(meal(40), meal(41), new Map([[1, 'Pulao'], [40, 'Payasam'], [41, 'Kheer']]), undefined, order))
       .toEqual([{ day: 'monday', meal: 'dinner', before: 'Payasam + Pulao', after: 'Kheer + Pulao', touchedByRule: false }]);
+  });
+});
+
+describe('a library with no parts', () => {
+  // Every part can be deleted; nothing that reads a plan may throw then (the board and the assistant call these).
+  const none: PlanningInput = { library: [pulao], categories: [], rules: [], parts: [] };
+  const plan = planOf({ day: 'monday', meal_slot: 'lunch' });
+
+  it('plans an empty week that says why, and reads a stored plan without failing', () => {
+    const outcome = planFromData(none, { seed: 1 });
+    expect(outcome.plan.slots).toHaveLength(21);
+    expect(outcome.problems.map((p) => p.message)).toEqual([NO_PARTS_MESSAGE]);
+    expect(explainPlan(none, plan)).toEqual([]);
+    expect(pairedSides(none, plan)).toEqual([]);
+    expect(broughtByBase(none, 1, 'monday', 'lunch')).toEqual([]);
+    expect(slotConflicts(none, plan, 'monday', 'lunch', 1, [1])).toEqual(new Map());
+    expect(missingDishIds(none, plan)).toEqual([]);
   });
 });

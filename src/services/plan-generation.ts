@@ -183,12 +183,14 @@ const candidatesOf = (b: Brings): number[] => [...new Set(b.wants.flatMap((w) =>
 
 /** Ids of the dishes that placing this first-part dish in a meal may bring with it (unit or asked). */
 export function broughtByBase(input: PlanningInput, id: number, day: DayOfWeek, meal: Meal): number[] {
+  if (input.parts.length === 0) return [];
   const { model } = modelFromData(input);
   return candidatesOf(bringsWith(buildModel(model), id, model.parts[0].id, slotIndex(day, meal)));
 }
 
 /** The sides in each meal that a pairing brought (the candidate present), whether a unit member or only asked for. */
 export function pairedSides(input: PlanningInput, plan: WeeklyPlan): PairedSide[] {
+  if (input.parts.length === 0) return [];
   const { model, stateOf } = modelFromData(input);
   const m = buildModel(model);
   const state = stateOf(plan);
@@ -224,6 +226,7 @@ export function slotConflicts(
   candidates: readonly number[],
   replacing?: number,
 ): Map<number, PlanProblem[]> {
+  if (input.parts.length === 0) return new Map();
   const { model, stateOf, problemOf } = modelFromData(input);
   const m = buildModel(model);
   const state = stateOf(plan);
@@ -331,6 +334,8 @@ export function missingDishIds(input: PlanningInput, plan: WeeklyPlan): number[]
  * Dishes that have since been deleted are left out of the check rather than failing it.
  */
 export function explainPlan(input: PlanningInput, plan: WeeklyPlan): PlanProblem[] {
+  // With no parts there is no meal to judge (`planFromData` says why the week is empty).
+  if (input.parts.length === 0) return [];
   const { model, stateOf, problemsOf } = modelFromData(input);
   const known = new Set(input.library.map((c) => c.id));
   const state = stateOf(plan);
