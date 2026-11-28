@@ -927,6 +927,7 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
   });
 });
 
+// v25 changed no stores, so v25 has v24's.
 const V25_STORES = V24_STORES;
 
 describe('v26 saved meals stored by part, the extras folded in', () => {
@@ -988,6 +989,32 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
     await db.open();
 
     expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+  });
+
+  it('keeps every dish under its own part when a converted part was deleted', async () => {
+    await openV25(async (v25) => {
+      await v25.table('parts').bulkAdd(PARTS.filter((p) => p.legacy !== 'curry'));
+      await v25.table('components').bulkAdd(COMPONENTS);
+      await v25.table('meals').bulkAdd(MEALS);
+      await v25.table('meal_extras').bulkAdd(EXTRAS);
+    });
+
+    await db.open();
+
+    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+  });
+
+  it('puts a dish moved to another part under that part', async () => {
+    await openV25(async (v25) => {
+      await v25.table('parts').bulkAdd(PARTS);
+      await v25.table('components').bulkAdd(COMPONENTS.map((c) => (c.id === 11 ? { ...c, part_id: 4 } : c)));
+      await v25.table('meals').bulkAdd(MEALS);
+      await v25.table('meal_extras').bulkAdd(EXTRAS);
+    });
+
+    await db.open();
+
+    expect((await db.meals.get(1))!.parts).toEqual({ 1: [10], 3: [12], 4: [11, 13] });
   });
 
   it('opens a never-seeded database with no meals unchanged', async () => {

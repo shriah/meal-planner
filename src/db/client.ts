@@ -1360,11 +1360,11 @@ db.version(25).stores({
   await tx.table('saved_plans').bulkPut(saved.map((p) => ({ ...p, slots: byPart(p.slots), locks: upgradeLocks(p.locks ?? {}, p.slots.slots) })));
 });
 
-// v26 sets `meal_extras: null` and still reads it: Dexie runs the upgrade against the previous version's tables (checked
-// in rule-migration.test.ts, which would fail on a missing table), then drops it.
 // v26: a saved meal is stored by part, like a plan slot (`parts: { partId: [dishIds] }`), with its `meal_extras` rows
-// folded into the Extras part. A part a meal holds no dish for has no key. An extra whose dish was deleted is dropped.
-// A library without the converted parts (never seeded) is left alone.
+// folded in. Each dish goes under its own `part_id` (the base, curry and subzi first, then the extras), so the fold never
+// depends on the library having the converted parts; a part a meal holds no dish for has no key, and a dish that no
+// longer exists is dropped. `meal_extras: null` still lets the upgrade read the table: Dexie runs it against the previous
+// version's tables, then drops the store (rule-migration.test.ts fails on a missing table).
 db.version(26).stores({
   categories: '++id, kind, name, part_id',
   components: '++id, componentType, base_type, base_category_id, extra_category, extra_category_id, part_id, category_id, *dietary_tags, *regional_tags, *occasion_tags',
@@ -1378,23 +1378,17 @@ db.version(26).stores({
   parts: '++id',
   tag_groups: '++id',
 }).upgrade(async (tx) => {
-  const parts = await tx.table('parts').toArray() as PartRecord[];
-  if (!hasConvertedParts(parts)) return;
-  const legacy = legacyPartIds(parts);
-  const dishes = new Set(await tx.table('components').toCollection().primaryKeys());
+  const partOf = new Map((await tx.table('components').toArray() as ComponentRecord[]).map((c) => [c.id, c.part_id]));
   const extras = await tx.table('meal_extras').toArray() as LegacyMealExtra[];
   const meals = await tx.table('meals').toArray() as LegacyMealRecord[];
   await tx.table('meals').bulkPut(meals.map(({ base_id, curry_id, subzi_id, ...rest }) => {
-    const extraIds = extras.filter((e) => e.meal_id === rest.id && dishes.has(e.component_id)).map((e) => e.component_id);
-    return {
-      ...rest,
-      parts: {
-        [legacy.base]: [base_id],
-        ...(curry_id === undefined ? {} : { [legacy.curry]: [curry_id] }),
-        ...(subzi_id === undefined ? {} : { [legacy.subzi]: [subzi_id] }),
-        ...(extraIds.length ? { [legacy.extra]: extraIds } : {}),
-      },
-    };
+    const ids = [base_id, curry_id, subzi_id, ...extras.filter((e) => e.meal_id === rest.id).map((e) => e.component_id)];
+    const byPart: Record<number, number[]> = {};
+    for (const id of ids) {
+      const part = id === undefined ? undefined : partOf.get(id);
+      if (part != null) (byPart[part] ??= []).push(id!);
+    }
+    return { ...rest, parts: byPart };
   }));
 });
 
