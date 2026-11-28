@@ -8,7 +8,7 @@ import type { DishLocks, LegacyWeeklyPlan, WeeklyPlan } from '@/types/plan';
 import { upgradeLocks, upgradeSlot } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
-import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, hasConvertedParts, legacyPartIds, type ConvertLookup } from './parts';
+import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, type ConvertLookup } from './parts';
 import { duplicateIds, remapSlots } from './dedupe';
 import { is, isLeaf, type Matcher } from '@/planner';
 import type { RuleRecord } from '@/rules';
