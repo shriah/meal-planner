@@ -33,7 +33,7 @@ export interface PlannerPart {
 export interface ComponentLike {
   id: number;
   name: string;
-  componentType: ComponentType;
+  componentType?: ComponentType;
   base_category_id?: number | null;
   extra_category_id?: number | null;
   curry_category?: CurryCategory;

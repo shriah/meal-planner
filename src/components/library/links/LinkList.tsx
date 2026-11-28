@@ -3,16 +3,19 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { addableSlots, describeLink, linkTargets, linkWarnings, wrongWay, type DishLink, type LinkWarning } from '@/rules'
-import type { ComponentType } from '@/types/component'
-import { cappedOf, linkNames, ownerPartOf, ShareLibraryLookup, useLibraryLookup } from '../LibraryLookup'
+import { cappedOf, linkNames, ShareLibraryLookup, useLibraryLookup } from '../LibraryLookup'
 import { LinkEditor } from './LinkEditor'
 
 interface LinkListProps {
   dishName: string
-  componentType: ComponentType
+  /**
+   * The part the dish's links are made from: the part the form has chosen, which may differ from the stored one, so a
+   * link the move turns the wrong way is named at once.
+   */
+  partId: number
   selfId?: number
-  /** For a base, the category the form has chosen, which may differ from the stored one. */
-  baseCategoryId?: number
+  /** The category the form has chosen, which may differ from the stored one. */
+  categoryId?: number
   links: DishLink[]
   /** Rule ids of links that are stored switched off; they are shown marked "(off)". */
   offRuleIds?: readonly number[]
@@ -34,7 +37,7 @@ export const linkKey = (link: DishLink, index: number): string => (link.ruleId !
 const limitsOnly = (link: DishLink, firstPart: number | undefined) => link.mode === 'with' && link.target.part !== firstPart
 
 /** A dish's links as sentences, each editable in place, plus an "Add link" flow. */
-export function LinkList({ dishName, componentType, selfId, baseCategoryId, links, offRuleIds = [], onChange, onEditingChange }: LinkListProps) {
+export function LinkList({ dishName, partId: ownerPart, selfId, categoryId, links, offRuleIds = [], onChange, onEditingChange }: LinkListProps) {
   const lookup = useLibraryLookup()
   // The key of the link being edited (its rule id, so two links of one kind stay apart), 'adding' while adding, or null.
   const [editing, setEditing] = useState<string | null>(null)
@@ -45,23 +48,21 @@ export function LinkList({ dishName, componentType, selfId, baseCategoryId, link
   }, [open, onEditingChange])
   const names = linkNames(lookup)
   // Nothing is known about the library until it has loaded, so every link would look unpairable.
-  const warnings = useLinkWarnings({ id: selfId, name: dishName, part_id: ownerPartOf(lookup, componentType, selfId), category_id: baseCategoryId }, links)
-  // The part the dish's links are made from; unknown until the parts have loaded.
-  const ownerPart = ownerPartOf(lookup, componentType, selfId)
+  const warnings = useLinkWarnings({ id: selfId, name: dishName, part_id: ownerPart, category_id: categoryId }, links)
   // Editing before the stored links have loaded would start from an empty list and drop them on save.
   // A stored link can point the wrong way once the parts are reordered; the planner skips it, so the form says so.
-  const wrongWayOf = (link: DishLink) => (ownerPart === undefined ? undefined : wrongWay(link.mode, ownerPart, link.target.part, lookup.parts))
-  const ready = lookup.loaded && ownerPart !== undefined
+  const wrongWayOf = (link: DishLink) => wrongWay(link.mode, ownerPart, link.target.part, lookup.parts)
+  const ready = lookup.loaded
   const name = dishName.trim() || 'This dish'
   const firstPart = lookup.parts[0]?.id
   const targets = linkTargets(lookup.parts, (part) => lookup.categories.some((c) => c.part_id === part))
-  const slotsLeft = ownerPart !== undefined && addableSlots(ownerPart, links, targets, lookup.parts, cappedOf(lookup)).length > 0
+  const slotsLeft = addableSlots(ownerPart, links, targets, lookup.parts, cappedOf(lookup)).length > 0
 
   // The editor reads this lookup rather than starting its own, which would open with no options.
   const editor = (initial?: DishLink, index?: number) => (
     <ShareLibraryLookup value={lookup}>
       <LinkEditor
-        ownerPart={ownerPart!}
+        ownerPart={ownerPart}
         selfId={selfId}
         dishName={dishName}
         initial={initial}

@@ -426,3 +426,30 @@ describe('cappedParts', () => {
     expect([...cappedParts([old], TEST_RULE_PARTS)]).toEqual([4]);
   });
 });
+
+describe('rules naming a tag', () => {
+  const tagKnown: KnownIds = { ...known, tags: new Map([[5, new Set([1, 2])]]) };
+  const exclude = (id: number, value: string | string[]) => rule(id, { template: 'exclude', params: { match: (Array.isArray(value) ? oneOf('tags', value) : is('tags', value)) as Matcher } });
+
+  it('compiles a rule over a tag value that exists', () => {
+    const { constraints, issues } = compileRules([exclude(1, '5:2')], tagKnown, TEST_RULE_PARTS);
+    expect(issues).toEqual([]);
+    expect(constraints).toHaveLength(1);
+  });
+
+  it('skips a rule whose tag value was deleted and names it', () => {
+    const { constraints, issues } = compileRules([exclude(1, '5:3')], tagKnown, TEST_RULE_PARTS);
+    expect(constraints).toEqual([]);
+    expect(issues).toEqual([{ ruleId: 1, name: 'Rule 1', message: 'refers to tag #5:3, which no longer exists' }]);
+  });
+
+  it('names a deleted group, and each missing value of a list', () => {
+    const spec = (r: RuleRecord) => RuleSpecSchema.parse(r.spec);
+    expect(missingReferences(spec(exclude(1, '6:1')), tagKnown)).toEqual(['tag #6:1']);
+    expect(missingReferences(spec(exclude(1, ['5:1', '5:7', '5:8'])), tagKnown)).toEqual(['tag #5:7', 'tag #5:8']);
+  });
+
+  it('checks nothing when the tag groups are not given', () => {
+    expect(compileRules([exclude(1, '5:3')], known, TEST_RULE_PARTS).issues).toEqual([]);
+  });
+});

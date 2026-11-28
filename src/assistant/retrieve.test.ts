@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { is } from '@/planner';
-import { HAND_TEMPLATE_IDS, type RuleRecord } from '@/rules';
+import { capRules, HAND_TEMPLATE_IDS, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import { MAX_LIST_ITEMS } from './limits';
 import { buildSlice, type AssistantData } from './retrieve';
-import { withParts } from '@/services/test-input';
+import { TEST_TAG_GROUPS, withParts } from '@/services/test-input';
 
 const dish = (id: number, name: string, extra: Partial<ComponentRecord> = {}): ComponentRecord =>
   ({ id, name, componentType: 'curry', dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '', ...extra });
 const rule = (id: number, spec: unknown, extra: Partial<RuleRecord> = {}): RuleRecord =>
   ({ id, name: `Rule ${id}`, enabled: true, spec: spec as RuleRecord['spec'], created_at: '', ...extra });
 const exclude = (componentId: number) => ({ template: 'exclude', params: { match: is('id', componentId) } });
-const data = (over: Partial<AssistantData> = {}): AssistantData => withParts({ library: [], categories: [], rules: [], ...over });
+const data = (over: Partial<AssistantData> = {}): AssistantData => ({ tagGroups: TEST_TAG_GROUPS, ...withParts({ library: [], categories: [], rules: [], ...over }) });
 
 describe('buildSlice', () => {
   it('returns a named dish with the rules that reference it and the rules it owns', () => {
@@ -20,7 +20,7 @@ describe('buildSlice', () => {
       library: [dish(1, 'Pulao'), dish(2, 'Dal')],
       rules: [rule(10, exclude(1)), rule(11, exclude(2)), rule(12, exclude(2), { owner_component_id: 1 })],
     }));
-    expect(slice.dishes).toEqual([{ id: 1, name: 'Pulao', type: 'curry' }]);
+    expect(slice.dishes).toEqual([{ id: 1, name: 'Pulao', part: 'Curry' }]);
     expect(slice.rules.map((r) => r.id).sort()).toEqual([10, 12]);
     expect(slice.rules.find((r) => r.id === 12)?.ownerComponentId).toBe(1);
     expect(slice.rules.find((r) => r.id === 10)?.description).toContain('Pulao');
@@ -81,19 +81,31 @@ describe('buildSlice', () => {
   });
 
   it('is empty for empty data', () => {
-    const slice = buildSlice('hello', data());
+    const slice = buildSlice('hello', data({ tagGroups: [] }));
     expect(slice.summary.templates).not.toContain('comes_with');
     expect(slice).toEqual({
       dishes: [], rules: [],
       summary: {
         categories: [], dishCount: 0, ruleCount: 0, templates: HAND_TEMPLATE_IDS,
         parts: [
-          { id: 1, name: 'Base', categories: [] }, { id: 2, name: 'Curry', categories: [] },
-          { id: 3, name: 'Subzi', categories: [] }, { id: 4, name: 'Extras', categories: [] },
+          { id: 1, name: 'Base', capped: false, categories: [] }, { id: 2, name: 'Curry', capped: false, categories: [] },
+          { id: 3, name: 'Subzi', capped: false, categories: [] }, { id: 4, name: 'Extras', capped: false, categories: [] },
         ],
+        tagGroups: [],
       },
       mentionsAnything: false,
     });
+  });
+
+  it('lists the tag groups in order with their value names, for drafting a dish\'s tags', () => {
+    const tagGroups = [
+      { id: 8, name: 'Spice level', position: 1, multiple: false, values: [{ id: 1, name: 'Mild' }, { id: 2, name: 'Hot' }], created_at: '' },
+      { id: 9, name: 'Diet', position: 0, multiple: true, values: [{ id: 1, name: 'Veg' }], created_at: '' },
+    ];
+    expect(buildSlice('hello', data({ tagGroups })).summary.tagGroups).toEqual([
+      { name: 'Diet', multiple: true, values: ['Veg'] },
+      { name: 'Spice level', multiple: false, values: ['Mild', 'Hot'] },
+    ]);
   });
 
   it('summarises categories and counts without listing every dish', () => {
@@ -116,11 +128,18 @@ describe('buildSlice', () => {
     const reordered = { ...data({ categories }) };
     reordered.parts = [...reordered.parts].reverse();
     expect(buildSlice('hello', reordered).summary.parts).toEqual([
-      { id: 1, name: 'Base', categories: [{ id: 5, name: 'rice-based' }] },
-      { id: 2, name: 'Curry', categories: [{ id: 7, name: 'lentil' }] },
-      { id: 3, name: 'Subzi', categories: [] },
-      { id: 4, name: 'Extras', categories: [{ id: 6, name: 'liquid' }] },
+      { id: 1, name: 'Base', capped: false, categories: [{ id: 5, name: 'rice-based' }] },
+      { id: 2, name: 'Curry', capped: false, categories: [{ id: 7, name: 'lentil' }] },
+      { id: 3, name: 'Subzi', capped: false, categories: [] },
+      { id: 4, name: 'Extras', capped: false, categories: [{ id: 6, name: 'liquid' }] },
     ]);
+  });
+
+  it('marks the parts a stored cap rule holds to one dish', () => {
+    const d = data();
+    const caps = capRules(d.parts).map((c, i) => ({ ...c, id: 100 + i, enabled: true, created_at: '' }) as RuleRecord);
+    expect(buildSlice('hello', d).summary.parts.map((p) => p.capped)).toEqual([false, false, false, false]);
+    expect(buildSlice('hello', { ...d, rules: caps }).summary.parts.map((p) => p.capped)).toEqual([false, true, true, false]);
   });
 
   it('lists parts that are not the converted four (Main, Side, Dessert) with their categories', () => {
@@ -134,11 +153,11 @@ describe('buildSlice', () => {
       { id: 21, kind: 'extra', name: 'frozen', part_id: 12, created_at: '' },
     ];
     const library = [dish(1, 'Kulfi', { part_id: 12, category_id: 21 })];
-    const slice = buildSlice('any frozen dishes', { library, categories, rules: [], parts });
+    const slice = buildSlice('any frozen dishes', { library, categories, rules: [], parts, tagGroups: [] });
     expect(slice.summary.parts).toEqual([
-      { id: 10, name: 'Main', categories: [{ id: 20, name: 'grains' }] },
-      { id: 11, name: 'Side', categories: [] },
-      { id: 12, name: 'Dessert', categories: [{ id: 21, name: 'frozen' }] },
+      { id: 10, name: 'Main', capped: false, categories: [{ id: 20, name: 'grains' }] },
+      { id: 11, name: 'Side', capped: false, categories: [] },
+      { id: 12, name: 'Dessert', capped: false, categories: [{ id: 21, name: 'frozen' }] },
     ]);
     // A dish is matched through its stored category too.
     expect(slice.dishes.map((d) => d.id)).toEqual([1]);

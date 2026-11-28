@@ -1,10 +1,11 @@
 import Dexie, { type EntityTable } from 'dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
 import type { CategoryKind, CategoryRecord } from '@/types/category';
-import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type CurryCategory } from '@/types/component';
+import { CURRY_CATEGORIES, type BaseType, type ComponentRecord, type ComponentType, type CurryCategory } from '@/types/component';
 import type { MealRecord, MealExtraRecord } from '@/types/meal';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
-import type { WeeklyPlan } from '@/types/plan';
+import type { DishLocks, LegacyWeeklyPlan, WeeklyPlan } from '@/types/plan';
+import { upgradeLocks, upgradeSlot } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 import { CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, type ConvertLookup } from './parts';
@@ -33,16 +34,20 @@ export interface SavedPlanRecord {
   id: number;
   week_start: string;
   slots: WeeklyPlan;
-  locks: Record<string, boolean>;
+  locks: DishLocks;
   created_at: string;
 }
 
 export interface ActivePlanRecord {
   id: 'current';
   plan: WeeklyPlan;
-  locks: Record<string, boolean>;
+  locks: DishLocks;
   updated_at: string;
 }
+
+// Plans as stored before v25: legacy meals, locks by role (`monday-lunch-curry`).
+type LegacySavedPlanRecord = Omit<SavedPlanRecord, 'slots' | 'locks'> & { slots: LegacyWeeklyPlan; locks?: Record<string, boolean> };
+type LegacyActivePlanRecord = Omit<ActivePlanRecord, 'plan' | 'locks'> & { plan: LegacyWeeklyPlan; locks?: Record<string, boolean> };
 
 export interface CategorySeedInput {
   kind: CategoryKind;
@@ -772,7 +777,8 @@ db.version(14).stores({
       baseCategories: new Set(categories.filter((c) => c.kind === 'base').map((c) => c.id)),
       extraCategories: new Set(categories.filter((c) => c.kind === 'extra').map((c) => c.id)),
     },
-    componentTypes: new Map(components.map((c) => [c.id, c.componentType])),
+    // Rows this old upgrade reads all have a type.
+    componentTypes: new Map(components.map((c) => [c.id, c.componentType as ComponentType])),
   };
   const converted: ConvertedRule[] = [];
   const dropped: DroppedRule[] = [];
@@ -1116,9 +1122,9 @@ db.version(20).stores({
   await tx.table('rules').bulkDelete([...removed]);
 
   if (maps.component.size === 0) return;
-  const plan = await tx.table('active_plan').get('current') as ActivePlanRecord | undefined;
+  const plan = await tx.table('active_plan').get('current') as LegacyActivePlanRecord | undefined;
   if (plan) await tx.table('active_plan').put({ ...plan, plan: { slots: remapSlots(plan.plan.slots, maps.component) } });
-  const saved = await tx.table('saved_plans').toArray() as SavedPlanRecord[];
+  const saved = await tx.table('saved_plans').toArray() as LegacySavedPlanRecord[];
   await tx.table('saved_plans').bulkPut(saved.map((p) => ({ ...p, slots: { slots: remapSlots(p.slots.slots, maps.component) } })));
   const one = (id: number | undefined) => (id === undefined ? id : maps.component.get(id) ?? id);
   const meals = await tx.table('meals').toArray() as MealRecord[];
@@ -1286,13 +1292,69 @@ db.version(24).stores({
     legacy,
     parts: parts.map(({ id, name, varied, legacy: l }) => ({ id, name, varied, ...(l && { legacy: l }) })),
     curryCategory,
-    partOf: new Map(components.map((c) => [c.id, c.part_id ?? legacy[c.componentType]])),
+    partOf: new Map(components.map((c) => [c.id, c.part_id ?? legacy[c.componentType as ComponentType]])),
   };
   const changed = rules.flatMap((rule) => {
     const out = convertRuleSpec(rule.spec, ctx, rule.default_key);
     return 'spec' in out && !sameValue(out.spec, rule.spec) ? [{ ...rule, spec: out.spec }] : [];
   });
   await tx.table('rules').bulkPut(changed);
+});
+
+// v25: plans are stored by part (dish ids keyed by part id) and locks by dish (`monday-lunch: [ids]`); a role lock
+// whose role held no dish holds nothing and is dropped. A dish saved with no part gets its part, category and tags
+// as v21 gave them. A library without the converted parts (never seeded) is left alone.
+db.version(25).stores({
+  categories: '++id, kind, name, part_id',
+  components: '++id, componentType, base_type, base_category_id, extra_category, extra_category_id, part_id, category_id, *dietary_tags, *regional_tags, *occasion_tags',
+  meals: '++id, base_id, curry_id, subzi_id',
+  meal_extras: '[meal_id+component_id], meal_id, component_id',
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+}).upgrade(async (tx) => {
+  const parts = await tx.table('parts').toArray() as PartRecord[];
+  const legacyId = (t: keyof typeof CONVERTED_PARTS) => parts.find((p) => p.legacy === t)?.id;
+  const [base, curry, subzi, extra] = (['base', 'curry', 'subzi', 'extra'] as const).map(legacyId);
+  if (base === undefined || curry === undefined || subzi === undefined || extra === undefined) return;
+  const legacy = { base, curry, subzi, extra };
+
+  // Dishes first: only those with no part, and only the fields they lack.
+  const groups = await tx.table('tag_groups').toArray() as TagGroupRecord[];
+  const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => groups.find((g) => g.legacy === k);
+  const partless = (await tx.table('components').toArray() as ComponentRecord[]).filter((c) => c.part_id == null && c.componentType !== undefined && c.componentType in legacy);
+  if (partless.length && CONVERTED_TAG_GROUP_KEYS.every((k) => groupOf(k))) {
+    const categories = await tx.table('categories').toArray() as CategoryRecord[];
+    const lookup: ConvertLookup = {
+      parts: legacy,
+      curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as CurryCategory, c.id])),
+      knownCategories: new Set(categories.map((c) => c.id)),
+      tagGroups: Object.fromEntries(
+        CONVERTED_TAG_GROUP_KEYS.map((k) => [k, { id: groupOf(k)!.id, valueId: new Map(groupOf(k)!.values.map((v) => [v.name, v.id])) }]),
+      ) as ConvertLookup['tagGroups'],
+    };
+    await tx.table('components').bulkPut(partless.map((c) => {
+      const converted = convertDish(c, lookup);
+      return {
+        ...c,
+        part_id: converted.part_id,
+        ...(c.category_id == null && converted.category_id !== undefined ? { category_id: converted.category_id } : {}),
+        tags: c.tags ?? converted.tags,
+      };
+    }));
+  }
+
+  const byPart = (plan: LegacyWeeklyPlan): WeeklyPlan => ({ slots: plan.slots.map((s) => upgradeSlot(s, legacy)) });
+  const active = await tx.table('active_plan').get('current') as LegacyActivePlanRecord | undefined;
+  if (active) {
+    await tx.table('active_plan').put({ ...active, plan: byPart(active.plan), locks: upgradeLocks(active.locks ?? {}, active.plan.slots) });
+  }
+  const saved = await tx.table('saved_plans').toArray() as LegacySavedPlanRecord[];
+  await tx.table('saved_plans').bulkPut(saved.map((p) => ({ ...p, slots: byPart(p.slots), locks: upgradeLocks(p.locks ?? {}, p.slots.slots) })));
 });
 
 export { db, normalizeComponentCategoryRefs };

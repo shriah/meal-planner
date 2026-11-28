@@ -46,15 +46,39 @@ describe('conditions', () => {
     expect(toMatcher(group)).toEqual(any(is('part', 2), not(oneOf('dietary_tags', ['veg', 'vegan']))));
   });
 
-  it('offers parts and categories, not component types or the old category fields', () => {
-    expect(CONDITION_FIELDS).toEqual(['part', 'id', 'category', 'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags', 'frequency']);
+  it('offers parts, categories and tags, not component types, the old category fields or the old tag fields', () => {
+    expect(CONDITION_FIELDS).toEqual(['part', 'id', 'category', 'tags', 'frequency']);
     expect(fromMatcher(all(is('part', 1), is('category', 10)))).toEqual({
       join: 'all', conditions: [{ field: 'part', negate: false, values: [1] }, { field: 'category', negate: false, values: [10] }],
     });
     // Old leaves still read, so rules written with them describe and edit as before.
-    for (const old of [is('componentType', 'curry'), is('base_category_id', 10), is('extra_category_id', 3), is('curry_category', 'lentil')]) {
+    for (const old of [
+      is('componentType', 'curry'), is('base_category_id', 10), is('extra_category_id', 3), is('curry_category', 'lentil'),
+      is('protein_tag', 'fish'), is('dietary_tags', 'veg'), is('regional_tags', 'south-indian'), is('occasion_tags', 'festive'),
+    ]) {
       expect(fromMatcher(all(is('id', 1), old)), JSON.stringify(old)).not.toBeNull();
     }
+  });
+
+  it('reads and builds tags conditions of one group', () => {
+    for (const m of [is('tags', '5:2'), oneOf('tags', ['5:1', '5:2']), not(is('tags', '5:2')), all(is('part', 3), is('tags', '5:2'))]) {
+      const group = fromMatcher(m);
+      expect(group, JSON.stringify(m)).not.toBeNull();
+      expect(toMatcher(group!)).toEqual(m);
+    }
+    expect(fromMatcher(is('tags', '5:2'))).toEqual({ join: 'all', conditions: [{ field: 'tags', negate: false, values: ['5:2'] }] });
+    // "includes all of" one value reads as "is" that value.
+    expect(fromMatcher({ field: 'tags', op: 'hasAll', value: ['5:2'] })).toEqual({ join: 'all', conditions: [{ field: 'tags', negate: false, values: ['5:2'] }] });
+  });
+
+  it('refuses a tags leaf over several groups, or "includes all of" several values', () => {
+    expect(fromMatcher(oneOf('tags', ['5:1', '7:1']))).toBeNull();
+    expect(fromMatcher({ field: 'tags', op: 'hasAll', value: ['5:1', '5:2'] })).toBeNull();
+  });
+
+  it('flags a tags condition whose values span groups', () => {
+    expect(groupProblems({ join: 'all', conditions: [{ field: 'tags', negate: false, values: ['5:1', '7:1'] }] }))
+      .toEqual(['condition 1: choose values of one tag group']);
   });
 
   it('flags conditions without values', () => {

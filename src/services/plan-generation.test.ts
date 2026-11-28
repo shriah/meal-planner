@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { is } from '@/planner';
 import { dayRule, defaultRules, exclusionRule, linkRule as buildLink, type RuleRecord } from '@/rules';
 import type { ComponentRecord } from '@/types/component';
-import type { PlanSlot, WeeklyPlan } from '@/types/plan';
+import type { LegacyPlanSlot, WeeklyPlan } from '@/types/plan';
+import type { PartRecord } from '@/types/part';
+import { legacyPartIds } from '@/db/parts';
+import { upgradeSlot } from '@/db/plan-upgrade';
 import { diffPlans, explainPlan, missingDishIds, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
 import { capRecords, TEST_PART_RECORDS, withParts } from './test-input';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
@@ -19,8 +22,11 @@ const dish = (id: number, name: string, componentType: string): ComponentRecord 
 
 const pulao = dish(1, 'Pulao', 'base');
 const input = (rules: RuleRecord[] = []): PlanningInput => withParts({ library: [pulao], categories: [], rules });
-const planOf = (...slots: Partial<PlanSlot>[]): WeeklyPlan => ({
-  slots: slots.map((s) => ({ day: 'monday', meal_slot: 'lunch', base_id: 1, extra_ids: [], ...s })),
+// The converted parts' ids: Base 1, Curry 2, Subzi 3, Extras 4.
+const BASE = 1, CURRY = 2;
+/** A plan by part, written as each meal's base, curry, subzi and extras. */
+const planOf = (...slots: Partial<LegacyPlanSlot>[]): WeeklyPlan => ({
+  slots: slots.map((s) => upgradeSlot({ day: 'monday', meal_slot: 'lunch', base_id: 1, extra_ids: [], ...s }, legacyPartIds(TEST_PART_RECORDS))),
 });
 
 describe('explainPlan', () => {
@@ -70,7 +76,7 @@ describe('pairings', () => {
 
   it('does not count the paired side against a base that brings it', () => {
     const plan = planOf({ day: 'monday', meal_slot: 'breakfast', base_id: 10 });
-    expect(slotConflicts(data, plan, 'monday', 'breakfast', 'base', [10]).get(10)).toBeUndefined();
+    expect(slotConflicts(data, plan, 'monday', 'breakfast', BASE, [10]).get(10)).toBeUndefined();
   });
 
   it('does not count against a base the dish served with the curry it brings', () => {
@@ -83,7 +89,7 @@ describe('pairings', () => {
     ];
     const chained = withParts({ library: [pongal, sambar, rasam, papad], categories: [], rules });
     const plan = planOf({ day: 'monday', meal_slot: 'breakfast', base_id: 10 });
-    expect(slotConflicts(chained, plan, 'monday', 'breakfast', 'base', [10]).get(10)).toBeUndefined();
+    expect(slotConflicts(chained, plan, 'monday', 'breakfast', BASE, [10]).get(10)).toBeUndefined();
     // Without the bring through Sambar, Papad's pair would be broken.
     expect(explainPlan(chained, planOf({ day: 'monday', meal_slot: 'breakfast', base_id: 10, curry_id: 11 })).some((p) => p.level === 'hard' && p.ruleId === 2)).toBe(true);
   });
@@ -97,7 +103,7 @@ describe('pairings', () => {
     const picker = (rules: RuleRecord[], curry: number) => slotConflicts(
       withParts({ library: [pongal, sambar, rasam, idli], categories: [], rules: [rule, neverAuto, ...rules] }),
       planOf({ day: 'monday', meal_slot: 'breakfast', base_id: 10, curry_id: curry }),
-      'monday', 'breakfast', 'base', [13],
+      'monday', 'breakfast', BASE, [13],
     );
 
     it("judges a candidate base without the sides the replaced base brought (Sambar's own rules are not its problem)", () => {
@@ -118,14 +124,14 @@ describe('pairings', () => {
 
     it('is reported once, as one soft problem worded as the conflict, not per meal', () => {
       const out = planFromData(conflicted, { seed: 3 });
-      expect(out.plan.slots.filter((s) => s.base_id === 10).length).toBeGreaterThan(1);
+      expect(out.plan.slots.filter((s) => s.parts[BASE][0] === 10).length).toBeGreaterThan(1);
       const rasamProblems = out.problems.filter((p) => p.ruleId === 8);
       expect(rasamProblems).toHaveLength(1);
       expect(rasamProblems[0]).toMatchObject({ level: 'soft', reason, message: reason });
       expect(rasamProblems[0].day).toBeUndefined();
       expect(rasamProblems[0].meal).toBeUndefined();
       // It belongs to the Pongal meals only.
-      const pongalMeals = out.plan.slots.filter((s) => s.base_id === 10).map((s) => ({ day: s.day, meal: s.meal_slot }));
+      const pongalMeals = out.plan.slots.filter((s) => s.parts[BASE][0] === 10).map((s) => ({ day: s.day, meal: s.meal_slot }));
       expect(rasamProblems[0].slots).toEqual(expect.arrayContaining(pongalMeals));
       expect(rasamProblems[0].slots).toHaveLength(pongalMeals.length);
     });
@@ -156,7 +162,7 @@ describe('pairings', () => {
 
   it('lists the paired sides present in each meal that holds the base', () => {
     const out = planFromData(data, { seed: 3 });
-    const withPongal = out.plan.slots.filter((s) => s.base_id === 10);
+    const withPongal = out.plan.slots.filter((s) => s.parts[BASE][0] === 10);
     expect(withPongal.length).toBeGreaterThan(0);
     for (const s of withPongal) {
       expect(out.paired).toContainEqual({ day: s.day, meal: s.meal_slot, component: 11, by: 10, ruleId: 5 });
@@ -167,7 +173,7 @@ describe('pairings', () => {
   it('says a pair problem was replaced by the user\'s pick when that role was pinned', () => {
     const out = planFromData(data, {
       seed: 3,
-      pins: { 'monday-breakfast': { base_id: 10, curry_id: 12 } },
+      pins: { 'monday-breakfast': { [BASE]: [10], [CURRY]: [12] } },
     });
     const p = out.problems.find((x) => x.level === 'hard' && x.day === 'monday' && x.meal === 'breakfast' && x.ruleId === 5);
     expect(p).toBeDefined();
@@ -185,7 +191,7 @@ describe('pairings', () => {
       const comes = record(5, linkRule(idiyappam, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [21], strength: 'always' }));
       const out = planFromData(withParts({ library: [idiyappam, sambar, stewVeg, stewNonVeg], categories: [], rules: [comes] }), {
         seed: 3,
-        pins: { 'monday-breakfast': { base_id: 20, curry_id: 11 } },
+        pins: { 'monday-breakfast': { [BASE]: [20], [CURRY]: [11] } },
       });
       const p = out.problems.find((x) => x.level === 'hard' && x.day === 'monday' && x.meal === 'breakfast' && x.ruleId === 5);
       expect(p).toBeDefined();
@@ -201,7 +207,7 @@ describe('pairings', () => {
       const picker = slotConflicts(
         withParts({ library: [pongal, idiyappam, stewVeg, stewNonVeg], categories: [], rules: [comes, notVeg] }),
         planOf({ day: 'monday', meal_slot: 'breakfast', base_id: 10 }),
-        'monday', 'breakfast', 'base', [20],
+        'monday', 'breakfast', BASE, [20],
       );
       expect(picker.get(20)).toBeUndefined();
     });
@@ -217,7 +223,7 @@ describe('pairings', () => {
       const picker = slotConflicts(
         withParts({ library: [pongal, idiyappam, stewVeg, stewNonVeg, papad], categories: [], rules: [comes, vegBrings, notNonVeg] }),
         planOf({ day: 'monday', meal_slot: 'breakfast', base_id: 10 }),
-        'monday', 'breakfast', 'base', [20],
+        'monday', 'breakfast', BASE, [20],
       );
       expect(picker.get(20)).toBeUndefined();
     });
@@ -239,7 +245,7 @@ describe('pairings', () => {
           { day: 'thursday', meal_slot: 'lunch', base_id: 10, curry_id: 21 },
           { day: 'saturday', meal_slot: 'lunch', base_id: 10, curry_id: 22 },
         ),
-        'monday', 'breakfast', 'base', [20],
+        'monday', 'breakfast', BASE, [20],
       );
       expect(picker.get(20)?.map((p) => p.ruleId)).toEqual([7]);
     });
@@ -270,7 +276,7 @@ describe('the meal picker and a link waiting for a curry', () => {
   const picker = (link: RuleRecord) => slotConflicts(
     withParts({ library: [pongal, rice, sambar, papad], categories: [], rules: [link, noPapadAtDinner] }),
     planOf({ day: 'monday', meal_slot: 'dinner', base_id: 10, curry_id: 11 }),
-    'monday', 'dinner', 'base', [30],
+    'monday', 'dinner', BASE, [30],
   );
 
   it('leaves out a side the link would bring where it breaks a hard rule, so the base is not marked', () => {
@@ -295,18 +301,52 @@ describe('stoppedEarly', () => {
 });
 
 describe('planFromData without the curry cap rule', () => {
-  // A stored meal holds one curry, so the app keeps the Curry part to one dish even when the user's
-  // "At most one Curry per meal" is gone: two Always curries on one base clash, as before.
-  it('plans two Always curry links on one base with one curry per meal', () => {
+  // Plans are stored by part, so the user's rules alone decide: with "At most one Curry per meal" gone,
+  // two Always curries on one base both come.
+  it('plans two Always curry links on one base with both curries in every meal', () => {
     const rice = dish(1, 'Rice', 'base');
     const library = [rice, dish(2, 'Sambar', 'curry'), dish(3, 'Rasam', 'curry'), dish(4, 'Roti', 'base')];
     const rules = [...defaultRules(TEST_PART_RECORDS), linkRule(rice, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [2] }), linkRule(rice, { mode: 'comes', target: LINK_TARGET.curry_dish, values: [3] })]
       .map((r, i) => ({ ...r, id: i + 1, enabled: true, created_at: '' }));
     for (const seed of [1, 2, 3]) {
       const outcome = planFromData(withParts({ library, categories: [], rules }), { seed, timeLimitMs: Infinity });
-      const riceMeals = outcome.plan.slots.filter((s) => s.base_id === 1);
+      const riceMeals = outcome.plan.slots.filter((s) => s.parts[BASE][0] === 1);
       expect(riceMeals.length).toBeGreaterThan(0);
-      for (const s of riceMeals) expect([2, 3]).toContain(s.curry_id);
+      for (const s of riceMeals) expect([...s.parts[CURRY]].sort()).toEqual([2, 3]);
     }
+  });
+});
+
+describe('planFromData over a part beyond the converted four', () => {
+  const DESSERT = 5;
+  const parts: PartRecord[] = [...TEST_PART_RECORDS, { id: DESSERT, name: 'Dessert', position: 4, varied: false, created_at: '' }];
+  const payasam = { ...dish(40, 'Payasam', 'extra'), componentType: undefined, part_id: DESSERT } as ComponentRecord;
+  const library = [dish(1, 'Rice', 'base'), dish(2, 'Sambar', 'curry'), dish(3, 'Beans Poriyal', 'subzi'), payasam];
+  const dinnerDessert: RuleRecord = {
+    id: 1, name: 'Dinner has a Dessert', enabled: true, created_at: '',
+    spec: { template: 'require', params: { match: is('part', DESSERT), scope: { meals: ['dinner'] }, strength: 'must' } },
+  } as RuleRecord;
+
+  it('returns meals whose Dessert part holds a dish where an Always rule asks for one', () => {
+    const out = planFromData({ ...withParts({ library, categories: [], rules: [dinnerDessert, ...capRecords()] }), parts }, { seed: 1 });
+    const dinners = out.plan.slots.filter((s) => s.meal_slot === 'dinner');
+    expect(dinners).toHaveLength(7);
+    for (const s of dinners) expect(s.parts[DESSERT]).toEqual([40]);
+    expect(out.problems.filter((p) => p.level === 'hard')).toEqual([]);
+  });
+
+  it('reads every part of a meal for deleted dishes and for changes', () => {
+    const withDessert = (id: number): WeeklyPlan => ({ slots: [{ day: 'monday', meal_slot: 'dinner', parts: { ...planOf({}).slots[0].parts, [DESSERT]: [id] } }] });
+    expect(missingDishIds(withParts({ library: [pulao], categories: [], rules: [] }), withDessert(96))).toEqual([96]);
+    expect(diffPlans(withDessert(40), withDessert(41), new Map([[1, 'Pulao'], [40, 'Payasam'], [41, 'Kheer']])))
+      .toEqual([{ day: 'monday', meal: 'dinner', before: 'Pulao + Payasam', after: 'Pulao + Kheer', touchedByRule: false }]);
+  });
+
+  it('names a changed meal\'s dishes in part order, by place in the parts list', () => {
+    const meal = (dessert: number): WeeklyPlan => ({ slots: [{ day: 'monday', meal_slot: 'dinner', parts: { 1: [1], [DESSERT]: [dessert] } }] });
+    // Dessert placed before Base.
+    const order = [{ id: DESSERT }, { id: 1 }];
+    expect(diffPlans(meal(40), meal(41), new Map([[1, 'Pulao'], [40, 'Payasam'], [41, 'Kheer']]), undefined, order))
+      .toEqual([{ day: 'monday', meal: 'dinner', before: 'Payasam + Pulao', after: 'Kheer + Pulao', touchedByRule: false }]);
   });
 });

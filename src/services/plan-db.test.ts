@@ -3,6 +3,7 @@ import { db } from '@/db/client';
 import { saveActivePlan, getActivePlan } from '@/services/plan-db';
 import { saveWeekPlan, getWeekPlan } from '@/services/plan-db';
 import { getISOWeekStart } from '@/services/week-utils';
+import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import type { WeeklyPlan } from '@/types/plan';
 
 // ─── Helper: make a minimal valid WeeklyPlan ──────────────────────────────────
@@ -15,8 +16,7 @@ function makePlan(baseId = 1): WeeklyPlan {
       slots.map(meal_slot => ({
         day,
         meal_slot,
-        base_id: baseId,
-        extra_ids: [],
+        parts: { 1: [baseId], 2: [], 3: [], 4: [] },
       }))
     ),
   };
@@ -25,6 +25,7 @@ function makePlan(baseId = 1): WeeklyPlan {
 // ─── beforeEach: clear relevant tables ───────────────────────────────────────
 
 beforeEach(async () => {
+  await db.transaction('rw', db.parts, db.tag_groups, () => ensurePartsAndTagGroups()); // the app creates them at start
   await db.saved_plans.clear();
   await db.active_plan.clear();
 });
@@ -39,11 +40,11 @@ describe('getActivePlan / saveActivePlan', () => {
 
   it('saves and retrieves active plan', async () => {
     const plan = makePlan();
-    await saveActivePlan({ plan, locks: { 'monday-breakfast-base': true } });
+    await saveActivePlan({ plan, locks: { 'monday-breakfast': [1] } });
     const result = await getActivePlan();
     expect(result).toBeDefined();
     expect(result!.plan).toEqual(plan);
-    expect(result!.locks['monday-breakfast-base']).toBe(true);
+    expect(result!.locks['monday-breakfast']).toEqual([1]);
   });
 });
 
@@ -52,7 +53,7 @@ describe('getActivePlan / saveActivePlan', () => {
 describe('saveWeekPlan / getWeekPlan', () => {
   it('saveWeekPlan stores and getWeekPlan retrieves by week_start key', async () => {
     const plan = makePlan();
-    const locks = { 'monday-lunch-base': true };
+    const locks = { 'monday-lunch': [1] };
     await saveWeekPlan('2026-03-16', plan, locks);
 
     const record = await getWeekPlan('2026-03-16');
@@ -71,13 +72,13 @@ describe('saveWeekPlan / getWeekPlan', () => {
     const plan1 = makePlan(1);
     const plan2 = makePlan(2);
     await saveWeekPlan('2026-03-16', plan1, {});
-    await saveWeekPlan('2026-03-16', plan2, { 'tuesday-dinner-base': true });
+    await saveWeekPlan('2026-03-16', plan2, { 'tuesday-dinner': [2] });
 
     const record = await getWeekPlan('2026-03-16');
     expect(record).toBeDefined();
     // Should have the second plan's data
-    expect(record!.slots.slots[0].base_id).toBe(2);
-    expect(record!.locks['tuesday-dinner-base']).toBe(true);
+    expect(record!.slots.slots[0].parts[1]).toEqual([2]);
+    expect(record!.locks['tuesday-dinner']).toEqual([2]);
 
     // Only one record should exist in the table
     const count = await db.saved_plans.count();
@@ -87,11 +88,11 @@ describe('saveWeekPlan / getWeekPlan', () => {
   it('saveWeekPlan for current week writes through to active_plan', async () => {
     const currentWeekStart = getISOWeekStart(new Date());
     const plan = makePlan(42);
-    const locks = { 'friday-breakfast-base': true };
+    const locks = { 'friday-breakfast': [42] };
 
     await saveWeekPlan(currentWeekStart, plan, locks);
 
-    const active = await db.active_plan.get('current');
+    const active = await getActivePlan();
     expect(active).toBeDefined();
     expect(active!.plan).toEqual(plan);
     expect(active!.locks).toEqual(locks);

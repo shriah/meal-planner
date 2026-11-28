@@ -11,7 +11,7 @@ import {
   type Draft, type FormField, type RuleSpecInput, type Scope, type TemplateId,
 } from '@/rules'
 import { addRule, updateRule } from '@/services/food-db'
-import { getParts } from '@/services/parts-db'
+import { getParts, getTagGroups } from '@/services/parts-db'
 import { checkDraftRule, type DraftCheck } from '@/services/planning'
 import { cappedOf } from '@/components/library/LibraryLookup'
 import { Button } from '@/components/ui/button'
@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ConditionEditor, type EditorData } from './ConditionEditor'
+import { ConditionEditor, dishOptions, type EditorData } from './ConditionEditor'
 import { DAY_OPTIONS, LevelSelect, MEAL_OPTIONS, MultiPicker, ScopePicker, ToggleGroup } from './widgets'
 
 /** How long editing must pause before the draft is checked against the library. */
@@ -44,7 +44,10 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
   // Undefined until loaded: the form waits for the parts, so it never shows "part #n" for a moment.
   const loadedParts = useLiveQuery(getParts)
-  const rules = useLiveQuery(() => db.rules.toArray(), [], [])
+  // Undefined until loaded, as the parts: a tags condition is named by its group.
+  const tagGroups = useLiveQuery(getTagGroups)
+  // Undefined until loaded: which parts the stored caps hold to one dish is unknown before, so the form waits for it too.
+  const rules = useLiveQuery(() => db.rules.toArray())
   const data: EditorData = useMemo(() => {
     const parts = loadedParts ?? []
     return {
@@ -53,9 +56,10 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       categories,
       baseCategories: categories.filter((c) => c.kind === 'base'),
       extraCategories: categories.filter((c) => c.kind === 'extra'),
-      names: libraryNames({ dishes: components, categories, parts }),
+      tagGroups: tagGroups ?? [],
+      names: libraryNames({ dishes: components, categories, parts, tagGroups: tagGroups ?? [] }),
     }
-  }, [components, categories, loadedParts])
+  }, [components, categories, loadedParts, tagGroups])
   const partOptions = data.parts.map((p) => ({ value: p.id, label: p.name }))
 
   // An empty name falls back to what the rule says, so a name is never needed.
@@ -87,7 +91,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
   /** Switching type keeps the main condition when both types have one. */
   const changeTemplate = (template: TemplateId) => {
     // A new rule starts as it did when the parts were fixed: the varied parts counted, the capped parts left out.
-    const next = newSpec(template, { parts: data.parts, capped: cappedOf({ parts: data.parts, rules }) }) as { template: TemplateId; params: Record<string, unknown> }
+    const next = newSpec(template, { parts: data.parts, capped: cappedOf({ parts: data.parts, rules: rules ?? [] }) }) as { template: TemplateId; params: Record<string, unknown> }
     for (const key of ['match', 'when'] as const) {
       const carried = params.match ?? params.when
       if (key in next.params && carried) next.params[key] = carried
@@ -217,17 +221,17 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       case 'components':
         return (
           <MultiPicker label={field.label} value={(v as number[]) ?? []} onChange={(x) => setParam(field.key, x)}
-            options={[...components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => ({ value: c.id, label: `${c.name} (${c.componentType})` }))} />
+            options={dishOptions(components, data.parts)} />
         )
       case 'categories':
         return (
           <MultiPicker label={field.label} value={(v as number[]) ?? []} onChange={(x) => setParam(field.key, x)}
-            options={categoryChoices(field.part ?? 'uncapped', data.parts, data.categories, singleParts(data.parts, rules)).map((c) => ({ value: c.id, label: c.label }))} />
+            options={categoryChoices(field.part ?? 'uncapped', data.parts, data.categories, singleParts(data.parts, rules ?? [])).map((c) => ({ value: c.id, label: c.label }))} />
         )
     }
   }
 
-  if (!loadedParts) return null
+  if (!loadedParts || !rules || !tagGroups) return null
 
   return (
     <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void save() }}>

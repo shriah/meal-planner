@@ -2,16 +2,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MealPickerSheet } from './MealPickerSheet'
+import { ShareLibraryLookup, type LibraryLookup } from '@/components/library/LibraryLookup'
+import type { ComponentRecord } from '@/types/component'
 
-const mockSwapComponent = vi.fn()
-const mockGetComponentsByType = vi.fn()
+const mockSwapDish = vi.fn()
+const mockGetComponentsByPart = vi.fn<(part: number) => ComponentRecord[]>()
 const mockFilterComponents = vi.fn((...args: unknown[]) => args[0])
 const mockSlotConflicts = vi.fn<(...args: unknown[]) => Map<number, { level: string; reason: string; message: string }[]>>(() => new Map())
 const plan = { slots: [] }
-const planningInput = { library: [], categories: [], rules: [] }
+// Base 1, Curry 2, Subzi 3, Extras 4 and Dessert 5, in meal order.
+const PARTS = ['Base', 'Curry', 'Subzi', 'Extras', 'Dessert'].map((name, i) => ({ id: i + 1, name, position: i, varied: true, created_at: '' }))
+const planningInput = { library: [], categories: [], rules: [], parts: PARTS }
+// Tag groups: Diet (values Veg 1, Non-veg 2) and Region (South 3).
+const TAG_GROUPS = [
+  { id: 7, name: 'Diet', position: 0, multiple: true, values: [{ id: 1, name: 'Veg' }, { id: 2, name: 'Non-veg' }], created_at: '' },
+  { id: 8, name: 'Region', position: 1, multiple: true, values: [{ id: 3, name: 'South' }], created_at: '' },
+]
+const LOADED = { dishes: [], baseCategories: [], extraCategories: [], categories: [], rules: [], parts: PARTS, tagGroups: TAG_GROUPS, loaded: true } as LibraryLookup
+const LOADING = { ...LOADED, parts: [], tagGroups: [], loaded: false } as LibraryLookup
 
 vi.mock('@/stores/plan-store', () => ({
-  usePlanStore: vi.fn((selector) => selector({ swapComponent: mockSwapComponent, plan })),
+  usePlanStore: vi.fn((selector) => selector({ swapDish: mockSwapDish, plan })),
 }))
 
 vi.mock('@/services/planning', () => ({
@@ -27,143 +38,111 @@ vi.mock('dexie-react-hooks', () => ({
 }))
 
 vi.mock('@/services/food-db', () => ({
-  getComponentsByType: (...args: unknown[]) => mockGetComponentsByType(...args),
+  getComponentsByPart: (partId: number) => mockGetComponentsByPart(partId),
 }))
 
 vi.mock('@/lib/filter-components', () => ({
   filterComponents: (...args: unknown[]) => mockFilterComponents(...args),
 }))
 
-const curryComponents = [
-  {
-    id: 1,
-    name: 'Chicken Curry',
-    componentType: 'curry',
-    dietary_tags: ['non-veg'],
-    regional_tags: ['north-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01',
-  },
-  {
-    id: 2,
-    name: 'Dal Makhani',
-    componentType: 'curry',
-    dietary_tags: ['veg'],
-    regional_tags: ['north-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01',
-  },
-  {
-    id: 3,
-    name: 'Legacy Curry',
-    componentType: 'curry',
-    dietary_tags: ['veg'],
-    regional_tags: ['pan-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01',
-  },
-]
+const dish = (id: number, name: string, part_id: number, tags: Record<number, number[]> = {}) =>
+  ({ id, name, part_id, tags, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }) as unknown as ComponentRecord
 
-const extraComponents = [
-  {
-    id: 11,
-    name: 'Pickle',
-    componentType: 'extra',
-    dietary_tags: ['veg'],
-    regional_tags: ['pan-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01',
-  },
-]
+const curries = [dish(1, 'Chicken Curry', 2, { 7: [2] }), dish(2, 'Dal Makhani', 2, { 7: [1], 8: [3] }), dish(3, 'Legacy Curry', 2)]
+const desserts = [dish(50, 'Kheer', 5, { 7: [1] })]
 
 const defaultProps = {
   open: true,
   onOpenChange: vi.fn(),
   day: 'monday' as const,
   slot: 'lunch' as const,
-  componentType: 'curry' as const,
+  part: 2,
+  replacing: 20,
+}
+
+function renderPicker(props: Partial<typeof defaultProps> & { replacing?: number } = {}, lookup = LOADED) {
+  return render(
+    <ShareLibraryLookup value={lookup}>
+      <MealPickerSheet {...defaultProps} {...props} />
+    </ShareLibraryLookup>,
+  )
 }
 
 describe('MealPickerSheet', () => {
   beforeEach(() => {
-    mockSwapComponent.mockClear()
-    mockGetComponentsByType.mockReset()
+    mockSwapDish.mockClear()
+    mockGetComponentsByPart.mockReset()
     mockFilterComponents.mockClear()
     mockSlotConflicts.mockReset()
     mockSlotConflicts.mockImplementation(() => new Map())
     defaultProps.onOpenChange = vi.fn()
-
-    mockGetComponentsByType.mockImplementation((type: string) => {
-      if (type === 'curry') return curryComponents
-      if (type === 'extra') return extraComponents
-      return []
-    })
+    mockGetComponentsByPart.mockImplementation((part) => (part === 2 ? curries : part === 5 ? desserts : []))
   })
 
   afterEach(() => {
     cleanup()
   })
 
-  it("renders correct title based on componentType ('Pick Curry' for curry)", () => {
-    render(<MealPickerSheet {...defaultProps} componentType="curry" />)
-    expect(screen.getByText('Pick Curry')).toBeTruthy()
+  it('is titled with the part name', () => {
+    renderPicker()
+    expect(screen.getByRole('heading', { name: 'Curry' })).toBeTruthy()
+    expect(screen.getByText('Pick a dish to swap in.')).toBeTruthy()
   })
 
-  it('renders correct title for other component types', () => {
-    const { unmount } = render(<MealPickerSheet {...defaultProps} componentType="base" />)
-    expect(screen.getByText('Pick Base')).toBeTruthy()
-    unmount()
+  it('opened before the parts load, it names the part once they have', () => {
+    const { rerender } = renderPicker({}, LOADING)
+    expect(screen.getByRole('heading', { name: 'Pick a dish' })).toBeTruthy()
+    rerender(
+      <ShareLibraryLookup value={LOADED}>
+        <MealPickerSheet {...defaultProps} />
+      </ShareLibraryLookup>,
+    )
+    expect(screen.getByRole('heading', { name: 'Curry' })).toBeTruthy()
+    expect(screen.getAllByText('Veg').length).toBeGreaterThan(0)
+  })
 
-    render(<MealPickerSheet {...defaultProps} componentType="subzi" />)
-    expect(screen.getByText('Pick Subzi')).toBeTruthy()
+  it('opened for Dessert with nothing to replace, offers Dessert dishes only, to add', () => {
+    renderPicker({ part: 5, replacing: undefined })
+    expect(mockGetComponentsByPart).toHaveBeenCalledWith(5)
+    expect(screen.getByRole('heading', { name: 'Dessert' })).toBeTruthy()
+    expect(screen.getByText('Pick a dish to add.')).toBeTruthy()
+    expect(screen.getByText('Kheer')).toBeTruthy()
+    expect(screen.queryByText('Dal Makhani')).toBeNull()
+    fireEvent.click(screen.getByText('Kheer'))
+    expect(mockSwapDish).toHaveBeenCalledWith('monday-lunch', 5, 50, undefined)
+  })
+
+  it('shows each dish\'s tags by group, read from the lookup', () => {
+    renderPicker()
+    const dal = screen.getByText('Dal Makhani').closest('button')!
+    expect([...dal.querySelectorAll('[data-slot="badge"]')].map(b => b.textContent)).toEqual(['Veg', 'South'])
+    const chicken = screen.getByText('Chicken Curry').closest('button')!
+    expect([...chicken.querySelectorAll('[data-slot="badge"]')].map(b => b.textContent)).toEqual(['Non-veg'])
   })
 
   it('renders search input for filtering components', () => {
-    render(<MealPickerSheet {...defaultProps} />)
+    renderPicker()
     expect(screen.getByPlaceholderText(/search/i)).toBeTruthy()
   })
 
   it('renders dietary and regional tag filter chips', () => {
-    render(<MealPickerSheet {...defaultProps} />)
+    renderPicker()
     expect(screen.getAllByText('veg').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('non-veg').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('vegan').length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText('south-indian').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('north-indian').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('coastal-konkan').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('pan-indian').length).toBeGreaterThanOrEqual(1)
   })
 
-  it('calls swapComponent and closes sheet on component selection', () => {
+  it('swaps the picked dish in place of the one it replaces, and closes', () => {
     const onOpenChange = vi.fn()
-    render(<MealPickerSheet {...defaultProps} onOpenChange={onOpenChange} />)
+    renderPicker({ onOpenChange })
     fireEvent.click(screen.getByText('Chicken Curry'))
-    expect(mockSwapComponent).toHaveBeenCalledWith('monday', 'lunch', 'curry', 1)
+    expect(mockSwapDish).toHaveBeenCalledWith('monday-lunch', 2, 1, 20)
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
-  it('loads extras through the flat extra query path', () => {
-    render(
-      <MealPickerSheet
-        {...defaultProps}
-        componentType="extras"
-      />,
-    )
-
-    expect(mockGetComponentsByType).toHaveBeenCalledWith('extra')
-    expect(screen.getByText('Pickle')).toBeTruthy()
-  })
-
-  it('still loads extras when no base category is available', () => {
-    render(<MealPickerSheet {...defaultProps} componentType="extras" />)
-    expect(mockGetComponentsByType).toHaveBeenCalledWith('extra')
-    expect(screen.getByText('Pickle')).toBeTruthy()
-  })
-
-  it('asks the planner which choices break a rule in this slot of the current plan', () => {
-    render(<MealPickerSheet {...defaultProps} componentType="curry" />)
-
-    expect(mockSlotConflicts).toHaveBeenCalledWith(planningInput, plan, 'monday', 'lunch', 'curry', [1, 2, 3])
+  it('asks the planner which choices break a rule in this part of the current plan', () => {
+    renderPicker()
+    expect(mockSlotConflicts).toHaveBeenCalledWith(planningInput, plan, 'monday', 'lunch', 2, [1, 2, 3], 20)
   })
 
   it('groups choices that fit the rules apart from overrides, showing what each override breaks', () => {
@@ -171,7 +150,7 @@ describe('MealPickerSheet', () => {
       { level: 'hard', reason: 'Chicken Curry only with bread-based bases', message: 'Chicken Curry only with bread-based bases — Monday lunch' },
     ]]]))
 
-    render(<MealPickerSheet {...defaultProps} componentType="curry" />)
+    renderPicker()
 
     expect(screen.getByText('Fits your rules')).toBeTruthy()
     expect(screen.getByText('Breaks a rule')).toBeTruthy()
@@ -182,13 +161,13 @@ describe('MealPickerSheet', () => {
 
     fireEvent.click(screen.getByText('Chicken Curry'))
 
-    expect(mockSwapComponent).toHaveBeenCalledWith('monday', 'lunch', 'curry', 1)
+    expect(mockSwapDish).toHaveBeenCalledWith('monday-lunch', 2, 1, 20)
   })
 
   it('collapses to one flat list when every choice breaks a rule', () => {
     mockSlotConflicts.mockImplementation(() => new Map([1, 2, 3].map((id) => [id, [{ level: 'hard', reason: 'x', message: 'x' }]])))
 
-    render(<MealPickerSheet {...defaultProps} componentType="curry" />)
+    renderPicker()
 
     expect(screen.queryByText('Fits your rules')).toBeNull()
     expect(screen.queryByText('Breaks a rule')).toBeNull()
@@ -196,44 +175,8 @@ describe('MealPickerSheet', () => {
     expect(screen.getByText('Dal Makhani')).toBeTruthy()
   })
 
-  it('keeps base and extras picker flows as flat lists', () => {
-    mockGetComponentsByType.mockImplementation((type: string) => {
-      if (type === 'base') {
-        return [{
-          id: 21,
-          name: 'Chapati',
-          componentType: 'base',
-          dietary_tags: ['veg'],
-          regional_tags: ['north-indian'],
-          occasion_tags: [],
-          created_at: '2026-01-01',
-        }]
-      }
-
-      if (type === 'extra') {
-        return extraComponents
-      }
-
-      return curryComponents
-    })
-
-    const { unmount } = render(<MealPickerSheet {...defaultProps} componentType="base" />)
-
-    expect(screen.getByText('Chapati')).toBeTruthy()
-    expect(screen.queryByText('Fits your rules')).toBeNull()
-    expect(screen.queryByText('Breaks a rule')).toBeNull()
-
-    unmount()
-
-    render(
-      <MealPickerSheet
-        {...defaultProps}
-        componentType="extras"
-      />,
-    )
-
-    expect(screen.getByText('Pickle')).toBeTruthy()
-    expect(screen.queryByText('Fits your rules')).toBeNull()
-    expect(screen.queryByText('Breaks a rule')).toBeNull()
+  it('checks no rules for a part the planner does not know', () => {
+    renderPicker({ part: 99 })
+    expect(mockSlotConflicts).not.toHaveBeenCalled()
   })
 })

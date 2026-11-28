@@ -1,18 +1,26 @@
 /** @vitest-environment happy-dom */
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
+import { legacyPartIds, type LegacyParts } from '@/db/parts';
+import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { getParts } from '@/services/parts-db';
+import { addPart } from '@/services/parts-edit';
 import { ComponentLibrary } from './ComponentLibrary';
 
 const scrollIntoView = vi.fn();
 
+// Stored dishes are in their part (each tab lists a part's dishes).
+let P: LegacyParts;
+
 beforeEach(async () => {
   Element.prototype.scrollIntoView = scrollIntoView;
   scrollIntoView.mockClear();
-  await Promise.all([db.components.clear(), db.categories.clear(), db.rules.clear()]);
+  await Promise.all([db.components.clear(), db.categories.clear(), db.rules.clear(), db.parts.clear()]);
+  P = legacyPartIds((await ensurePartsAndTagGroups()).parts);
 });
 afterEach(() => {
   cleanup();
@@ -20,7 +28,7 @@ afterEach(() => {
 });
 
 const dish = (name: string, componentType: 'base' | 'curry') =>
-  ({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+  ({ name, componentType, part_id: P[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
 
 describe('ComponentLibrary deep link', () => {
   it('opens the tab of the dish named in the URL hash and expands it', async () => {
@@ -30,8 +38,8 @@ describe('ComponentLibrary deep link', () => {
 
     render(<ComponentLibrary />);
 
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Curries' })).toHaveAttribute('aria-selected', 'true'));
-    expect(await screen.findByRole('button', { name: 'Save Curry' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Curry' })).toHaveAttribute('aria-selected', 'true'));
+    expect(await screen.findByRole('button', { name: 'Save dish' })).toBeInTheDocument();
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
     expect(document.getElementById(`dish-${sambarId}`)).toBeInTheDocument();
   });
@@ -40,17 +48,27 @@ describe('ComponentLibrary deep link', () => {
     const sambarId = (await db.components.add(dish('Sambar', 'curry'))) as number;
     window.location.hash = `#dish-${sambarId}`;
     render(<ComponentLibrary />);
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Curries' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Curry' })).toHaveAttribute('aria-selected', 'true'));
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Bases' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Base' }));
 
-    expect(screen.getByRole('tab', { name: 'Bases' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Base' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('opens the part of a dish in a part the user made', async () => {
+    const dessert = await addPart('Dessert');
+    const kulfi = (await db.components.add({ name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' })) as number;
+    window.location.hash = `#dish-${kulfi}`;
+    render(<ComponentLibrary />);
+
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Dessert' })).toHaveAttribute('aria-selected', 'true'));
+    expect(await screen.findByText('Kulfi')).toBeInTheDocument();
   });
 
   it('shows the first tab for a dish that no longer exists, or no hash', async () => {
     window.location.hash = '#dish-404';
     render(<ComponentLibrary />);
-    expect(screen.getByRole('tab', { name: 'Bases' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Base' })).toHaveAttribute('aria-selected', 'true');
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
@@ -58,13 +76,13 @@ describe('ComponentLibrary deep link', () => {
     const sambarId = (await db.components.add(dish('Sambar', 'curry'))) as number;
     window.location.hash = `#dish-${sambarId}`;
     render(<ComponentLibrary />);
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Curries' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Curry' })).toHaveAttribute('aria-selected', 'true'));
     await userEvent.type(screen.getByRole('searchbox'), 'sam');
 
     await db.components.delete(sambarId);
 
     await waitFor(() => expect(screen.queryByText('Sambar')).not.toBeInTheDocument());
-    expect(screen.getByRole('tab', { name: 'Curries' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Curry' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('searchbox')).toHaveValue('sam');
   });
 });
@@ -135,13 +153,45 @@ describe('ComponentLibrary paging and meal filter', () => {
     expect(screen.getByText('Idli')).toBeInTheDocument();
   });
 
-  it('offers the meal filter on the Bases tab only', async () => {
+  it('offers the meal filter on the first part\'s tab only', async () => {
     await db.components.add(dish('Sambar', 'curry'));
     render(<ComponentLibrary />);
     expect(await screen.findByRole('group', { name: 'Meal' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Curries' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Curry' }));
 
     expect(screen.queryByRole('group', { name: 'Meal' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ComponentLibrary by part', () => {
+  const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent);
+
+  it('shows a tab per part, in part order, with a Dessert tab for a part the user made', async () => {
+    const dessert = await addPart('Dessert');
+    await db.components.add({ name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+    render(<ComponentLibrary />);
+
+    await waitFor(() => expect(tabNames()).toEqual(['Base', 'Curry', 'Subzi', 'Extras', 'Dessert']));
+    await userEvent.click(screen.getByRole('tab', { name: 'Dessert' }));
+
+    expect(await screen.findByText('Kulfi')).toBeInTheDocument();
+    // A dish is added to a part the user made with the dish form, on that part.
+    await userEvent.click(screen.getByRole('button', { name: /Add/ }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Part' })).toHaveTextContent('Dessert'));
+  });
+
+  it('reorders the tabs when Curry is moved up in the Parts manager', async () => {
+    render(<ComponentLibrary />);
+    await waitFor(() => expect(tabNames()).toEqual(['Base', 'Curry', 'Subzi', 'Extras']));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Manage Parts' }));
+    const dialog = await screen.findByRole('dialog');
+    const curry = await within(dialog).findByRole('listitem', { name: 'Curry' });
+    await userEvent.click(within(curry).getByRole('button', { name: 'Move Curry up' }));
+    await waitFor(async () => expect((await getParts())[0].legacy).toBe('curry'));
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(() => expect(tabNames()).toEqual(['Curry', 'Base', 'Subzi', 'Extras']));
   });
 });

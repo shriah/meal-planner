@@ -25,7 +25,7 @@ const CAT = {
 const library: ComponentLike[] = [...materializeSeedComponents(CAT), materializePooriSeed(CAT)].map((c, i) => ({
   ...c,
   id: 100 + i,
-  part_id: TEST_PARTS[ROLES.indexOf(c.componentType)].id,
+  part_id: TEST_PARTS[ROLES.indexOf(c.componentType!)].id,
   frequency: i % 7 === 0 ? 'frequent' : i % 11 === 0 ? 'rare' : 'normal',
 }));
 const byName = (name: string) => {

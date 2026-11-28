@@ -8,7 +8,7 @@ import { linkKey, LinkList, useLinkWarnings } from './links/LinkList'
 import { LinkPreview } from './links/LinkPreview'
 import { cleanScope, linkOptions } from './links/LinkEditor'
 import { DAYS, MEALS, type Day, type Meal } from '@/planner'
-import { linkNames, ownerPartOf, ShareLibraryLookup, useLibraryLookup } from './LibraryLookup'
+import { dishPart, linkNames, ShareLibraryLookup, useLibraryLookup } from './LibraryLookup'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,28 +21,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
-import {
-  BUILT_IN_BASE_CATEGORY_NAMES,
-  BUILT_IN_EXTRA_CATEGORY_NAMES,
-  type CategoryRecord,
-} from '@/types/category'
-import {
-  CURRY_CATEGORIES,
-  DIETARY_TAGS,
-  OCCASION_TAGS,
-  PROTEIN_TAGS,
-  REGIONAL_TAGS,
-  type ComponentRecord,
-  type ComponentType,
-  type CurryCategory,
-  type Frequency,
-  type BaseType,
-  type ExtraCategory,
-  type DietaryTag,
-  type ProteinTag,
-  type RegionalTag,
-  type OccasionTag,
-} from '@/types/component'
+import type { ComponentRecord, Frequency } from '@/types/component'
 
 /** Which days a dish may be planned on; anything but 'any' is stored as an `allowed_days` rule. */
 const DAY_MODES: { value: DayMode; label: string }[] = [
@@ -58,16 +37,15 @@ const FREQUENCY_OPTIONS: { value: Frequency; label: string }[] = [
   { value: 'rare', label: 'Rarely' },
 ]
 
-const SINGULAR_LABEL: Record<ComponentType, string> = {
-  base: 'Base',
-  curry: 'Curry',
-  subzi: 'Subzi',
-  extra: 'Extra',
-}
+/** The select value for "no category" and "no tag of this group". */
+const NONE = 'none'
+
+type Tags = Record<number, number[]>
 
 interface ComponentFormProps {
   component?: ComponentRecord
-  componentType: ComponentType
+  /** The part a new dish is added to; for an existing dish, its part (read when the dish has no `part_id`). */
+  partId: number
   onSave: () => void
   onDiscard: () => void
   mode: 'edit' | 'add'
@@ -82,20 +60,25 @@ interface ComponentFormProps {
 
 const sameSet = <T,>(a: readonly T[] = [], b: readonly T[] = []) => a.length === b.length && a.every((v) => b.includes(v))
 
+/** Tags compared by meaning: value order does not matter, and an empty group is no group. */
+const sameTags = (a: Tags = {}, b: Tags = {}) => {
+  const filled = (t: Tags) => Object.entries(t).filter(([, ids]) => ids.length > 0)
+  const x = filled(a)
+  return x.length === filled(b).length && x.every(([group, ids]) => sameSet(ids, b[Number(group)]))
+}
+
 interface FormState {
   name: string
-  base_category_id: string
-  extra_category_id: string
-  /** 'none' when the curry has no type. */
-  curry_category: CurryCategory | 'none'
+  /** The part the user chose; null until changed, so the stored part shows and is not written. */
+  part: number | null
+  /** The category the user chose ('none' for none); null until changed. Changing the part sets it to 'none'. */
+  category: number | typeof NONE | null
+  /** The tag groups the user changed (group id -> value ids); null until one is changed. Others keep their stored values. */
+  tags: Tags | null
   /** The dish's links once the user has changed one; null keeps what the dish's rules say and writes no link rule. */
   links: DishLink[] | null
   /** The stored links at the first edit; only links that differ from them (matched by rule id) are written. */
   linksBase: DishLink[] | null
-  dietary_tags: DietaryTag[]
-  protein_tag: ProteinTag
-  regional_tags: RegionalTag[]
-  occasion_tags: OccasionTag[]
   frequency: Frequency
   day_mode: DayMode
   /** Specific days the dish may be planned on, when day_mode is 'specific'. */
@@ -110,25 +93,20 @@ interface FormState {
 
 function initialFormState(
   component: ComponentRecord | undefined,
-  componentType: ComponentType,
   ownedRules: RuleRecord[] = [],
   draft?: Partial<ComponentRecord>,
   draftLinks?: DishLink[],
 ): FormState {
-  // Only the days, meals and never-auto are read here; links are read live, so no parts are needed.
+  // Only the days, meals and never-auto are read here; links are read live, so no parts are needed. The part, category
+  // and tags are read live too (edited ?? stored), so nothing here can move the dish.
   const owned = readOwned(ownedRules, [])
+  const untouched = { part: null, category: null, tags: null }
   if (component) {
     return {
       name: component.name,
-      base_category_id: componentType === 'base' ? String(component.base_category_id ?? '') : '',
-      extra_category_id: componentType === 'extra' ? String(component.extra_category_id ?? '') : '',
-      curry_category: component.curry_category ?? 'none',
+      ...untouched,
       links: null,
       linksBase: null,
-      dietary_tags: component.dietary_tags,
-      protein_tag: component.protein_tag ?? 'none',
-      regional_tags: component.regional_tags,
-      occasion_tags: component.occasion_tags,
       frequency: component.frequency ?? 'normal',
       day_mode: dayModeOf(owned.days),
       days: owned.days,
@@ -139,17 +117,11 @@ function initialFormState(
   }
   return {
     name: draft?.name ?? '',
-    base_category_id: componentType === 'base' ? String(draft?.base_category_id ?? '') : '',
-    extra_category_id: componentType === 'extra' ? String(draft?.extra_category_id ?? '') : '',
-    curry_category: componentType === 'curry' ? (draft?.curry_category ?? 'none') : 'none',
+    ...untouched,
     // Drafted links count as edits against nothing stored, so saving writes them all.
     links: draftLinks?.length ? draftLinks : null,
     linksBase: draftLinks?.length ? [] : null,
-    dietary_tags: draft?.dietary_tags ?? [],
-    protein_tag: draft?.protein_tag ?? 'none',
-    regional_tags: draft?.regional_tags ?? [],
-    occasion_tags: draft?.occasion_tags ?? [],
-    frequency: 'normal',
+    frequency: draft?.frequency ?? 'normal',
     day_mode: 'any',
     days: [],
     meals: [],
@@ -162,54 +134,41 @@ function toggleArrayValue<T>(arr: T[], value: T): T[] {
   return arr.includes(value) ? arr.filter(v => v !== value) : [...arr, value]
 }
 
-function getBuiltInBaseType(name: string | undefined): BaseType | undefined {
-  if (!name) {
-    return undefined
-  }
-
-  return BUILT_IN_BASE_CATEGORY_NAMES.find((value) => value === name)
-}
-
-function getBuiltInExtraCategory(name: string | undefined): ExtraCategory | undefined {
-  if (!name) {
-    return undefined
-  }
-
-  return BUILT_IN_EXTRA_CATEGORY_NAMES.find((value) => value === name)
-}
-
-function findCategory(categories: CategoryRecord[] | undefined, id: string) {
-  if (!id) {
-    return undefined
-  }
-
-  return categories?.find((category) => String(category.id) === id)
-}
-
-export function ComponentForm({ component, componentType, onSave, onDiscard, mode, draft, draftLinks }: ComponentFormProps) {
+export function ComponentForm({ component, partId, onSave, onDiscard, mode, draft, draftLinks }: ComponentFormProps) {
   const lookup = useLibraryLookup()
   // Clashing curry types (extra), specific days and meals are stored as rules the component owns.
   const owned = component ? lookup.rules.filter((r) => r.owner_component_id === component.id) : []
   // Start from the stored settings when they are already loaded (inside the library they are), so the form never
   // opens empty and a save cannot clear them.
   const [form, setForm] = useState<FormState>(() =>
-    initialFormState(component, componentType, owned, mode === 'add' ? draft : undefined, mode === 'add' ? draftLinks : undefined),
+    initialFormState(component, owned, mode === 'add' ? draft : undefined, mode === 'add' ? draftLinks : undefined),
   )
   const [saving, setSaving] = useState(false)
   // An open link editor holds a link that Save would silently drop.
   const [editingLink, setEditingLink] = useState(false)
-  const baseCategories = lookup.loaded ? lookup.baseCategories : undefined
-  const extraCategories = lookup.loaded ? lookup.extraCategories : undefined
+  // The part, category and tags as stored (a draft's for a new dish), and as shown: the edit where there is one.
+  const stored = mode === 'add' ? draft : component
+  const storedPart = (component && dishPart(lookup, component)) ?? partId
+  const storedCategory = stored?.category_id ?? null
+  const storedTags: Tags = stored?.tags ?? {}
+  const part = form.part ?? storedPart
+  const category = form.category ?? storedCategory ?? NONE
+  const shownTags: Tags = { ...storedTags, ...form.tags }
+  const parts = lookup.parts
+  const isFirstPart = parts.length > 0 && parts[0].id === part
+  // A stored meals rule is shown (and written) whatever the dish's part, so one left by a move or a reorder of the
+  // parts can be seen and cleared. It is read from the stored rules, so clearing the meals does not hide the setting.
+  const storedMeals = owned.some((r) => r.spec.template === 'allowed_meals')
+  const showMeals = isFirstPart || storedMeals
+  const partCategories = lookup.categories.filter((c) => c.part_id === part)
   const storedLinks = readOwned(owned, lookup.parts).links
   const links = form.links ?? storedLinks
+  // The dish is judged by the part and category chosen in the form; the baseline by the stored ones, so moving it is an
+  // edit too.
+  const self = { id: component?.id, name: form.name, part_id: storedPart, category_id: storedCategory ?? undefined }
+  const editedSelf = { ...self, part_id: part, category_id: category === NONE ? undefined : category }
   // Save is held back only by a conflict the edits introduced; one already stored still shows as a warning but
   // does not stop unrelated edits from being saved.
-  // Until the user picks one, default to the first category of the matching kind.
-  const baseCategoryId =
-    form.base_category_id || (componentType === 'base' ? String(baseCategories?.[0]?.id ?? '') : '')
-  const self = { id: component?.id, name: form.name, part_id: ownerPartOf(lookup, componentType, component?.id) }
-  // A base is judged by the category chosen in the form; the baseline by the one stored, so moving it is an edit too.
-  const editedSelf = { ...self, ...(componentType === 'base' && baseCategoryId ? { category_id: Number(baseCategoryId) } : {}) }
   const blockingOf = (list: DishLink[], warnings: { link: number; message: string; blocking?: boolean }[]) =>
     warnings.filter((w) => w.blocking).map((w) => `${linkKey(list[w.link], w.link)}|${w.message}`)
   const storedBlocking = blockingOf(form.linksBase ?? storedLinks, useLinkWarnings(self, form.linksBase ?? storedLinks))
@@ -233,7 +192,7 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
     : []
   // Re-sync the form when the edited record changes underneath it (e.g. live query update).
   // Adjusting state during render avoids the extra render pass an effect would cause.
-  const sourceFormState = initialFormState(component, componentType, owned)
+  const sourceFormState = initialFormState(component, owned)
   const sourceKey = JSON.stringify([component?.id, component?.created_at, sourceFormState])
   const [syncedKey, setSyncedKey] = useState(sourceKey)
   if (component && sourceKey !== syncedKey) {
@@ -268,14 +227,6 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
     setForm((s) => ({ ...s, links: [...merged, ...added], linksBase: base }))
   }
 
-  const extraCategoryId =
-    form.extra_category_id || (componentType === 'extra' ? String(extraCategories?.[0]?.id ?? '') : '')
-
-  const selectedBaseCategory = findCategory(baseCategories, baseCategoryId)
-  const selectedExtraCategory = findCategory(extraCategories, extraCategoryId)
-  const canSaveBase = componentType !== 'base' || Boolean(baseCategoryId)
-  const canSaveExtra = componentType !== 'extra' || Boolean(extraCategoryId)
-
   /** The owned-rule and link changes saving would write; the preview plans with exactly these. */
   function pendingChanges() {
     // With nothing chosen, a dish goes with any base, any curry and any day.
@@ -284,11 +235,11 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
       const options = linkOptions(lookup, l.target, component?.id)
       return l.mode === 'with' && !cleanScope(l.scope) && options.length > 0 && options.every((o) => l.values.includes(o.value))
     }
-    const changes = ownedChanges(componentType, {
+    const changes = ownedChanges(part, parts, {
       days: daysOfMode(form.day_mode, form.days),
       meals: form.meals,
       neverAuto: form.never_auto,
-    })
+    }, { storedMeals })
     // Days, meals and never-auto the user left as shown are not written, so a form that opened with the wrong values
     // cannot clear what is stored.
     const base = form.settingsBase
@@ -312,31 +263,25 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
   async function handleSave() {
     setSaving(true)
     try {
-      const record: Omit<ComponentRecord, 'id'> = {
-        name: form.name,
-        componentType,
-        dietary_tags: form.dietary_tags,
-        protein_tag: form.protein_tag,
-        regional_tags: form.regional_tags,
-        occasion_tags: form.occasion_tags,
-        frequency: form.frequency,
-        created_at: component?.created_at ?? new Date().toISOString(),
-        ...(componentType === 'base'
-          ? {
-              base_category_id: baseCategoryId ? Number(baseCategoryId) : null,
-              base_type: getBuiltInBaseType(selectedBaseCategory?.name),
-            }
-          : {}),
-        ...(componentType === 'extra'
-          ? {
-              extra_category_id: extraCategoryId ? Number(extraCategoryId) : null,
-              extra_category: getBuiltInExtraCategory(selectedExtraCategory?.name),
-            }
-          : {}),
-        ...(componentType === 'curry'
-          ? { curry_category: form.curry_category === 'none' ? undefined : form.curry_category }
-          : {}),
-      }
+      // A new dish is written whole. An existing one gets its name and frequency, and the part, category and tags only
+      // where they differ from what is stored, so a form that opened before the library loaded cannot move it.
+      const categoryId = category === NONE ? null : category
+      const record = mode === 'add' || !component
+        ? {
+            name: form.name,
+            frequency: form.frequency,
+            created_at: new Date().toISOString(),
+            part_id: part,
+            ...(categoryId !== null && { category_id: categoryId }),
+            tags: shownTags,
+          }
+        : {
+            name: form.name,
+            frequency: form.frequency,
+            ...(part !== storedPart && { part_id: part }),
+            ...(categoryId !== storedCategory && { category_id: categoryId }),
+            ...(!sameTags(shownTags, storedTags) && { tags: shownTags }),
+          }
 
       const changes = pendingChanges()
       const id = mode === 'edit' ? component?.id : undefined
@@ -348,7 +293,6 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
     }
   }
 
-  const singularLabel = SINGULAR_LABEL[componentType]
   const pending = pendingChanges()
 
   return (
@@ -360,151 +304,94 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
           id="comp-name"
           value={form.name}
           onChange={e => setForm(s => ({ ...s, name: e.target.value }))}
-          placeholder={`${singularLabel} name`}
+          placeholder="Dish name"
           required
         />
       </div>
 
-      {/* Base type (Base only) */}
-      {componentType === 'base' && (
-        <div className="space-y-1">
-          <Label className="text-xs font-semibold">Base Category</Label>
-          <Select
-            value={baseCategoryId}
-            onValueChange={value => setForm(s => ({ ...s, base_category_id: value }))}
-          >
-            <SelectTrigger className="w-full" aria-label="Base Category">
-              <SelectValue placeholder={baseCategories ? 'Select a base category' : 'Loading base categories...'} />
-            </SelectTrigger>
-            <SelectContent>
-              {(baseCategories ?? []).map((category) => (
-                <SelectItem key={category.id} value={String(category.id)}>
-                  {category.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {/* Extra category (Extra only) */}
-      {componentType === 'extra' && (
-        <div className="space-y-1">
-          <Label className="text-xs font-semibold">Extra Category</Label>
-          <Select
-            value={extraCategoryId}
-            onValueChange={value => setForm(s => ({ ...s, extra_category_id: value }))}
-          >
-            <SelectTrigger className="w-full" aria-label="Extra Category">
-              <SelectValue placeholder={extraCategories ? 'Select an extra category' : 'Loading extra categories...'} />
-            </SelectTrigger>
-            <SelectContent>
-              {(extraCategories ?? []).map((category) => (
-                <SelectItem key={category.id} value={String(category.id)}>{category.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      {/* Curry type (Curry only) */}
-      {componentType === 'curry' && (
-        <div className="space-y-1">
-          <Label className="text-xs font-semibold">Curry Type</Label>
-          <Select
-            value={form.curry_category}
-            onValueChange={value => setForm(s => ({ ...s, curry_category: value as FormState['curry_category'] }))}
-          >
-            <SelectTrigger className="w-full" aria-label="Curry Type">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">none</SelectItem>
-              {CURRY_CATEGORIES.map(category => (
-                <SelectItem key={category} value={category}>{category}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      <Separator />
-
-      {/* Dietary tags */}
+      {/* Part: moving a dish to another part resets its category; links that now point the wrong way are named below. */}
       <div className="space-y-1">
-        <Label className="text-xs font-semibold">Dietary Tags</Label>
-        <div className="flex flex-wrap gap-3">
-          {DIETARY_TAGS.map(tag => (
-            <label key={tag} className="flex items-center gap-1.5 text-xs cursor-pointer">
-              <Checkbox
-                checked={form.dietary_tags.includes(tag)}
-                onCheckedChange={() =>
-                  setForm(s => ({ ...s, dietary_tags: toggleArrayValue(s.dietary_tags, tag) }))
-                }
-              />
-              {tag}
-            </label>
-          ))}
-        </div>
-      </div>
-
-      {/* Protein tag */}
-      <div className="space-y-1">
-        <Label className="text-xs font-semibold">Protein Tag</Label>
+        <Label className="text-xs font-semibold">Part</Label>
         <Select
-          value={form.protein_tag}
-          onValueChange={val => setForm(s => ({ ...s, protein_tag: val as ProteinTag }))}
+          value={String(part)}
+          // Another part has other categories, so the category is reset; back on the stored part, the stored one shows again.
+          onValueChange={value => setForm(s => ({ ...s, part: Number(value), category: Number(value) === storedPart ? null : NONE }))}
         >
-          <SelectTrigger className="w-full">
-            <SelectValue />
+          <SelectTrigger className="w-full" aria-label="Part">
+            <SelectValue placeholder={lookup.loaded ? undefined : 'Loading parts...'} />
           </SelectTrigger>
           <SelectContent>
-            {PROTEIN_TAGS.map(pt => (
-              <SelectItem key={pt} value={pt}>{pt}</SelectItem>
+            {parts.map((p) => (
+              <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
       </div>
 
-      {/* Regional tags */}
+      {/* Category: one of the part's categories, or none */}
       <div className="space-y-1">
-        <Label className="text-xs font-semibold">Regional Tags</Label>
-        <div className="flex flex-wrap gap-3">
-          {REGIONAL_TAGS.map(tag => (
-            <label key={tag} className="flex items-center gap-1.5 text-xs cursor-pointer">
-              <Checkbox
-                checked={form.regional_tags.includes(tag)}
-                onCheckedChange={() =>
-                  setForm(s => ({ ...s, regional_tags: toggleArrayValue(s.regional_tags, tag) }))
-                }
-              />
-              {tag}
-            </label>
-          ))}
-        </div>
+        <Label className="text-xs font-semibold">Category</Label>
+        <Select
+          value={String(category)}
+          onValueChange={value => setForm(s => ({ ...s, category: value === NONE ? NONE : Number(value) }))}
+        >
+          <SelectTrigger className="w-full" aria-label="Category">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>None</SelectItem>
+            {partCategories.map((c) => (
+              <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Occasion tags */}
+      <Separator />
+
+      {/* Tags: each group in order, one value (a select) or several (checkboxes) */}
       <div className="space-y-2">
-        <Label className="text-xs font-semibold">Occasion Tags</Label>
         <p className="text-xs text-muted-foreground">
           Tags describe a dish; use them in rules, for example “festive dishes only on weekends”.
         </p>
-        <div className="space-y-1">
-          <div className="flex flex-wrap gap-3">
-            {OCCASION_TAGS.map(tag => (
-              <label key={tag} className="flex items-center gap-1.5 text-xs cursor-pointer">
-                <Checkbox
-                  checked={form.occasion_tags.includes(tag)}
-                  onCheckedChange={() =>
-                    setForm(s => ({ ...s, occasion_tags: toggleArrayValue(s.occasion_tags, tag) }))
-                  }
-                />
-                {tag}
-              </label>
-            ))}
-          </div>
-        </div>
+        {lookup.tagGroups.map((group) => {
+          const values = shownTags[group.id] ?? []
+          const setValues = (next: number[]) => setForm(s => ({ ...s, tags: { ...s.tags, [group.id]: next } }))
+          return group.multiple ? (
+            <fieldset key={group.id} className="space-y-1">
+              <legend className="text-xs font-semibold">{group.name}</legend>
+              <div className="flex flex-wrap gap-3">
+                {group.values.map((value) => (
+                  <label key={value.id} className="flex items-center gap-1.5 text-xs cursor-pointer">
+                    <Checkbox
+                      checked={values.includes(value.id)}
+                      onCheckedChange={() => setValues(toggleArrayValue(values, value.id))}
+                    />
+                    {value.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          ) : (
+            <div key={group.id} className="space-y-1">
+              <Label className="text-xs font-semibold">{group.name}</Label>
+              <Select
+                value={values.length ? String(values[0]) : NONE}
+                onValueChange={value => setValues(value === NONE ? [] : [Number(value)])}
+              >
+                <SelectTrigger className="w-full" aria-label={group.name}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>None</SelectItem>
+                  {group.values.map((value) => (
+                    <SelectItem key={value.id} value={String(value.id)}>{value.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )
+        })}
       </div>
 
       {/* Planning: how often, and the pairing and day settings that are stored as rules */}
@@ -539,9 +426,9 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
         <ShareLibraryLookup value={lookup}>
           <LinkList
             dishName={form.name}
-            componentType={componentType}
+            partId={part}
             selfId={component?.id}
-            baseCategoryId={editedSelf.category_id}
+            categoryId={editedSelf.category_id}
             links={links}
             offRuleIds={shownOff}
             onEditingChange={setEditingLink}
@@ -565,7 +452,8 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
         </div>
       )}
 
-      {/* Days and automatic planning, stored as rules the dish owns */}
+      {/* Days, meals (dishes of the first part, which a meal is built on, and any dish that owns a meals rule) and
+          automatic planning, stored as rules the dish owns. */}
       <div className="space-y-2">
         <Label className="text-xs font-semibold">Days</Label>
         <Select
@@ -599,7 +487,7 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
             </div>
           </div>
         )}
-        {componentType === 'base' && (
+        {showMeals && (
           <fieldset className="space-y-1">
             <legend className="text-xs font-semibold">Meals</legend>
             <div className="flex flex-wrap gap-3">
@@ -628,8 +516,8 @@ export function ComponentForm({ component, componentType, onSave, onDiscard, mod
 
       {/* Action buttons */}
       <div className="flex gap-2 pt-2">
-        <Button onClick={handleSave} disabled={saving || editingLink || linkBlocked || !form.name.trim() || !canSaveBase || !canSaveExtra}>
-          Save {singularLabel}
+        <Button onClick={handleSave} disabled={saving || editingLink || linkBlocked || !form.name.trim()}>
+          Save dish
         </Button>
         <Button variant="ghost" onClick={onDiscard} disabled={saving}>
           Discard changes

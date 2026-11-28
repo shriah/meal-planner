@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord, ComponentType } from '@/types/component';
+import type { PartRecord } from '@/types/part';
+import type { TagGroupRecord } from '@/types/tags';
+import { BUILT_IN_BASE_SEED_NAMES, BUILT_IN_EXTRA_SEED_NAMES, materializeSeedComponents } from './seed-data';
 import {
   CONVERTED_PARTS,
   CONVERTED_TAG_GROUPS,
@@ -10,6 +13,8 @@ import {
   areCurryTypes,
   dishesWithParts,
   hasConvertedParts,
+  LEGACY_FIELDS,
+  legacyFields,
   legacyPartIds,
   type ConvertIds,
   type ConvertLookup,
@@ -215,5 +220,86 @@ describe('legacy-type checks', () => {
     expect(areCurryTypes([cat(1, 'curry', 'Lentil'), cat(2, 'base', 'Rice')])).toBe(false);
     expect(areCurryTypes([cat(1, 'extra', 'Crunchy')])).toBe(false);
     expect(areCurryTypes([])).toBe(false);
+  });
+});
+
+describe('legacyFields', () => {
+  const T = '2026-01-01T00:00:00.000Z';
+  const partRows: PartRecord[] = (Object.keys(PARTS) as ComponentType[]).map((t) => ({
+    id: PARTS[t], name: CONVERTED_PARTS[t].name, position: CONVERTED_PARTS[t].position, varied: true, legacy: t, created_at: T,
+  }));
+  const groupRows: TagGroupRecord[] = (Object.keys(GROUPS) as (keyof typeof GROUPS)[]).map((k) => ({
+    id: GROUPS[k], name: CONVERTED_TAG_GROUPS[k].name, position: CONVERTED_TAG_GROUPS[k].position,
+    multiple: CONVERTED_TAG_GROUPS[k].multiple, values: CONVERTED_TAG_GROUPS[k].values.map((name, i) => ({ id: i + 1, name })),
+    legacy: k, created_at: T,
+  }));
+  const DESSERT: PartRecord = { id: 9, name: 'Dessert', position: 4, varied: false, created_at: T };
+  const SPICE: TagGroupRecord = { id: 20, name: 'Spice', position: 4, multiple: false, values: [{ id: 1, name: 'hot' }], created_at: T };
+
+  it('is the inverse of convertDish over every seeded dish', () => {
+    const base = Object.fromEntries(BUILT_IN_BASE_SEED_NAMES.map((n, i) => [n, 100 + i])) as Record<string, number>;
+    const extra = Object.fromEntries(BUILT_IN_EXTRA_SEED_NAMES.map((n, i) => [n, 200 + i])) as Record<string, number>;
+    const seeded = materializeSeedComponents({ base, extra } as never).map((c, i) => ({ ...c, id: i + 1 }) as ComponentRecord);
+    const stored: CategoryRecord[] = [
+      ...BUILT_IN_BASE_SEED_NAMES.map((name) => ({ ...cat(base[name], 'base', name), part_id: PARTS.base })),
+      ...BUILT_IN_EXTRA_SEED_NAMES.map((name) => ({ ...cat(extra[name], 'extra', name), part_id: PARTS.extra })),
+    ];
+    const { newCategories } = convertLibrary({ categories: stored, components: seeded }, ids);
+    const categories = [...stored, ...newCategories.map((c, i) => ({ ...c, id: 300 + i }))];
+    const look = lookup({
+      curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as never, c.id])),
+      knownCategories: new Set(categories.map((c) => c.id)),
+    });
+    expect(newCategories.length).toBeGreaterThan(0);
+    for (const dish of seeded) {
+      const converted = convertDish(dish, look);
+      const back = legacyFields(converted, { parts: partRows, categories, tagGroups: groupRows });
+      for (const key of LEGACY_FIELDS) expect([dish.name, key, back[key] ?? null]).toEqual([dish.name, key, dish[key] ?? null]);
+    }
+  });
+
+  it('gives a dish of a part with no legacy no component type, no old category and empty tag arrays', () => {
+    const categories = [{ id: 40, name: 'Cold', part_id: DESSERT.id, created_at: T }];
+    const back = legacyFields(
+      { part_id: DESSERT.id, category_id: 40, tags: { [SPICE.id]: [1] } },
+      { parts: [...partRows, DESSERT], categories, tagGroups: [...groupRows, SPICE] },
+    );
+    expect('componentType' in back && back.componentType !== undefined).toBe(false);
+    expect(back.base_category_id ?? null).toBeNull();
+    expect(back.extra_category_id ?? null).toBeNull();
+    expect(back.curry_category).toBeUndefined();
+    expect(back).toMatchObject({ dietary_tags: [], regional_tags: [], occasion_tags: [] });
+    expect(back.protein_tag).toBeUndefined();
+  });
+
+  it('drops a value id beyond a converted list', () => {
+    const back = legacyFields(
+      { part_id: PARTS.subzi, tags: { [GROUPS.dietary]: [1, 99], [GROUPS.protein]: [42], [GROUPS.occasion]: [3, 2] } },
+      { parts: partRows, categories: [], tagGroups: groupRows },
+    );
+    expect(back.componentType).toBe('subzi');
+    expect(back.dietary_tags).toEqual(['veg']);
+    expect(back.protein_tag).toBeUndefined();
+    expect(back.occasion_tags).toEqual(['festive']);
+  });
+
+  it('reads a curry type, base type and extra category from the category, by its part', () => {
+    const ctx = {
+      parts: partRows, tagGroups: groupRows,
+      categories: [
+        { ...cat(1, 'base', 'rice-based'), part_id: PARTS.base },
+        { ...cat(2, 'extra', 'dairy'), part_id: PARTS.extra },
+        { ...cat(3, 'curry', 'dairy'), part_id: PARTS.curry },
+        { ...cat(4, 'base', 'millet'), part_id: PARTS.base },
+      ],
+    };
+    expect(legacyFields({ part_id: PARTS.base, category_id: 1 }, ctx)).toMatchObject({ componentType: 'base', base_category_id: 1, base_type: 'rice-based' });
+    expect(legacyFields({ part_id: PARTS.extra, category_id: 2 }, ctx)).toMatchObject({ componentType: 'extra', extra_category_id: 2, extra_category: 'dairy' });
+    const curry = legacyFields({ part_id: PARTS.curry, category_id: 3 }, ctx);
+    expect(curry).toMatchObject({ componentType: 'curry', curry_category: 'dairy' });
+    expect(curry.extra_category).toBeUndefined();
+    const millet = legacyFields({ part_id: PARTS.base, category_id: 4 }, ctx);
+    expect(millet.base_category_id).toBe(4);
+    expect(millet.base_type).toBeUndefined();
   });
 });

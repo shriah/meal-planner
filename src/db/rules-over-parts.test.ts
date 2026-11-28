@@ -7,7 +7,8 @@ import {
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
-import type { WeeklyPlan } from '@/types/plan';
+import type { LegacyWeeklyPlan } from '@/types/plan';
+import { toLegacySlot } from '@/services/legacy-slots';
 import { planFromData } from '@/services/plan-generation';
 import * as legacy from './legacy-rules';
 import { convertRuleSpec, curryTypesNamed, type ConvertRulesContext } from './rules-over-parts';
@@ -222,6 +223,7 @@ describe('converted rules plan as Stage 2 planned the old ones', () => {
   it.each([1, 2, 3])('seed %i gives the same week', (seed) => {
     const out = planFromData({ library, categories, rules, parts }, { seed, timeLimitMs: Infinity });
     expect(out.ruleIssues).toEqual([]);
-    expect(out.plan.slots).toEqual((stage2.weeks as WeeklyPlan['slots'][])[seed - 1]);
+    // The fixture holds Stage 2's legacy weeks.
+    expect(out.plan.slots.map((s) => toLegacySlot(s, fixtureCtx.legacy))).toEqual((stage2.weeks as LegacyWeeklyPlan['slots'][])[seed - 1]);
   });
 });

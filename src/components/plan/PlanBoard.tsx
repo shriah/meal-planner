@@ -1,9 +1,10 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { getAllComponents } from '@/services/food-db'
+import { X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
+import { singleParts } from '@/rules'
+import { ShareLibraryLookup, useLibraryLookup } from '@/components/library/LibraryLookup'
 import { getISOWeekStart } from '@/services/week-utils'
 import { ALL_DAYS } from '@/types/plan'
 import type { DayOfWeek } from '@/types/plan'
@@ -31,25 +32,24 @@ export function PlanBoard() {
   const generateFresh = usePlanStore(s => s.generateFresh)
   const isReadOnly = usePlanStore(s => s.isReadOnly)
   const currentWeekStart = usePlanStore(s => s.currentWeekStart)
+  const droppedLocks = usePlanStore(s => s.droppedLocks)
+  const dismissDroppedLocks = usePlanStore(s => s.dismissDroppedLocks)
 
-  // Picker state (which cell + component type is being picked)
+  // Picker state: which meal and part is being picked for, and the dish being swapped (none: a dish is added).
   const [pickerState, setPickerState] = useState<{
-    day: DayOfWeek; slot: MealSlot; componentType: 'base' | 'curry' | 'subzi' | 'extras'
+    day: DayOfWeek; slot: MealSlot; part: number; replacing?: number
   } | null>(null)
 
   useEffect(() => { initFromDB() }, [initFromDB])
 
-  // Load all components for ID-to-name resolution
-  const allComponents = useLiveQuery(() => getAllComponents(), [], [])
-  const componentsMap = useMemo(() => {
-    const map = new Map<number, (typeof allComponents)[number]>()
-    for (const c of allComponents ?? []) {
-      map.set(c.id, c)
-    }
-    return map
-  }, [allComponents])
+  // Dishes (for names) and parts (for rows), shared with the picker.
+  const lookup = useLibraryLookup()
+  const componentsMap = useMemo(() => new Map(lookup.dishes.map(c => [c.id, c])), [lookup.dishes])
+  // Parts the stored caps hold to one dish a meal, as the store reads them when a dish is picked.
+  const single = useMemo(() => singleParts(lookup.parts, lookup.rules), [lookup.parts, lookup.rules])
 
-  if (!hydrated) {
+  // Until the parts have loaded every dish would land under "Other", so the board waits for them.
+  if (!hydrated || !lookup.loaded) {
     return (
       <div className="px-4 py-8 sm:px-8">
         <div className="animate-pulse text-muted-foreground">Loading plan...</div>
@@ -62,99 +62,118 @@ export function PlanBoard() {
   const isFutureWeek = !isReadOnly && currentWeekStart > getISOWeekStart(new Date())
 
   return (
-    <div className="px-4 py-8 sm:px-8">
-      <WeekNavigator />
-      <Separator className="mb-4" />
+    <ShareLibraryLookup value={lookup}>
+      <div className="px-4 py-8 sm:px-8">
+        <WeekNavigator />
+        <Separator className="mb-4" />
 
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-[28px] font-semibold font-heading">Weekly Plan</h1>
-        <PlanActionBar />
-      </div>
-
-      <PlanProblemsBanner />
-
-      {isPastWeek && (
-        <Alert className="border-amber-300 bg-amber-50 text-amber-900 mb-4" role="status">
-          <AlertDescription>This is a past week — the plan is read-only.</AlertDescription>
-        </Alert>
-      )}
-
-      {!hasPlan ? (
-        <>
-          {isFutureWeek ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-4">
-              <h2 className="text-xl font-semibold">No plan yet for this week</h2>
-              <p className="text-sm text-muted-foreground text-center max-w-md">
-                This week hasn&apos;t been planned yet. Generate a fresh plan to get started.
-              </p>
-              <Button onClick={generateFresh} disabled={isGenerating} size="lg">
-                {isGenerating ? 'Generating...' : 'Generate Plan for This Week'}
-              </Button>
-            </div>
-          ) : isPastWeek ? (
-            <div className="flex flex-col items-center justify-center py-12 gap-4">
-              <h2 className="text-xl font-semibold text-muted-foreground">No plan was saved for this week</h2>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-12 gap-4">
-              <h2 className="text-xl font-semibold">No plan yet</h2>
-              <p className="text-sm text-muted-foreground text-center max-w-md">
-                Generate your first weekly meal plan. Locked slots will stay across regenerations.
-              </p>
-              <Button onClick={generateFresh} disabled={isGenerating} size="lg">
-                {isGenerating ? 'Generating...' : 'Generate Plan'}
-              </Button>
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="overflow-x-auto mt-4">
-          <div
-            className="grid gap-2"
-            style={{ gridTemplateColumns: '80px repeat(7, minmax(120px, 1fr))' }}
-          >
-            {/* Header row: empty corner + 7 day headers */}
-            <div className="sticky left-0 z-10 bg-background" /> {/* empty corner */}
-            {ALL_DAYS.map(day => (
-              <DayColumnHeader key={day} day={day} />
-            ))}
-
-            {/* 3 slot rows */}
-            {ALL_SLOTS.map(slot => (
-              <Fragment key={slot}>
-                <SlotRowLabel slot={slot} />
-                {ALL_DAYS.map(day => {
-                  const planSlot = plan.slots.find(
-                    s => s.day === day && s.meal_slot === slot
-                  )
-                  return (
-                    <MealCell
-                      key={`${day}-${slot}`}
-                      day={day}
-                      slot={slot}
-                      planSlot={planSlot}
-                      componentsMap={componentsMap}
-                      problems={problems.filter(p => p.level === 'hard' && p.day === day && p.meal === slot)}
-                      paired={paired.filter(p => p.day === day && p.meal === slot)}
-                      onPickerOpen={isReadOnly ? () => {} : (componentType) => setPickerState({ day, slot, componentType })}
-                    />
-                  )
-                })}
-              </Fragment>
-            ))}
-          </div>
+        <div className="flex items-center justify-between mb-6">
+          <h1 className="text-[28px] font-semibold font-heading">Weekly Plan</h1>
+          <PlanActionBar />
         </div>
-      )}
 
-      {!isReadOnly && pickerState && (
-        <MealPickerSheet
-          open={pickerState !== null}
-          onOpenChange={(open) => { if (!open) setPickerState(null) }}
-          day={pickerState.day}
-          slot={pickerState.slot}
-          componentType={pickerState.componentType}
-        />
-      )}
-    </div>
+        <PlanProblemsBanner />
+
+        {droppedLocks > 0 && !isReadOnly && (
+          <Alert className="mb-4" role="status">
+            <AlertDescription className="flex items-start justify-between gap-2">
+              <span>
+                {droppedLocks === 1 ? '1 locked dish was' : `${droppedLocks} locked dishes were`} unlocked: the dish is gone, or no
+                longer fits its meal.
+              </span>
+              <button type="button" onClick={dismissDroppedLocks} aria-label="Dismiss lock notice" className="shrink-0">
+                <X className="h-4 w-4" />
+              </button>
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {isPastWeek && (
+          <Alert className="border-amber-300 bg-amber-50 text-amber-900 mb-4" role="status">
+            <AlertDescription>This is a past week — the plan is read-only.</AlertDescription>
+          </Alert>
+        )}
+
+        {!hasPlan ? (
+          <>
+            {isFutureWeek ? (
+              <div className="flex flex-col items-center justify-center py-12 gap-4">
+                <h2 className="text-xl font-semibold">No plan yet for this week</h2>
+                <p className="text-sm text-muted-foreground text-center max-w-md">
+                  This week hasn&apos;t been planned yet. Generate a fresh plan to get started.
+                </p>
+                <Button onClick={generateFresh} disabled={isGenerating} size="lg">
+                  {isGenerating ? 'Generating...' : 'Generate Plan for This Week'}
+                </Button>
+              </div>
+            ) : isPastWeek ? (
+              <div className="flex flex-col items-center justify-center py-12 gap-4">
+                <h2 className="text-xl font-semibold text-muted-foreground">No plan was saved for this week</h2>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center justify-center py-12 gap-4">
+                <h2 className="text-xl font-semibold">No plan yet</h2>
+                <p className="text-sm text-muted-foreground text-center max-w-md">
+                  Generate your first weekly meal plan. Locked slots will stay across regenerations.
+                </p>
+                <Button onClick={generateFresh} disabled={isGenerating} size="lg">
+                  {isGenerating ? 'Generating...' : 'Generate Plan'}
+                </Button>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="overflow-x-auto mt-4">
+            <div
+              className="grid gap-2"
+              style={{ gridTemplateColumns: '80px repeat(7, minmax(120px, 1fr))' }}
+            >
+              {/* Header row: empty corner + 7 day headers */}
+              <div className="sticky left-0 z-10 bg-background" /> {/* empty corner */}
+              {ALL_DAYS.map(day => (
+                <DayColumnHeader key={day} day={day} />
+              ))}
+
+              {/* 3 slot rows */}
+              {ALL_SLOTS.map(slot => (
+                <Fragment key={slot}>
+                  <SlotRowLabel slot={slot} />
+                  {ALL_DAYS.map(day => {
+                    const planSlot = plan.slots.find(
+                      s => s.day === day && s.meal_slot === slot
+                    )
+                    return (
+                      <MealCell
+                        key={`${day}-${slot}`}
+                        day={day}
+                        slot={slot}
+                        planSlot={planSlot}
+                        parts={lookup.parts}
+                        componentsMap={componentsMap}
+                        problems={problems.filter(p => p.level === 'hard' && p.day === day && p.meal === slot)}
+                        paired={paired.filter(p => p.day === day && p.meal === slot)}
+                        onPickerOpen={isReadOnly ? undefined : (part, replacing) => setPickerState({ day, slot, part, replacing })}
+                        single={single}
+                      />
+                    )
+                  })}
+                </Fragment>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isReadOnly && pickerState && (
+          <MealPickerSheet
+            open={pickerState !== null}
+            onOpenChange={(open) => { if (!open) setPickerState(null) }}
+            day={pickerState.day}
+            slot={pickerState.slot}
+            part={pickerState.part}
+            replacing={pickerState.replacing}
+          />
+        )}
+      </div>
+    </ShareLibraryLookup>
   )
 }

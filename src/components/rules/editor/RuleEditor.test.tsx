@@ -9,7 +9,8 @@ import { db } from '@/db/client';
 import { all, any, is } from '@/planner';
 import { addComponent } from '@/services/food-db';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import type { RuleSpecInput } from '@/rules';
+import { capRules, type RuleSpecInput } from '@/rules';
+import type { RuleRecord } from '@/db/client';
 import { RuleEditor } from './RuleEditor';
 
 afterEach(() => cleanup());
@@ -26,6 +27,12 @@ async function renderLoaded(ui: React.ReactElement) {
   await screen.findByRole('button', { name: /^(Add rule|Save changes)$/ });
 }
 
+/** The converted protein group's "fish" tag, as the editor stores it. */
+async function fishTag(): Promise<string> {
+  const group = (await db.tag_groups.toArray()).find((g) => g.legacy === 'protein')!;
+  return `${group.id}:${group.values.find((v) => v.name === 'fish')!.id}`;
+}
+
 async function choose(trigger: HTMLElement, option: string) {
   await userEvent.click(trigger);
   await userEvent.click(await screen.findByRole('option', { name: option }));
@@ -38,13 +45,13 @@ describe('RuleEditor', () => {
 
     await userEvent.type(screen.getByLabelText(/Rule name/), 'No fish on Fridays');
     await userEvent.click(screen.getByRole('button', { name: /Add condition/ }));
-    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Protein');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Add protein' }));
-    await userEvent.click(await screen.findByText('fish'));
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Tag');
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 tag group' }), 'Protein');
+    await choose(await screen.findByRole('combobox', { name: 'Add protein' }), 'fish');
     await userEvent.click(within(screen.getByRole('group', { name: 'Days' })).getByRole('button', { name: 'Fri' }));
 
     expect(screen.getByText('Matches 1 dish: Fish Curry')).toBeInTheDocument();
-    expect(screen.getByText('Never include dishes with fish on Friday')).toBeInTheDocument();
+    expect(screen.getByText('Never include dishes whose Protein is fish on Friday')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
@@ -53,21 +60,21 @@ describe('RuleEditor', () => {
     expect(rule).toMatchObject({
       name: 'No fish on Fridays',
       enabled: true,
-      spec: { template: 'exclude', params: { match: is('protein_tag', 'fish'), scope: { days: ['friday'] }, strength: 'must' } },
+      spec: { template: 'exclude', params: { match: is('tags', await fishTag()), scope: { days: ['friday'] }, strength: 'must' } },
     });
   });
 
   it('names a rule after its description when the name is left empty', async () => {
     await renderLoaded(<RuleEditor onSaved={vi.fn()} />);
     await userEvent.click(screen.getByRole('button', { name: /Add condition/ }));
-    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Protein');
-    await userEvent.click(screen.getByRole('combobox', { name: 'Add protein' }));
-    await userEvent.click(await screen.findByText('fish'));
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 field' }), 'Tag');
+    await choose(screen.getByRole('combobox', { name: 'Condition 1 tag group' }), 'Protein');
+    await choose(await screen.findByRole('combobox', { name: 'Add protein' }), 'fish');
     await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
 
     await waitFor(async () => expect(await db.rules.count()).toBe(1));
     const [rule] = await db.rules.toArray();
-    expect(rule.name).toBe('Never include dishes with fish');
+    expect(rule.name).toBe('Never include dishes whose Protein is fish');
   });
 
   it('offers part and category conditions by name, and saves them as part and category leaves', async () => {
@@ -244,6 +251,24 @@ describe('RuleEditor', () => {
     });
   });
 
+  it('labels the dishes it offers by their part: a Dessert dish and a dish of Curry renamed "Gravy"', async () => {
+    const { parts } = await ensurePartsAndTagGroups();
+    const curry = parts.find((p) => p.legacy === 'curry')!;
+    const dessert = (await db.parts.add({ name: 'Dessert', position: parts.length, varied: false, created_at: '' } as never)) as number;
+    await db.components.add({ name: 'Kheer', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' } as never);
+    await db.parts.update(curry.id, { name: 'Gravy' });
+    try {
+      const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };
+      await renderLoaded(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
+      await userEvent.click(screen.getByRole('combobox', { name: 'Add also include these dishes' }));
+      const offered = (await screen.findAllByRole('option')).map((o) => o.textContent);
+      expect(offered).toEqual(expect.arrayContaining(['Kheer (Dessert)', 'Fish Curry (Gravy)', 'Dal Tadka (Gravy)']));
+    } finally {
+      await db.parts.update(curry.id, { name: curry.name });
+      await db.parts.delete(dessert);
+    }
+  });
+
   describe('category fields', () => {
     const optionsOf = async (name: string) => {
       await userEvent.click(screen.getByRole('combobox', { name }));
@@ -289,7 +314,7 @@ describe('RuleEditor', () => {
       expect(await optionsOf('Add and an extra from')).toEqual(['Crunchy (Side)', 'Sweet (Dessert)']);
     });
 
-    it('never offers a curry category for a requirement, with the curry cap rule deleted or the rules not loaded', async () => {
+    it('never offers a curry category for a requirement while the curry cap rule is stored, and offers it once the cap is deleted', async () => {
       const { parts } = await ensurePartsAndTagGroups();
       const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
       await db.categories.bulkAdd([
@@ -297,9 +322,43 @@ describe('RuleEditor', () => {
         { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
       ] as never);
       await db.rules.clear();
+      for (const cap of capRules(parts)) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
       const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };
       await renderLoaded(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
       expect(await optionsOf('Add and an extra from')).toEqual(['Liquid']);
+      cleanup();
+      await db.rules.clear();
+      await renderLoaded(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
+      expect(await optionsOf('Add and an extra from')).toEqual(['Gravy (Curry)', 'Liquid (Extras)']);
+    });
+
+    it('offers no curry category before the rules have loaded, and none once the stored cap has', async () => {
+      const { parts } = await ensurePartsAndTagGroups();
+      const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
+      await db.categories.bulkAdd([
+        { kind: 'curry', name: 'Gravy', part_id: partOf('curry'), created_at: '' },
+        { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
+      ] as never);
+      await db.rules.clear();
+      for (const cap of capRules(parts)) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
+      // The rules answer only when released.
+      const real = db.rules.toArray.bind(db.rules);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const spy = vi.spyOn(db.rules, 'toArray').mockImplementation((async () => { await gate; return real(); }) as never);
+      try {
+        const requirement: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [], strength: 'must' } };
+        render(<RuleEditor initial={{ name: 'R', spec: requirement }} onSaved={vi.fn()} />);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(screen.queryByRole('button', { name: /^(Add rule|Save changes)$/ })).not.toBeInTheDocument();
+        expect(screen.queryByText('Gravy (Curry)')).not.toBeInTheDocument();
+        release();
+        await screen.findByRole('button', { name: /^(Add rule|Save changes)$/ });
+        expect(await optionsOf('Add and an extra from')).toEqual(['Liquid']);
+      } finally {
+        release();
+        spy.mockRestore();
+      }
     });
 
     it('saves a stored requirement unchanged when nothing was edited', async () => {

@@ -1,8 +1,9 @@
-import { is, type PartSlot } from '@/planner';
-import { bringMode, linkRule, mealRule } from '@/rules';
+import { all, is, type PartSlot } from '@/planner';
+import { bringMode, linkRule, mealRule, STRENGTH_COST } from '@/rules';
 import type { BaseRecord, ComponentRecord, CurryRecord, ExtraRecord } from '@/types/component';
 import { everyPartMeal, partDishes, ruleIssueNamed, atLeastPicked, eachPlanned, everyPicked, mealsPicked, mostPicked, nonePicked, someWeekPicks, type Pick, everyMealWith, everyMealWithOneOf, idsOf, nearNoRulesCount, neverWith, noHardProblems, notRarerThanNoRules, plannedAtLeast, yieldsTo } from '../expect';
-import type { PlanSlot } from '@/types/plan';
+import type { LegacyPlanSlot } from '@/types/plan';
+import type { TagGroupRecord } from '@/types/tags';
 import type { CaseLibrary, CaseRule, CaseWeeks, PlanExpectation, RuleCase } from '../types';
 import { CASE_PARTS, caseLink, libraryOf, TEST_LIBRARY } from '../library';
 import { CURRY_AT_EVERY_MEAL } from './days-meals';
@@ -641,7 +642,7 @@ const avoidSambarStrongly = (lib: CaseLibrary): CaseRule => ({
 
 /** Monday lunch has Sambar in at least 6 of 8 weeks, and in more weeks than with the same pins and no case rules. */
 function mondayLunchSambarNudged(): PlanExpectation {
-  const isMondayLunch = (s: PlanSlot) => s.day === 'monday' && s.meal_slot === 'lunch';
+  const isMondayLunch = (s: LegacyPlanSlot) => s.day === 'monday' && s.meal_slot === 'lunch';
   const weeksWithSambar = (w: CaseWeeks) => w.weeks.filter((wk) => wk.some((s) => isMondayLunch(s) && curryIs('Sambar')(s, w.lib))).length;
   return {
     says: 'Monday lunch has Sambar in at least 6 of 8 weeks, and in more weeks than without the link',
@@ -662,7 +663,7 @@ const OWN_RULE_ID = 1;
  * that meal; at least one such meal exists, so the check is not empty.
  */
 function reportedWhereMissing(says: string, where: Pick, dish: string): PlanExpectation {
-  const missing = (s: PlanSlot, lib: CaseLibrary) => where(s, lib) && !idsOf(s).includes(dishId(lib, dish));
+  const missing = (s: LegacyPlanSlot, lib: CaseLibrary) => where(s, lib) && !idsOf(s).includes(dishId(lib, dish));
   return {
     says,
     check: (w) => {
@@ -685,7 +686,7 @@ function reportedWhereMissing(says: string, where: Pick, dish: string): PlanExpe
 
 /** The pinned Monday lunch has the dish in every week, or in none. */
 function mondayLunchHas(dish: string, has: boolean, meal = 'pinned Monday lunch'): PlanExpectation {
-  const at = (w: CaseWeeks, wk: PlanSlot[]) => {
+  const at = (w: CaseWeeks, wk: LegacyPlanSlot[]) => {
     const slot = wk.find((x) => x.day === 'monday' && x.meal_slot === 'lunch');
     return slot !== undefined && idsOf(slot).includes(w.lib.dish(dish).id);
   };
@@ -817,6 +818,101 @@ const PART_LINK_CASES: RuleCase[] = [
   },
 ];
 
+// ─── A Main/Side/Dessert library with a tag group of its own ─────────────────────
+
+/** A "Spice level" group the user made (id 6, after the four converted groups): Mild 1, Hot 2. */
+const SPICE = 6;
+const HOT = `${SPICE}:2`;
+const SPICE_GROUP: TagGroupRecord = {
+  id: SPICE, name: 'Spice level', position: 4, multiple: false, values: [{ id: 1, name: 'Mild' }, { id: 2, name: 'Hot' }], next_value_id: 3, created_at: CREATED,
+};
+const SPICED = (id: number, name: string, part_id: number, spice?: 1 | 2): ComponentRecord & { part_id: number } => ({
+  ...OWN(id, name, part_id), ...(spice && { tags: { [SPICE]: [spice] } }),
+});
+// Case-only dishes (ids from 900). Three of the seven Sides are Hot, so some breakfast Side is Hot unless a rule steers
+// it away; four are Mild, so seven breakfasts can avoid Hot without repeating a Side within two days.
+const SPICE_LIBRARY = libraryOf([
+  SPICED(900, 'Biryani', MAIN), SPICED(901, 'Pulao', MAIN), SPICED(902, 'Khichdi', MAIN),
+  SPICED(910, 'Raita', SIDE, 1), SPICED(911, 'Mirchi Salan', SIDE, 2), SPICED(912, 'Pepper Fry', SIDE, 2),
+  SPICED(913, 'Chilli Pickle', SIDE, 2), SPICED(914, 'Cucumber Salad', SIDE, 1), SPICED(915, 'Kosambari', SIDE, 1), SPICED(916, 'Curd', SIDE, 1),
+  SPICED(920, 'Kheer', DESSERT), SPICED(921, 'Gulab Jamun', DESSERT),
+], { parts: MEAL_PARTS, tagGroups: [SPICE_GROUP] });
+const spiceOwner = (name: string) => {
+  const d = SPICE_LIBRARY.dish(name) as ComponentRecord & { part_id: number };
+  return { id: d.id, name: d.name, part_id: d.part_id };
+};
+const isHot = (id: number) => SPICE_LIBRARY.dishes.find((d) => d.id === id)?.tags?.[SPICE]?.includes(2) ?? false;
+/** The firmest soft strength, "Usually". */
+const USUALLY = STRENGTH_COST.usually;
+
+const BREAKFAST_SIDE: CaseRule = { name: 'Breakfast has a Side', spec: { template: 'require', params: { match: is('part', SIDE), min: 1, scope: { meals: ['breakfast'] }, strength: 'must' } } };
+const ONE_SIDE: CaseRule = { name: 'At most one Side per meal', spec: { template: 'limit', params: { match: is('part', SIDE), per: 'meal', max: 1, strength: 'must' } } };
+const DINNER_DESSERT: CaseRule = { name: 'Dinner has a Dessert', spec: { template: 'require', params: { match: is('part', DESSERT), min: 1, scope: { meals: ['dinner'] }, strength: 'must' } } };
+const NO_HOT_BREAKFAST_SIDE: CaseRule = {
+  name: 'Avoid Hot Sides at breakfast',
+  spec: { template: 'exclude', params: { match: all(is('part', SIDE), is('tags', HOT)), scope: { meals: ['breakfast'] }, strength: 'prefer', cost: USUALLY } },
+};
+/** The same rule at Sometimes, the softest strength. */
+const NO_HOT_BREAKFAST_SIDE_SOMETIMES: CaseRule = {
+  name: 'Avoid Hot Sides at breakfast (Sometimes)',
+  spec: { template: 'exclude', params: { match: all(is('part', SIDE), is('tags', HOT)), scope: { meals: ['breakfast'] }, strength: 'prefer', cost: STRENGTH_COST.sometimes } },
+};
+const noHotBreakfastSide = () => everyPartMeal('No breakfast Side is Hot', (s) => s.meal_slot === 'breakfast', (s) => !partDishes(s, SIDE).some(isHot));
+
+const SPICE_CASES: RuleCase[] = [
+  {
+    kind: 'plan',
+    id: 'main-side-dessert-with-spice-level',
+    group: 'Pairings',
+    name: 'A Main/Side/Dessert library plans with rules on its own parts and its own tag group',
+    why: 'Stage 4 acceptance: a library with no converted part or tag group (Main, Side and Dessert, and a "Spice level" group of Mild and Hot) plans with a rule on a part ("Dinner has a Dessert", Always) and a rule on a tag of a group the user made ("Avoid Hot Sides at breakfast": never include them at breakfast, Usually). Every dinner holds one Dessert, no breakfast Side is Hot though three of the seven Sides are, and no hard rule is broken. The Side is capped at one per meal; the case below plans the same rule with no cap.',
+    library: SPICE_LIBRARY,
+    given: () => [BREAKFAST_SIDE, ONE_SIDE],
+    rules: () => [DINNER_DESSERT, NO_HOT_BREAKFAST_SIDE],
+    expect: [
+      everyPartMeal('Every dinner holds one Dessert', (s) => s.meal_slot === 'dinner', (s) => partDishes(s, DESSERT).length === 1),
+      noHotBreakfastSide(),
+      noHardProblems(),
+    ],
+  },
+  {
+    kind: 'plan',
+    id: 'avoided-dish-in-an-uncapped-required-part',
+    group: 'Pairings',
+    name: 'Hot Sides kept out of breakfast at Usually stay out, with no cap on Sides',
+    why: 'Found writing the Stage 4 acceptance case: with no "at most one Side per meal" cap, a Side part holds many dishes like the extras, and the search only adds or removes such a dish, never swaps one. Breakfast must have a Side and Hot Sides are kept out of breakfast at Usually: removing the Hot Side alone breaks the must, so the search must first add a Mild Side at a cost and then remove the Hot one. At Usually the cost of the Hot Side is high enough that it does, and no breakfast keeps a Hot Side. (At Sometimes it does not: a breakfast keeps a Hot Side though a Mild one would cost less.)',
+    library: SPICE_LIBRARY,
+    given: () => [BREAKFAST_SIDE],
+    rules: () => [NO_HOT_BREAKFAST_SIDE],
+    expect: [noHotBreakfastSide(), noHardProblems()],
+  },
+  {
+    kind: 'plan',
+    id: 'avoided-dish-in-an-uncapped-part-at-sometimes',
+    group: 'Pairings',
+    name: 'Hot Sides kept out of breakfast at Sometimes stay out, with no cap on Sides',
+    why: 'Found writing the Stage 4 acceptance case: as the case above, with Hot Sides kept out of breakfast at Sometimes (cost 3). The solver has no move that replaces a dish in a part with no cap: such a part holds many dishes like the extras, and the search only adds or removes one, and the final descent changes only one-dish parts. Removing the Hot Side alone breaks "Breakfast has a Side"; adding a Mild one first costs more than Sometimes saves, so no step improves and the search stops on a plateau. In 6 of 8 weeks a breakfast keeps a Hot Side though a Mild one there scores lower (seed 1: Saturday keeps Chilli Pickle at soft 111; Cucumber Salad there scores 110).',
+    known: 'The solver has no move that replaces a dish in a part with no cap, so a costly dish stays in a part a rule requires when the cost is below what adding a second dish costs.',
+    library: SPICE_LIBRARY,
+    given: () => [BREAKFAST_SIDE],
+    rules: () => [NO_HOT_BREAKFAST_SIDE_SOMETIMES],
+    expect: [noHotBreakfastSide(), noHardProblems()],
+  },
+  {
+    kind: 'plan',
+    id: 'two-links-bring-two-sides',
+    group: 'Pairings',
+    name: 'A Main with two "comes with" links gets both Sides',
+    why: 'Stage 4 acceptance, on the Main/Side/Dessert library with a Spice level group: Biryani owns two Always "comes with" links, one to Raita (Mild) and one to Mirchi Salan (Hot). Every meal with Biryani holds both Sides, one from each link, not just the first.',
+    library: SPICE_LIBRARY,
+    rules: () => ['Raita', 'Mirchi Salan'].map((n) => linkRule(spiceOwner('Biryani'), { mode: 'comes', target: { part: SIDE, kind: 'dish' }, values: [SPICE_LIBRARY.dish(n).id] }, MEAL_PARTS)),
+    expect: [
+      everyPartMeal('Every meal with Biryani has Raita and Mirchi Salan', holds(MAIN, 900), (s) => holds(SIDE, 910)(s) && holds(SIDE, 911)(s)),
+      noHardProblems(),
+    ],
+  },
+];
+
 // ─── Which part decides ──────────────────────────────────────────────────────────
 
 /** A subzi for the case where two links each bring one (id 908, case-only). */
@@ -825,7 +921,7 @@ const CASE_BASE = CASE_PARTS.find((p) => p.legacy === 'base')!.id;
 const CASE_SUBZI = CASE_PARTS.find((p) => p.legacy === 'subzi')!.id;
 
 /** Every meal `where` picks names, among the pairings left out of it, the one that would have brought `dish`. */
-function leftOutIn(says: string, where: Pick, dish: (s: PlanSlot, lib: CaseLibrary) => number): PlanExpectation {
+function leftOutIn(says: string, where: Pick, dish: (s: LegacyPlanSlot, lib: CaseLibrary) => number): PlanExpectation {
   return {
     says,
     check: (w) => {
@@ -934,4 +1030,4 @@ const PART_ORDER_CASES: RuleCase[] = [
   },
 ];
 
-export const COMES_WITH_CASES: RuleCase[] = [...PAIRING_CASES, ...conditionalCases(), ...PART_LINK_CASES, ...PART_ORDER_CASES];
+export const COMES_WITH_CASES: RuleCase[] = [...PAIRING_CASES, ...conditionalCases(), ...PART_LINK_CASES, ...SPICE_CASES, ...PART_ORDER_CASES];

@@ -2,7 +2,8 @@ import { db } from '@/db/client';
 import type { RuleRecord } from '@/db/client';
 import { cleanWhen, defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, readLink, ownedSlot, whenParts, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
 import type { PartRecord } from '@/types/part';
-import { changesDerivationSources, derivedChanges } from '@/services/parts-db';
+import { capRules } from '@/rules/defaults';
+import { dishWrite } from '@/services/parts-db';
 import type { ComponentRecord, ComponentType } from '@/types/component';
 import type { MealRecord } from '@/types/meal';
 
@@ -15,9 +16,19 @@ export async function getAllComponents(): Promise<ComponentRecord[]> {
   return db.components.toArray();
 }
 
+/** @deprecated Read dishes by part (`getComponentsByPart`); kept for tests of old data. */
 export async function getComponentsByType(type: ComponentType): Promise<ComponentRecord[]> {
   return db.components.where('componentType').equals(type).toArray();
 }
+
+/** The dishes of one part. */
+export async function getComponentsByPart(partId: number): Promise<ComponentRecord[]> {
+  return db.components.where('part_id').equals(partId).toArray();
+}
+
+/** The fields given an `undefined` value left out, so a new row does not hold them. */
+const defined = <T extends object>(record: T): T =>
+  Object.fromEntries(Object.entries(record).filter(([, v]) => v !== undefined)) as T;
 
 export async function addComponent(component: Omit<ComponentRecord, 'id'>): Promise<number> {
   return db.transaction('rw', db.components, db.parts, db.tag_groups, db.categories, async () => {
@@ -25,15 +36,14 @@ export async function addComponent(component: Omit<ComponentRecord, 'id'>): Prom
       ...component,
       created_at: component.created_at || new Date().toISOString(),
     } as ComponentRecord;
-    return (await db.components.add({ ...record, ...(await derivedChanges(record)) })) as number;
+    return (await db.components.add(defined({ ...record, ...(await dishWrite(undefined, record)) }))) as number;
   });
 }
 
 export async function updateComponent(id: number, changes: Partial<ComponentRecord>): Promise<void> {
   await db.transaction('rw', db.components, db.rules, db.parts, db.tag_groups, db.categories, async () => {
     const stored = await db.components.get(id);
-    const after = stored && { ...stored, ...changes };
-    const derived = stored && after && changesDerivationSources(stored, after) ? await derivedChanges(after) : {};
+    const derived = stored ? await dishWrite(stored, changes) : {};
     await db.components.update(id, { ...changes, ...derived });
     if (changes.name !== undefined) {
       const name = changes.name;
@@ -86,21 +96,20 @@ export async function getOwnedRule(componentId: number, template: OwnedTemplate)
 }
 
 /**
- * Add or update a component together with the rules it owns. Days, meals and never-auto left out of `owned` are not
- * touched; links change only as `links` says, each by its rule id.
+ * Add or update a component together with the rules it owns. An update writes only the fields `component` holds. Days,
+ * meals and never-auto left out of `owned` are not touched; links change only as `links` says, each by its rule id.
  */
 export async function saveComponent(
   id: number | undefined,
-  component: Omit<ComponentRecord, 'id'>,
+  component: Partial<Omit<ComponentRecord, 'id'>> & Pick<ComponentRecord, 'name'>,
   owned: OwnedRuleChanges = {},
   links: readonly LinkChange[] = [],
 ): Promise<number> {
   return db.transaction('rw', db.components, db.rules, db.parts, db.tag_groups, db.categories, async () => {
     const stored = id === undefined ? undefined : await db.components.get(id);
-    const after = { ...stored, ...component } as ComponentRecord;
-    const derived = !stored || changesDerivationSources(stored, after) ? await derivedChanges(after) : {};
-    const written = { ...component, ...derived };
-    const componentId = id ?? ((await db.components.add(written as ComponentRecord)) as number);
+    // The part, category and tags decide the old fields; an old caller's record (old fields only) is converted first.
+    const written = { ...component, ...(await dishWrite(stored, component)) };
+    const componentId = id ?? ((await db.components.add(defined(written) as ComponentRecord)) as number);
     if (id !== undefined) await db.components.update(id, written);
     const existing = await getOwnedRules(componentId);
     const parts = await partsInOrder();
@@ -190,18 +199,31 @@ export async function deleteRule(id: number): Promise<void> {
   await db.rules.delete(id);
 }
 
+/** Whether a stored rule is a per-meal limit on exactly this part, on or off, whatever its maximum. */
+function limitsPartPerMeal(rule: RuleRecord, part: number): boolean {
+  const spec = rule.spec as { template?: string; params?: { per?: string; match?: { field?: string; op?: string; value?: unknown } } };
+  const m = spec.params?.match;
+  return spec.template === 'limit' && spec.params?.per === 'meal' && m?.field === 'part' && m.op === 'eq' && m.value === part;
+}
+
 /**
  * Add back the default rules that are missing, by key. Defaults that are still stored, edited or
- * switched off, are left as they are. Returns how many were added.
+ * switched off, are left as they are. Also adds back the "At most one Curry/Subzi per meal" rule for a converted Curry or
+ * Subzi part that has no per-meal limit rule at all (it was deleted); a cap that is switched off or edited is left alone.
+ * Returns how many were added.
  */
 export async function restoreDefaultRules(): Promise<number> {
   return db.transaction('rw', db.rules, db.parts, async () => {
-    const have = new Set((await db.rules.toArray()).map((r) => r.default_key).filter(Boolean));
+    const rules = await db.rules.toArray();
+    const have = new Set(rules.map((r) => r.default_key).filter(Boolean));
     // The defaults are about the stored parts, in meal order.
     const parts = (await db.parts.toArray()).sort((a, b) => a.position - b.position);
     const missing = defaultRules(parts).filter((r) => !have.has(r.default_key));
+    // A cap rule is written per converted Curry or Subzi part (found by `legacy`).
+    const caps = parts.filter((p) => !rules.some((r) => limitsPartPerMeal(r, p.id))).flatMap((p) => capRules([p]));
     const created_at = new Date().toISOString();
-    await db.rules.bulkAdd(missing.map((r) => ({ ...r, enabled: true, created_at })) as RuleRecord[]);
-    return missing.length;
+    const add = [...missing, ...caps];
+    await db.rules.bulkAdd(add.map((r) => ({ ...r, enabled: true, created_at })) as RuleRecord[]);
+    return add.length;
   });
 }

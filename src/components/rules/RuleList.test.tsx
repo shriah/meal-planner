@@ -96,12 +96,12 @@ describe('RuleList', () => {
 
     await userEvent.click(within(detailsOf('Planner defaults (2)')).getByRole('button', { name: 'Restore defaults' }));
 
-    expect(await screen.findByText('Restored 6 default rules')).toBeInTheDocument();
+    expect(await screen.findByText('Restored 8 default rules')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Planner defaults (8)')).toBeInTheDocument());
 
     await userEvent.click(within(detailsOf('Planner defaults (8)')).getByRole('button', { name: 'Restore defaults' }));
     expect(await screen.findByText('All default rules are already there')).toBeInTheDocument();
-    expect(await db.rules.count()).toBe(2 + 8 + 2);
+    expect(await db.rules.count()).toBe(2 + 8 + 2 + 2);
   });
 
   it('still offers the defaults when every one has been deleted', async () => {
@@ -110,7 +110,7 @@ describe('RuleList', () => {
 
     expect(await screen.findByText('Planner defaults (0)')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Restore defaults' }));
-    expect(await screen.findByText('Restored 8 default rules')).toBeInTheDocument();
+    expect(await screen.findByText('Restored 10 default rules')).toBeInTheDocument();
   });
 
   it('reads rules over parts by part and category name, and flags one naming a deleted category', async () => {

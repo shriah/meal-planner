@@ -3,13 +3,14 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { toast } from 'sonner'
 import { addRule } from '@/services/food-db'
-import { getParts } from '@/services/parts-db'
+import { getParts, getTagGroups } from '@/services/parts-db'
 import { describeSpec, libraryNames, parseSpec } from '@/rules'
 import { rulePresets, type RulePreset } from './presets'
 
 /** Ready-made rules. By default a click adds the rule; with `onPick` it hands the preset over instead. */
 export function RulePresetList({ onPick }: { onPick?: (preset: RulePreset) => void }) {
   const parts = useLiveQuery(getParts)
+  const tagGroups = useLiveQuery(getTagGroups)
 
   async function pick(preset: RulePreset) {
     if (onPick) return onPick(preset)
@@ -17,13 +18,13 @@ export function RulePresetList({ onPick }: { onPick?: (preset: RulePreset) => vo
     toast.success(`Rule “${preset.name}” added`)
   }
 
-  // The presets name parts, so they wait for them.
-  if (!parts) return null
-  const names = libraryNames({ dishes: [], categories: [], parts })
+  // The presets name parts and tags, so they wait for them.
+  if (!parts || !tagGroups) return null
+  const names = libraryNames({ dishes: [], categories: [], parts, tagGroups })
 
   return (
     <div className="space-y-3">
-      {rulePresets(parts).map((preset) => {
+      {rulePresets(parts, tagGroups).map((preset) => {
         const parsed = parseSpec(preset.spec)
         return (
           <button

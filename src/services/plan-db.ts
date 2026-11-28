@@ -1,19 +1,20 @@
 import { db } from '@/db/client';
 import type { ActivePlanRecord, SavedPlanRecord } from '@/db/client';
-import type { WeeklyPlan } from '@/types/plan';
+import type { DishLocks, WeeklyPlan } from '@/types/plan';
 import { getISOWeekStart } from '@/services/week-utils';
+
+// Plans are stored by part, with locks by dish.
 
 export async function getActivePlan(): Promise<ActivePlanRecord | undefined> {
   return db.active_plan.get('current');
 }
 
-export async function saveActivePlan(data: { plan: WeeklyPlan; locks: Record<string, boolean> }): Promise<void> {
-  await db.active_plan.put({
-    id: 'current',
-    plan: data.plan,
-    locks: data.locks,
-    updated_at: new Date().toISOString(),
-  });
+async function putActivePlan(stored: Pick<ActivePlanRecord, 'plan' | 'locks'>): Promise<void> {
+  await db.active_plan.put({ id: 'current', ...stored, updated_at: new Date().toISOString() });
+}
+
+export async function saveActivePlan(data: { plan: WeeklyPlan; locks: DishLocks }): Promise<void> {
+  await putActivePlan({ plan: data.plan, locks: data.locks });
 }
 
 export async function clearActivePlan(): Promise<void> {
@@ -28,7 +29,7 @@ export async function clearActivePlan(): Promise<void> {
 export async function saveWeekPlan(
   weekStart: string,
   plan: WeeklyPlan,
-  locks: Record<string, boolean>
+  locks: DishLocks
 ): Promise<void> {
   const existing = await db.saved_plans.where('week_start').equals(weekStart).first();
   if (existing) {
@@ -48,7 +49,7 @@ export async function saveWeekPlan(
   // Write-through to active_plan if this is the current week
   const currentWeekStart = getISOWeekStart(new Date());
   if (weekStart === currentWeekStart) {
-    await saveActivePlan({ plan, locks });
+    await putActivePlan({ plan, locks });
   }
 }
 

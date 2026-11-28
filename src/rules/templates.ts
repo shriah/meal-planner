@@ -174,8 +174,8 @@ const slotCount = (select: Matcher, scope: Scope | undefined, strength: Strength
   kind: 'count', select, groupBy: 'slot', ...(scope && { scope }), ...(when && { when: { exists: when } }), ...bounds(strength, min, max),
 });
 
-/** The dishes, categories and parts a rule names by id. */
-export interface Refs { components: number[]; categories: number[]; parts: number[] }
+/** The dishes, categories, parts and tag values a rule names by id. */
+export interface Refs { components: number[]; categories: number[]; parts: number[]; tags: { group: number; value: number }[] }
 
 function matcherRefs(m: Matcher, out: Refs): Refs {
   if (isLeaf(m)) {
@@ -183,12 +183,18 @@ function matcherRefs(m: Matcher, out: Refs): Refs {
     if (m.field === 'id') out.components.push(...values);
     else if (m.field === 'category' || m.field === 'base_category_id' || m.field === 'extra_category_id') out.categories.push(...values);
     else if (m.field === 'part') out.parts.push(...values);
+    else if (m.field === 'tags') {
+      for (const v of (Array.isArray(m.value) ? m.value : [m.value]) as string[]) {
+        const [group, value] = String(v).split(':').map(Number);
+        if (Number.isFinite(group) && Number.isFinite(value)) out.tags.push({ group, value });
+      }
+    }
   } else if ('all' in m) m.all.forEach((x) => matcherRefs(x, out));
   else if ('any' in m) m.any.forEach((x) => matcherRefs(x, out));
   else matcherRefs(m.not, out);
   return out;
 }
-const refsOf = (...ms: Matcher[]): Refs => ms.reduce((acc, m) => matcherRefs(m, acc), { components: [], categories: [], parts: [] } as Refs);
+const refsOf = (...ms: Matcher[]): Refs => ms.reduce((acc, m) => matcherRefs(m, acc), { components: [], categories: [], parts: [], tags: [] } as Refs);
 /** The refs of `ms` with `parts` added. */
 const withParts = (parts: readonly number[] | undefined, ...ms: Matcher[]): Refs => {
   const r = refsOf(...ms);

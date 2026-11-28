@@ -26,7 +26,13 @@ export interface KnownIds {
   categoryPart?: ReadonlyMap<number, number>;
   /** The part each dish belongs to, so a dish's link can be checked against the order of the parts. */
   partOf: ReadonlyMap<number, number>;
+  /** The values of each tag group, by group id. When absent, a rule's tag references are not checked. */
+  tags?: ReadonlyMap<number, ReadonlySet<number>>;
 }
+
+/** What `KnownIds.tags` holds: the value ids of each tag group. */
+export const tagIdsOf = (groups: readonly { id: number; values: readonly { id: number }[] }[]): Map<number, Set<number>> =>
+  new Map(groups.map((g) => [g.id, new Set(g.values.map((v) => v.id))]));
 
 /** The part of each dish that has one: what `KnownIds.partOf` holds. */
 export const partsOfDishes = (dishes: readonly { id: number; part_id?: number }[]): Map<number, number> =>
@@ -45,13 +51,14 @@ export function parseSpec(spec: unknown): { ok: true; spec: RuleSpec } | { ok: f
   return { ok: false, message: `${issue.path.join('.') || 'rule'}: ${issue.message}` };
 }
 
-/** Names of references that no longer exist, e.g. ["component #12", "category #3", "part #5"]. */
+/** Names of references that no longer exist, e.g. ["component #12", "category #3", "part #5", "tag #2:1"]. */
 export function missingReferences(spec: RuleSpec, known: KnownIds): string[] {
   const refs = specReferences(spec);
   return [
     ...refs.components.filter((id) => !known.components.has(id)).map((id) => `component #${id}`),
     ...refs.parts.filter((id) => !known.parts.has(id)).map((id) => `part #${id}`),
     ...refs.categories.filter((id) => !known.categories.has(id)).map((id) => `category #${id}`),
+    ...(known.tags ? refs.tags.filter((t) => !known.tags!.get(t.group)?.has(t.value)).map((t) => `tag #${t.group}:${t.value}`) : []),
   ];
 }
 

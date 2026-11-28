@@ -215,7 +215,7 @@ describe('runSeed', () => {
       const categories = await db.categories.toArray();
       expect(components.length).toBeGreaterThan(0);
       for (const c of components) {
-        expect(c.part_id).toBe(partOf[c.componentType]);
+        expect(c.part_id).toBe(partOf[c.componentType!]);
         expect(Object.keys(c.tags ?? {}).map(Number).sort()).toEqual(groups.map((g) => g.id).sort());
         if (c.componentType === 'curry' && c.curry_category) {
           const cat = categories.find((x) => x.id === c.category_id);
@@ -271,7 +271,7 @@ describe('runSeed', () => {
       expect(parts.find((p) => p.name === 'Base')!.id).toBe(baseId);
       const idOf = Object.fromEntries(parts.map((p) => [p.name, p.id]));
       const partName = { base: 'Base', curry: 'Curry', subzi: 'Subzi', extra: 'Extras' } as const;
-      for (const c of await db.components.toArray()) expect(c.part_id).toBe(idOf[partName[c.componentType]]);
+      for (const c of await db.components.toArray()) expect(c.part_id).toBe(idOf[partName[c.componentType!]]);
     });
 
     it('creates no fifth part or fifth tag group when the converted ones were renamed', async () => {

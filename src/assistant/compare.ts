@@ -1,16 +1,15 @@
 // Before-and-after sample week: plans with and without a draft rule, same seed and pins.
 import { dishesWithParts } from '@/db/parts';
-import { compileMatcher, type Matcher } from '@/planner';
+import { compileMatcher, type Matcher, type WeekPartPins } from '@/planner';
 import { matchesDish, parseSpec, type RuleSpecInput } from '@/rules';
-import type { LegacyPins } from '@/services/pins';
 import { COMPARE_SEED, compareRuleSets } from '@/services/compare-rules';
 import { DRAFT_RULE_ID, runPlanning } from '@/services/planning';
-import type { AssistantData } from './retrieve';
+import type { PlanningInput } from '@/services/plan-generation';
 import type { CompareFn } from './types';
 
 export { COMPARE_SEED };
 
-export function makeCompare(data: AssistantData, pins?: LegacyPins, run = runPlanning): CompareFn {
+export function makeCompare(data: PlanningInput, pins?: WeekPartPins, run = runPlanning): CompareFn {
   return async (spec: RuleSpecInput, name: string) => {
     const input = { library: data.library, categories: data.categories, rules: data.rules, parts: data.parts };
     const draft = { id: DRAFT_RULE_ID, name, spec, enabled: true, created_at: '' };

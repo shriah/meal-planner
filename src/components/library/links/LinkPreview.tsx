@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import type { Comparison } from '@/assistant/types'
 import type { LinkChange, OwnedRuleChanges } from '@/rules'
+import type { PartRecord } from '@/types/part'
 import { COMPARE_SEED, compareRuleSets, pendingRules } from '@/services/compare-rules'
 import { loadPlanningInput, runPlanning } from '@/services/planning'
 import { pinsFromLocks } from '@/services/pins'
@@ -33,7 +34,7 @@ export function LinkPreview({ dishId, dishName, changes, links = [], run = runPl
   const hydrated = usePlanStore((s) => s.hydrated)
   const [running, setRunning] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [result, setResult] = useState<{ key: string; comparison: Comparison; names: Map<number, string> } | null>(null)
+  const [result, setResult] = useState<{ key: string; comparison: Comparison; names: Map<number, string>; parts: PartRecord[] } | null>(null)
 
   // Opened straight on /library, nothing has loaded the plan yet.
   useEffect(() => {
@@ -50,10 +51,10 @@ export function LinkPreview({ dishId, dishName, changes, links = [], run = runPl
     try {
       const input = await loadPlanningInput()
       const { plan: current, locks } = usePlanStore.getState()
-      const pins = current ? pinsFromLocks(current, locks) : undefined
+      const pins = current ? pinsFromLocks(current, locks, input.library, input.parts).pins : undefined
       const after = pendingRules(input.rules, id, changes, dishName, links, input.parts)
       const comparison = await compareRuleSets(input, after, { seed: COMPARE_SEED, pins, touches: (c) => c === id }, run)
-      setResult({ key, comparison, names: new Map(input.library.map((c) => [c.id, c.name])) })
+      setResult({ key, comparison, names: new Map(input.library.map((c) => [c.id, c.name])), parts: input.parts })
     } catch {
       setFailed(true)
     } finally {
@@ -69,7 +70,7 @@ export function LinkPreview({ dishId, dishName, changes, links = [], run = runPl
       {failed && <p role="alert" className="text-xs text-destructive">Could not plan the week. Try again.</p>}
       {shown && (shown.comparison.identical && !shown.comparison.worse
         ? <p className="text-xs text-muted-foreground">This would not change the week.</p>
-        : <ComparisonView comparison={shown.comparison} names={shown.names} />)}
+        : <ComparisonView comparison={shown.comparison} names={shown.names} parts={shown.parts} />)}
     </div>
   )
 }

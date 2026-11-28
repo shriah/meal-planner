@@ -7,11 +7,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ownedChanges } from '@/rules';
-import { saveActivePlan } from '@/services/plan-db';
+import { saveActivePlan as savePartPlan } from '@/services/plan-db';
+import { fromLegacySlot } from '@/services/legacy-slots';
+import { legacyPartIds } from '@/db/parts';
+import { upgradeSlot } from '@/db/plan-upgrade';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
 import { usePlanStore } from '@/stores/plan-store';
 import type { ComponentRecord } from '@/types/component';
-import type { WeeklyPlan } from '@/types/plan';
+import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { LinkPreview } from './LinkPreview';
 
 const dish = (id: number, name: string, componentType: string) =>
@@ -25,10 +28,17 @@ function stubRun() {
   const run = async (input: PlanningInput, opts: PlanningOptions): Promise<PlanningOutcome> => {
     calls.push({ input, opts });
     const excluded = input.rules.some((r) => r.owner_component_id === 2 && r.spec.template === 'exclude');
-    return { plan: week(excluded ? 3 : 2), problems: [], ruleIssues: [], paired: [], stoppedEarly: false } as PlanningOutcome;
+    const plan = { slots: week(excluded ? 3 : 2).slots.map((s) => upgradeSlot(s, legacyPartIds(input.parts))) };
+    return { plan, problems: [], ruleIssues: [], paired: [], stoppedEarly: false };
   };
   return { run, calls };
 }
+
+/** Stores a legacy week by part, with its locks by dish. */
+const saveActivePlan = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) => {
+  const legacy = legacyPartIds(await db.parts.toArray());
+  return savePartPlan({ plan: { slots: data.plan.slots.map((s) => fromLegacySlot(s, legacy)) }, locks: data.locks });
+};
 
 const NONE = { days: [], meals: [], neverAuto: false };
 
@@ -48,9 +58,9 @@ beforeEach(async () => {
 
 describe('LinkPreview', () => {
   it('shows the week before and after the unsaved changes, planned around the locks', async () => {
-    await saveActivePlan({ plan: week(2), locks: { 'monday-lunch-base': true } });
+    await saveActivePlan({ plan: week(2), locks: { 'monday-lunch': [1] } });
     const { run, calls } = stubRun();
-    const changes = ownedChanges('curry', { ...NONE, neverAuto: true });
+    const changes = ownedChanges(0, [], { ...NONE, neverAuto: true });
     render(<LinkPreview dishId={2} dishName="Paneer" changes={changes} run={run} />);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview on this week' }));
@@ -59,7 +69,7 @@ describe('LinkPreview', () => {
     expect(screen.getByRole('table', { name: 'Before' })).toHaveTextContent('Pulao, Paneer');
     expect(screen.getByText(/1 meal changes/)).toBeInTheDocument();
     expect(calls).toHaveLength(2);
-    expect(calls[0].opts.pins).toEqual({ 'monday-lunch': { base_id: 1 } });
+    expect(calls[0].opts.pins).toEqual({ 'monday-lunch': { [legacyPartIds(await db.parts.toArray()).base]: [1] } });
     expect(calls[1].input.rules.some((r) => r.id === -1)).toBe(true);
   });
 

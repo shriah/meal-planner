@@ -10,10 +10,9 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { buildCategoryMap, getBaseCategoryLabel, getExtraCategoryLabel } from '@/lib/category-labels'
 import { describeDays, describeMeals, readOwned, shortLink } from '@/rules'
 import { ComponentForm } from './ComponentForm'
-import { linkNames, useLibraryLookup } from './LibraryLookup'
+import { dishPart, linkNames, useLibraryLookup } from './LibraryLookup'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip'
 import { linkKey } from './links/LinkList'
 import type { ComponentRecord } from '@/types/component'
@@ -40,9 +39,15 @@ export function ComponentRow({
   onDelete,
 }: ComponentRowProps) {
   const lookup = useLibraryLookup()
-  const baseCategoriesById = useMemo(() => buildCategoryMap(lookup.baseCategories), [lookup.baseCategories])
-  const extraCategoriesById = useMemo(() => buildCategoryMap(lookup.extraCategories), [lookup.extraCategories])
-  const isCurry = component.componentType === 'curry'
+  // The dish's category and tags, read by id from the lookup (a deleted one is not shown).
+  const category = component.category_id == null ? undefined : lookup.categories.find((c) => c.id === component.category_id)
+  const tagBadges = lookup.tagGroups.flatMap((group, i) =>
+    (component.tags?.[group.id] ?? []).flatMap((valueId) => {
+      const value = group.values.find((v) => v.id === valueId)
+      return value ? [{ key: `${group.id}-${valueId}`, text: value.name, first: i === 0 }] : []
+    }))
+  // The dish's part; for a dish stored without one, known once the parts have loaded.
+  const partId = dishPart(lookup, component)
   // Compatible bases (curry, subzi), clashing curry types (extra) and specific days live in rules the
   // component owns; without them it goes with anything, on any day.
   const ownedRules = useMemo(() => lookup.rules.filter((r) => r.owner_component_id === component.id), [lookup.rules, component.id])
@@ -86,45 +91,24 @@ export function ComponentRow({
         {/* Component name */}
         <span className="flex-1 text-sm truncate">{component.name}</span>
 
-        {/* Dietary badges */}
+        {/* Tag badges, by group in group order */}
         <div className="flex gap-1 flex-wrap">
-          {component.dietary_tags.map(tag => (
-            <Badge key={tag} variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
-              {tag}
+          {tagBadges.map(tag => (
+            <Badge key={tag.key} variant={tag.first ? 'secondary' : 'outline'} className="shrink-0 text-sm px-2 py-0.5">
+              {tag.text}
             </Badge>
           ))}
         </div>
 
-        {/* Regional badges */}
-        <div className="flex gap-1 flex-wrap">
-          {component.regional_tags.map(tag => (
-            <Badge key={tag} variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-              {tag}
-            </Badge>
-          ))}
-        </div>
-
-        {component.componentType === 'base' && component.base_category_id != null && (
+        {category && (
           <Badge variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
-            {getBaseCategoryLabel(baseCategoriesById, component.base_category_id)}
-          </Badge>
-        )}
-
-        {component.componentType === 'extra' && component.extra_category_id != null && (
-          <Badge variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
-            {getExtraCategoryLabel(extraCategoriesById, component.extra_category_id)}
+            {category.name}
           </Badge>
         )}
 
         {(component.frequency === 'frequent' || component.frequency === 'rare') && (
           <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
             {component.frequency === 'frequent' ? 'Frequent' : 'Rare'}
-          </Badge>
-        )}
-
-        {isCurry && component.curry_category && (
-          <Badge variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
-            {component.curry_category}
           </Badge>
         )}
 
@@ -186,13 +170,15 @@ export function ComponentRow({
       {/* Expanded inline editor */}
       {expanded && !confirmingDelete && (
         <div className="px-4 pb-4 border-t border-border">
-          <ComponentForm
-            component={component}
-            componentType={component.componentType}
-            mode="edit"
-            onSave={onCollapse}
-            onDiscard={onCollapse}
-          />
+          {partId !== undefined && (
+            <ComponentForm
+              component={component}
+              partId={partId}
+              mode="edit"
+              onSave={onCollapse}
+              onDiscard={onCollapse}
+            />
+          )}
         </div>
       )}
     </div>

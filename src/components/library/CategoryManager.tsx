@@ -18,34 +18,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   addCategory,
   deleteCategory,
-  getCategoriesByKind,
+  getAllCategories,
   renameCategory,
 } from '@/services/category-db';
-import type { CategoryKind, CategoryRecord } from '@/types/category';
+import { getParts } from '@/services/parts-db';
+import type { CategoryRecord } from '@/types/category';
 
 type DraftState = {
-  kind: CategoryKind;
+  partId: number;
   name: string;
 };
 
 type RenameState = {
   id: number;
-  kind: CategoryKind;
+  partId: number;
   originalName: string;
   name: string;
-};
-
-const COPY: Record<Exclude<CategoryKind, 'curry'>, { title: string; description: string; inputLabel: string }> = {
-  base: {
-    title: 'Base Categories',
-    description: 'Use base categories to group staples for components, rules, and generator matching.',
-    inputLabel: 'New base category name',
-  },
-  extra: {
-    title: 'Extra Categories',
-    description: 'Use extra categories to organize accompaniments and rule requirements.',
-    inputLabel: 'New extra category name',
-  },
 };
 
 function normalizeName(value: string) {
@@ -78,29 +66,33 @@ function PlaceholderRows() {
 
 export function CategoryManager() {
   const [open, setOpen] = useState(false);
-  const [activeKind, setActiveKind] = useState<CategoryKind>('base');
+  const [pickedPart, setPickedPart] = useState<number | null>(null);
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [renameState, setRenameState] = useState<RenameState | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const baseCategories = useLiveQuery(() => getCategoriesByKind('base'), [], undefined);
-  const extraCategories = useLiveQuery(() => getCategoriesByKind('extra'), [], undefined);
-  const activeCategories = activeKind === 'base' ? baseCategories : extraCategories;
+  const parts = useLiveQuery(getParts, [], undefined);
+  const allCategories = useLiveQuery(getAllCategories, [], undefined);
+  // The categories of one part, by name; undefined until loaded.
+  const categoriesOf = (partId: number) => allCategories?.filter((c) => c.part_id === partId);
+  // A part that is gone (deleted) or none picked yet shows the first part.
+  const activePart = parts?.some((p) => p.id === pickedPart) ? pickedPart! : parts?.[0]?.id;
+  const activeCategories = activePart === undefined ? undefined : categoriesOf(activePart);
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
     if (!next) {
-      setActiveKind('base');
+      setPickedPart(null);
       setDraft(null);
       setRenameState(null);
       setDeleteId(null);
     }
   }
 
-  const draftIsActive = draft?.kind === activeKind;
+  const draftIsActive = draft !== null && draft.partId === activePart;
   const draftIsValid = draftIsActive && isUniqueName(activeCategories, draft.name);
-  const renameIsValid = renameState?.kind === activeKind
+  const renameIsValid = renameState !== null && renameState.partId === activePart
     && isUniqueName(activeCategories, renameState.name, renameState.id);
 
   async function handleAddCategory() {
@@ -110,8 +102,8 @@ export function CategoryManager() {
 
     setSaving(true);
     try {
-      await addCategory({ kind: draft.kind, name: draft.name.trim() });
-      setDraft({ kind: draft.kind, name: '' });
+      await addCategory({ part_id: draft.partId, name: draft.name.trim() });
+      setDraft({ partId: draft.partId, name: '' });
     } catch {
       toast.error('Could not save category changes. Check the name and try again.');
     } finally {
@@ -124,9 +116,16 @@ export function CategoryManager() {
       return;
     }
 
+    // A name left as shown is not written.
+    const name = renameState.name.trim();
+    if (name === renameState.originalName) {
+      setRenameState(null);
+      return;
+    }
+
     setSaving(true);
     try {
-      await renameCategory(renameState.id, renameState.name.trim());
+      await renameCategory(renameState.id, name);
       setRenameState(null);
     } catch {
       toast.error('Could not save category changes. Check the name and try again.');
@@ -136,8 +135,7 @@ export function CategoryManager() {
   }
 
   async function handleDeleteCategory(id: number) {
-    const categories = activeKind === 'base' ? baseCategories : extraCategories;
-    const category = (categories ?? []).find((item) => item.id === id);
+    const category = (activeCategories ?? []).find((item) => item.id === id);
     if (!category || saving) {
       return;
     }
@@ -222,7 +220,8 @@ export function CategoryManager() {
                     setDeleteId(null);
                     setRenameState({
                       id: category.id,
-                      kind: category.kind,
+                      // The listed categories are those of the open part.
+                      partId: activePart!,
                       originalName: category.name,
                       name: category.name,
                     });
@@ -286,40 +285,43 @@ export function CategoryManager() {
           <SheetHeader>
             <SheetTitle>Manage Categories</SheetTitle>
             <SheetDescription>
-              Add, rename, or delete base and extra categories without leaving the Library page.
+              Add, rename, or delete the categories of each part without leaving the Library page.
             </SheetDescription>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col px-6 pb-6">
+            {parts === undefined || activePart === undefined ? (
+              <PlaceholderRows />
+            ) : (
             <Tabs
-              value={activeKind}
+              value={String(activePart)}
               onValueChange={(value) => {
-                setActiveKind(value as CategoryKind);
+                setPickedPart(Number(value));
                 setDraft(null);
                 setRenameState(null);
                 setDeleteId(null);
               }}
             >
-              <TabsList>
-                <TabsTrigger value="base">Base Categories</TabsTrigger>
-                <TabsTrigger value="extra">Extra Categories</TabsTrigger>
+              <TabsList className="h-auto flex-wrap">
+                {parts.map((part) => (
+                  <TabsTrigger key={part.id} value={String(part.id)}>{part.name}</TabsTrigger>
+                ))}
               </TabsList>
-              {(['base', 'extra'] as const).map((kind) => {
-                const categories = kind === 'base' ? baseCategories : extraCategories;
-                const kindDraft = draft?.kind === kind ? draft : null;
+              {parts.map((part) => {
+                const categories = categoriesOf(part.id);
+                const kindDraft = draft?.partId === part.id ? draft : null;
                 const invalidDraft = kindDraft && !isUniqueName(categories, kindDraft.name);
-                const kindCopy = COPY[kind];
                 const isLoading = categories === undefined;
                 const isEmpty = (categories ?? []).length === 0 && !kindDraft;
 
                 return (
-                  <TabsContent key={kind} value={kind} className="mt-4 min-h-0 flex-1">
+                  <TabsContent key={part.id} value={String(part.id)} className="mt-4 min-h-0 flex-1">
                     <div className="space-y-4">
                       <div className="space-y-1">
                         <h2 className="font-heading text-[18px] font-semibold leading-[1.3]">
-                          {kindCopy.title}
+                          {`${part.name} categories`}
                         </h2>
                         <p className="text-xs font-semibold text-muted-foreground">
-                          {kindCopy.description}
+                          Group the dishes of this part for links, rules and planning.
                         </p>
                       </div>
                       <Separator />
@@ -328,11 +330,11 @@ export function CategoryManager() {
                           <div className="rounded-md border border-border px-3 py-3">
                             <div className="space-y-2">
                               <Input
-                                aria-label={kindCopy.inputLabel}
+                                aria-label={`New ${part.name} category name`}
                                 autoFocus
                                 value={kindDraft.name}
                                 onChange={(event) =>
-                                  setDraft({ kind, name: event.target.value })
+                                  setDraft({ partId: part.id, name: event.target.value })
                                 }
                                 onKeyDown={(event) => {
                                   if (event.key === 'Escape') {
@@ -373,7 +375,7 @@ export function CategoryManager() {
                             onClick={() => {
                               setRenameState(null);
                               setDeleteId(null);
-                              setDraft({ kind, name: '' });
+                              setDraft({ partId: part.id, name: '' });
                             }}
                           >
                             Add Category
@@ -400,6 +402,7 @@ export function CategoryManager() {
                 );
               })}
             </Tabs>
+            )}
           </div>
         </SheetContent>
       </Sheet>

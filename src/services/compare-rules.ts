@@ -1,5 +1,5 @@
 // Plans the week with two rule sets (same seed and pins) and reports which meals change.
-import type { LegacyPins } from './pins';
+import type { WeekPartPins } from '@/planner';
 import { linkRule, ownedSlot, PLAIN_OWNED_SLOTS, type LinkChange, type LinkParts, type OwnedRule, type OwnedRuleChanges, type RuleRecord } from '@/rules';
 import type { Comparison } from '@/assistant/types';
 import { diffPlans, type PlanningInput, type PlanProblem } from './plan-generation';
@@ -13,7 +13,7 @@ const problemKey = (p: PlanProblem) => `${p.ruleId ?? ''}|${p.day ?? ''}|${p.mea
 export async function compareRuleSets(
   input: PlanningInput,
   after: RuleRecord[],
-  opts: { seed: number; pins?: LegacyPins; touches?: (componentId: number) => boolean },
+  opts: { seed: number; pins?: WeekPartPins; touches?: (componentId: number) => boolean },
   run = runPlanning,
 ): Promise<Comparison> {
   const planOpts = { seed: opts.seed, pins: opts.pins };
@@ -21,7 +21,7 @@ export async function compareRuleSets(
   const next = await run({ ...input, rules: after }, planOpts);
 
   const names = new Map(input.library.map((c) => [c.id, c.name]));
-  const changes = diffPlans(before.plan, next.plan, names, opts.touches);
+  const changes = diffPlans(before.plan, next.plan, names, opts.touches, input.parts);
   const seen = new Set(before.problems.filter((p) => p.level === 'hard').map(problemKey));
   const newHardProblems = next.problems.filter((p) => p.level === 'hard' && !seen.has(problemKey(p)));
   return {

@@ -8,7 +8,6 @@
 // be planned on (`allowed_days`), the meals (`allowed_meals`) and whether it is planned automatically at all (`exclude`).
 import { STRENGTH_COST } from './levels';
 import { all, DAYS, MEALS, is, isLeaf, not, oneOf, type Day, type Matcher, type Meal } from '@/planner';
-import type { ComponentType } from '@/types/component';
 import { pluralNoun, singularNoun, whenParts } from './describe';
 import type { RuleRecord } from './record';
 
@@ -395,18 +394,20 @@ export const addableSlots = (ownerPart: number, links: readonly DishLink[], targ
 };
 
 /**
- * The days, meals and never-auto changes that make a dish's stored rules match `values`; only types that suit the
- * dish are offered. Links are not touched here: see `linkChanges`.
+ * The days, meals and never-auto changes that make the stored rules of a dish of `part` match `values`; only types
+ * that suit the dish are offered. `parts` are in meal order. Links are not touched here: see `linkChanges`.
+ * `storedMeals` says the dish owns a meals rule, which is then written whatever its part (see below).
  */
-export function ownedChanges(componentType: ComponentType, values: Omit<OwnedValues, 'links'>): OwnedRuleChanges {
+export function ownedChanges(part: number, parts: LinkParts, values: Omit<OwnedValues, 'links'>, { storedMeals = false }: { storedMeals?: boolean } = {}): OwnedRuleChanges {
   const { days, meals, neverAuto } = values;
   const changes: OwnedRuleChanges = {
     allowed_days: days.length ? (c) => dayRule(c, days) : null,
     exclude: neverAuto ? (c) => exclusionRule(c) : null,
   };
-  // Any dish may own a meals rule, but only bases are offered the setting. For the others a stored one is left
-  // alone. Allowing every meal is the same as no rule.
-  if (componentType === 'base') changes.allowed_meals = meals.length > 0 && meals.length < MEALS.length ? (c) => mealRule(c, meals) : null;
+  // Any dish may own a meals rule, but only dishes of the first part are offered the setting, and a dish that owns one
+  // (left by a move or a reorder of the parts), so it can be seen and cleared. For the others (and while the parts are
+  // not known) a stored one is left alone. Allowing every meal is the same as no rule.
+  if (storedMeals || (parts.length > 0 && part === parts[0].id)) changes.allowed_meals = meals.length > 0 && meals.length < MEALS.length ? (c) => mealRule(c, meals) : null;
   return changes;
 }
 

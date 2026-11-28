@@ -1,12 +1,13 @@
 // The rule case model: a situation written in code (dishes, stored-style rules, the outcome it must
 // produce). Cases cover the rule engine and the planner only; nothing here touches app UI code.
 import type { Justification, PartSlot, PlannerPart } from '@/planner';
-import type { LegacyPins } from '@/services/pins';
-import type { PlanSlot } from '@/types/plan';
+import type { LegacyPins } from '@/services/legacy-slots';
+import type { LegacyPlanSlot } from '@/types/plan';
 import type { RuleIssue, RuleRecord } from '@/rules';
 import type { DishWithPart } from '@/db/parts';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
+import type { TagGroupRecord } from '@/types/tags';
 
 export type CaseGroup = 'Pairings' | 'Days and meals' | 'Variety' | 'Locks and picks' | 'Extras';
 
@@ -15,6 +16,8 @@ export interface CaseLibrary {
   parts: PlannerPart[];
   dishes: DishWithPart[];
   categories: CategoryRecord[];
+  /** Tag groups a library with its own parts names its dishes' tags by; absent on the converted test library. */
+  tagGroups?: TagGroupRecord[];
   dish(name: string): ComponentRecord;
   category(name: string): CategoryRecord;
 }
@@ -30,7 +33,7 @@ export type CaseSuppressed = Omit<Justification, 'suppressed'> & {
 /** The planned weeks of one case: one entry per seed. */
 export interface CaseWeeks {
   /** Meals in today's shape, for a converted library. Empty weeks (one per seed) on a library with its own parts. */
-  weeks: PlanSlot[][];
+  weeks: LegacyPlanSlot[][];
   /** Meals by part, for a library with its own parts: one entry per seed. Absent on a converted library. */
   parts?: PartSlot[][];
   /** The hard problems each week was left with. */
@@ -53,7 +56,7 @@ export interface PlanExpectation {
   /** The index (0 for seed 1) of the first week this expectation fails in, when it can tell. */
   failingSeed?(w: CaseWeeks, ctx: { baseline(): CaseWeeks }): number | undefined;
   /** Meals the expectation looks at, marked in the sample week. */
-  highlights?(slot: PlanSlot, lib: CaseLibrary): boolean;
+  highlights?(slot: LegacyPlanSlot, lib: CaseLibrary): boolean;
 }
 
 export interface PlanCase {
@@ -73,6 +76,8 @@ export interface PlanCase {
   given?(lib: CaseLibrary): CaseRule[];
   /** Default rules (by `default_key`) the case is about, taken away with its own rules; `cap:curry` and `cap:subzi` name the caps. */
   without?: string[];
+  /** Defaults and caps (named as in `without`) missing from the stored rules in every run, as when the user deleted them. Not part of the subject. */
+  absent?: string[];
   /** Leave out the default rules. */
   defaults?: false;
   pins?: LegacyPins;
@@ -103,5 +108,5 @@ export interface CaseResult {
   expectations: { says: string; pass: boolean; got: string }[];
   /** The seed the sample week was planned with: the first failing seed, else 1. */
   sampleSeed: number;
-  sampleWeek?: { slot: PlanSlot | PartSlot; text: string; highlight: boolean }[];
+  sampleWeek?: { slot: LegacyPlanSlot | PartSlot; text: string; highlight: boolean }[];
 }

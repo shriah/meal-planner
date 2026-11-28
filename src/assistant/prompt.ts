@@ -1,8 +1,18 @@
 // The system prompt (a constant, never built from user text), the injection-safe data wrapper,
 // and a cheap off-topic shortcut.
-import { CONDITION_FIELDS, TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
+import { TEMPLATE_FORMS, TEMPLATE_GROUPS, TEMPLATES } from '@/rules';
+import type { FieldKey } from '@/planner';
+
 import { TOOL_DECLARATIONS } from './tools';
 import type { Slice } from './retrieve';
+
+/**
+ * Fields the assistant may match on. Not the rule editor's `CONDITION_FIELDS`: the assistant's summary names tag groups
+ * and values but not their ids, so it cannot yet write a `tags` leaf, and keeps the old tag fields.
+ */
+const ASSISTANT_MATCH_FIELDS = [
+  'part', 'id', 'category', 'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags', 'frequency',
+] as const satisfies readonly FieldKey[];
 
 export const REFUSAL = 'I can only help with your rules, dishes and meal plans here; ask me about those.';
 
@@ -46,11 +56,13 @@ After a successful propose_rule, call simulate_with_rule once with the same rule
 Pairings: a meal is made of parts in order (summary.parts); it holds a dish of the first part, and a dish of a later part only when a rule or a link asks for it. When asked what goes with a dish (for example "what goes with Idli?"):
 - Suggest a few dishes of the other parts, naming first the ones already in the library (from the context or one search_dishes call), then well-known ones that are missing.
 - Links are drafted by part with links: each entry names one part (by name or id from summary.parts) and some of its dishes or categories, with an optional strength ("usually" when the user wants it most of the time). Each entry is one link; two entries make two links.
-- A higher dish decides and a lower one follows. A link to a part above the dish's own is stored as "served with": the dish is added whenever one of them is in the meal ("Papad goes with Sambar" from Papad). A link to a part below is stored as "comes with": the dish brings one of them along ("Idiyappam comes with Kerala Stew" from Idiyappam). Either way, draft it on the dish the user names; the tool picks the direction.
+- Draft a pairing on the dish the user names, with a links entry for the part of each dish it goes with; the tool picks the direction from the parts. It is stored either as "served with" (the dish is added whenever one of them is in the meal) or as "comes with" (the dish brings one of them along). "Papad goes with Sambar" is drafted from Papad with a link to Sambar; "Idiyappam comes with Kerala Stew" from Idiyappam with a link to Kerala Stew.
 - To link a dish that is not in the library yet, call propose_dish with links: the draft adds the dish and its links together. To link a dish already in the library, call propose_pairing with the dish and links: the user reviews it in that dish's form. The first-part dishes it is already served with are kept.
 - A dish of the first part is never linked to its own part. A dish links to its own part only where a meal may hold two of it.
 - In a plan, the pairedWith "how" text says which dish brought which. A link can wait for another dish ("Rice comes with Papad when the curry is Sambar"); you cannot draft those, but saving a pairing keeps them, and the "how" text names the condition.
-- A part capped by an "At most one … per meal" rule holds one dish (today the curry and the subzi): do not pair two of its dishes "always" with the same dish.
+- A part capped by an "At most one … per meal" rule holds one dish (summary.parts marks them capped): do not pair two of its dishes "always" with the same dish.
+
+New dishes: propose_dish takes the dish's part by name from summary.parts, and optionally a category of that part (listed under it) and tags by group and value names from summary.tagGroups; a group that is not multiple takes one value. Never invent a part, category or tag.
 
 Strength: "never" or "no" means strength "must"; "try" or "prefer" means strength "prefer". If the request is ambiguous, ask ONE short question before drafting.
 
@@ -60,7 +72,7 @@ ${toolLines}
 Rule drafts use only these templates. In propose_rule and simulate_with_rule, spec is JSON text of { template, params }, like the examples below. A "?" marks an optional param.
 ${templateLines}
 
-A match (or when/with) param is a matcher: a leaf { field, op, value } (ops eq, neq, in for single values; has, hasAny, hasAll for tag lists) or { all: [...] }, { any: [...] }, { not: matcher }. Match fields: ${CONDITION_FIELDS.join(', ')}. Never put day or meal in a match; use scope for days and meals. Use dish ids from search_dishes, never guess them. A meal is made of parts: take part and category ids from summary.parts in the context (a part's categories are listed under it), and match a part with { field: "part", op: "eq", value: <part id> } or a category with { field: "category", ... }. Never use componentType, role, base_category_id, extra_category_id or curry_category. The parts and skip params take part ids from summary.parts too.
+A match (or when/with) param is a matcher: a leaf { field, op, value } (ops eq, neq, in for single values; has, hasAny, hasAll for tag lists) or { all: [...] }, { any: [...] }, { not: matcher }. Match fields: ${ASSISTANT_MATCH_FIELDS.join(', ')}. Never put day or meal in a match; use scope for days and meals. Use dish ids from search_dishes, never guess them. A meal is made of parts: take part and category ids from summary.parts in the context (a part's categories are listed under it), and match a part with { field: "part", op: "eq", value: <part id> } or a category with { field: "category", ... }. Never use componentType, role, base_category_id, extra_category_id or curry_category. The parts and skip params take part ids from summary.parts too.
 EXAMPLE: ${EXAMPLE}
 
 scope is optional and strict: { days?: [...], meals?: [...] } with lowercase values (monday..sunday; breakfast, lunch, dinner) and no other keys. Leave it out for every day and meal.

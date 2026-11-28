@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { is, TRUE } from '@/planner';
-import type { LegacyPins } from '@/services/pins';
+import { is, TRUE, type WeekPartPins } from '@/planner';
 import type { RuleSpecInput } from '@/rules';
 import { planFromData, type PlanningInput, type PlanningOptions } from '@/services/plan-generation';
 import type { ComponentRecord } from '@/types/component';
@@ -18,9 +17,10 @@ const exclude = (match: unknown) => ({ template: 'exclude', params: { match } })
 describe('makeCompare', () => {
   it('moves an excluded dish out and flags the changed slots as touched by the rule', async () => {
     const c = await makeCompare(data, undefined, run)(exclude(is('id', 2)), 'No paneer');
-    const paneerBefore = c.before.slots.filter((s) => s.curry_id === 2 || s.subzi_id === 2).length;
-    expect(paneerBefore).toBeGreaterThan(0);
-    expect(c.after.slots.some((s) => s.curry_id === 2 || s.subzi_id === 2)).toBe(false);
+    // Paneer (2) in the Curry (2) or Subzi (3) part.
+    const hasPaneer = (s: (typeof c.before.slots)[number]) => s.parts[2].includes(2) || s.parts[3].includes(2);
+    expect(c.before.slots.filter(hasPaneer).length).toBeGreaterThan(0);
+    expect(c.after.slots.some(hasPaneer)).toBe(false);
     expect(c.changes.length).toBeGreaterThan(0);
     const removed = c.changes.filter((x) => x.before.includes('Paneer') && !x.after.includes('Paneer'));
     expect(removed.length).toBeGreaterThan(0);
@@ -46,7 +46,7 @@ describe('makeCompare', () => {
   it('runs both plans with the same seed and pins, and the draft only in the second', async () => {
     const calls: { input: PlanningInput; opts: PlanningOptions }[] = [];
     const spy = async (input: PlanningInput, opts: PlanningOptions) => { calls.push({ input, opts }); return planFromData(input, opts); };
-    const pins: LegacyPins = { 'monday-lunch': { base_id: 1 } };
+    const pins: WeekPartPins = { 'monday-lunch': { 1: [1] } };
     await makeCompare(data, pins, spy)(exclude(is('id', 2)), 'No paneer');
     expect(calls).toHaveLength(2);
     expect(calls[0].opts).toEqual({ seed: COMPARE_SEED, pins });

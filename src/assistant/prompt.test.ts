@@ -5,7 +5,7 @@ import { looksOffTopic, REFUSAL, SYSTEM_PROMPT, wrapData } from './prompt';
 import type { Slice } from './retrieve';
 
 const slice = (mentionsAnything: boolean, parts: Slice['summary']['parts'] = []): Slice =>
-  ({ dishes: [], rules: [], summary: { categories: [], dishCount: 0, ruleCount: 0, templates: [], parts }, mentionsAnything });
+  ({ dishes: [], rules: [], summary: { categories: [], tagGroups: [], dishCount: 0, ruleCount: 0, templates: [], parts }, mentionsAnything });
 
 describe('wrapData', () => {
   it('keeps exactly one closing tag even when the value contains one', () => {
@@ -41,9 +41,9 @@ describe('looksOffTopic', () => {
   });
   it('is false on a part or category name of the library (Main, Side, Dessert)', () => {
     const parts = [
-      { id: 10, name: 'Main', categories: [] },
-      { id: 11, name: 'Side', categories: [{ id: 20, name: 'Cold-drinks' }] },
-      { id: 12, name: 'Dessert', categories: [] },
+      { id: 10, name: 'Main', capped: false, categories: [] },
+      { id: 11, name: 'Side', capped: false, categories: [{ id: 20, name: 'Cold-drinks' }] },
+      { id: 12, name: 'Dessert', capped: false, categories: [] },
     ];
     expect(looksOffTopic('no dessert on weekdays', slice(false))).toBe(true);
     expect(looksOffTopic('no dessert on weekdays', slice(false, parts))).toBe(false);

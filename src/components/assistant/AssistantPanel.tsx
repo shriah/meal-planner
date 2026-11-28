@@ -10,6 +10,8 @@ import type { AssistantData } from '@/assistant/retrieve'
 import type { AssistantEffect } from '@/assistant/types'
 import { loadPlanningInput } from '@/services/planning'
 import { pinsFromLocks } from '@/services/pins'
+import { getTagGroups } from '@/services/parts-db'
+import type { PartRecord } from '@/types/part'
 import { usePlanStore } from '@/stores/plan-store'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -37,6 +39,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
   const [text, setText] = useState('')
   const [running, setRunning] = useState(false)
   const [names, setNames] = useState<Map<number, string>>(() => new Map())
+  const [parts, setParts] = useState<PartRecord[]>([])
   const [review, setReview] = useState<Review | null>(null)
 
   // Text-only turns of this open panel; dropped when the panel closes.
@@ -66,13 +69,14 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
     let reply = ''
     let finished = false
     try {
-      const input = await loadPlanningInput()
+      const [input, tagGroups] = await Promise.all([loadPlanningInput(), getTagGroups()])
       // Opened straight on /rules, nothing has loaded the plan yet; the tools need it.
       if (!usePlanStore.getState().hydrated) await usePlanStore.getState().initFromDB()
       const { plan, locks } = usePlanStore.getState()
-      const data: AssistantData = plan ? { ...input, plan } : input
+      const data: AssistantData = { ...input, tagGroups, ...(plan ? { plan } : {}) }
       setNames(new Map(input.library.map((c) => [c.id, c.name])))
-      const compare = makeCompare(data, plan ? pinsFromLocks(plan, locks) : undefined)
+      setParts(input.parts)
+      const compare = makeCompare(data, plan ? pinsFromLocks(plan, locks, input.library, input.parts).pins : undefined)
       const events = runAssistant(
         { message, history: history.current, data, apiKey, signal: controller.signal },
         { gemini, limiter: limiter.current, compare },
@@ -181,7 +185,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
                     </Button>
                   </div>
                 )}
-                {effect.kind === 'comparison' && <ComparisonView comparison={effect.comparison} names={names} />}
+                {effect.kind === 'comparison' && <ComparisonView comparison={effect.comparison} names={names} parts={parts} />}
               </div>
             ))}
           </div>
