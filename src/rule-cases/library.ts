@@ -16,6 +16,8 @@ const cat = (id: number, kind: CategoryRecord['kind'], name: string): CategoryRe
 // The converted parts, ids 1 to 4 in meal order, and the lookup the Stage 1 converter would build for this library.
 const PART_KEYS = ['base', 'curry', 'subzi', 'extra'] as const;
 const PART_ID = { base: 1, curry: 2, subzi: 3, extra: 4 };
+/** The id of each converted part in CASE_PARTS. */
+export const CASE_PART_ID: Readonly<typeof PART_ID> = PART_ID;
 export const CASE_PARTS: PlannerPart[] = PART_KEYS.map((k) => ({
   id: PART_ID[k], name: CONVERTED_PARTS[k].name, varied: CONVERTED_PARTS[k].varied, legacy: k,
 }));

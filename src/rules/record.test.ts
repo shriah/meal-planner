@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { all, is, matcherFields, not, oneOf, type Constraint, type Matcher } from '@/planner';
-import { cappedParts, compileRules, missingReferences, ruleLevel, type KnownIds, type RuleRecord } from './record';
+import { cappedParts, compileRules, missingReferences, oldDishField, ruleLevel, type KnownIds, type RuleRecord } from './record';
 import { RuleSpecSchema } from './templates';
 import { capRules, defaultRules } from './defaults';
 import { linkRule } from './owned';
@@ -31,7 +31,7 @@ describe('compileRules', () => {
 
   it('skips and reports rules that refer to deleted components or categories', () => {
     const { constraints, issues } = compileRules([
-      rule(1, { template: 'require_with', params: { when: is('base_category_id', 99), components: [3], categories: [30] } }),
+      rule(1, { template: 'require_with', params: { when: is('category', 99), components: [3], categories: [30] } }),
     ], known, TEST_RULE_PARTS);
     expect(constraints).toEqual([]);
     expect(issues[0].message).toBe('refers to component #3, category #99, which no longer exists');
@@ -316,6 +316,31 @@ describe('compiled rules are about parts', () => {
     const category = rule(3, { template: 'limit', params: { match: is('base_category_id', 10), per: 'meal', max: 1, strength: 'must' } });
     expect(compileRules([category], known, noLegacy).issues).toHaveLength(1);
     expect(compileRules([old], known, TEST_RULE_PARTS).issues).toEqual([]);
+  });
+});
+
+describe('a stored rule left on a field dishes no longer have', () => {
+  // v24 and v27 leave a rule they cannot rewrite as it was; dishes have no old category or tag fields since v28.
+  const leaves: [string, Matcher][] = [
+    ['base_category_id', is('base_category_id', 10)], ['extra_category_id', is('extra_category_id', 30)],
+    ['curry_category', is('curry_category', 'lentil')], ['dietary_tags', is('dietary_tags', 'veg')],
+    ['protein_tag', { field: 'protein_tag', op: 'neq', value: 'fish' }], ['regional_tags', is('regional_tags', 'south-indian')],
+    ['occasion_tags', not(is('occasion_tags', 'fasting'))],
+  ];
+
+  it.each(leaves)('is skipped and named, never planned to match nothing: %s', (field, match) => {
+    const old = rule(1, { template: 'require', params: { match: all(is('part', 2), match), min: 1, strength: 'must' } });
+    const byTag = rule(2, { template: 'require', params: { match: is('tags', '1:1'), min: 1, strength: 'must' } });
+    const { constraints, issues } = compileRules([old, byTag], known, TEST_RULE_PARTS);
+    expect(constraints.map((c) => c.ruleId)).toEqual([2]);
+    expect(issues).toEqual([{ ruleId: 1, name: 'Rule 1', message: expect.stringContaining('which dishes no longer have') }]);
+    expect(oldDishField(old.spec)).toBe(field);
+  });
+
+  it('is found in a link\'s condition too, and a rule on parts, categories and tags names none', () => {
+    const link = { template: 'require_with', params: { when: is('protein_tag', 'fish'), components: [1], categories: [] } };
+    expect(oldDishField(link)).toBe('protein_tag');
+    expect(oldDishField({ template: 'exclude', params: { match: all(is('part', 2), is('category', 10), is('tags', '2:1')) } })).toBeUndefined();
   });
 });
 

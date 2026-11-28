@@ -156,7 +156,7 @@ describe('Phase 14 category services', () => {
       created_at: new Date().toISOString(),
       spec: {
         template: 'require_with',
-        params: { when: is('base_category_id', breadId), categories: [condimentId], scope: { days: ['friday'], meals: ['dinner'] } },
+        params: { when: is('category', breadId), categories: [condimentId], scope: { days: ['friday'], meals: ['dinner'] } },
       },
     });
 

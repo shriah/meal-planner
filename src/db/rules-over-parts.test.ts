@@ -7,11 +7,10 @@ import {
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
-import type { LegacyWeeklyPlan } from '@/types/plan';
-import { toLegacySlot } from '@/services/legacy-slots';
+import type { PartSlot } from '@/planner';
 import { planFromData } from '@/services/plan-generation';
 import * as legacy from './legacy-rules';
-import { convertRuleSpec, curryTypesNamed, type ConvertRulesContext } from './rules-over-parts';
+import { convertRuleSpec, convertTagFields, curryTypesNamed, type ConvertRulesContext } from './rules-over-parts';
 import stage2 from './__fixtures__/stage2-week.json';
 
 // Part ids unlike their positions, so a position never passes for an id.
@@ -220,10 +219,23 @@ describe('converted rules plan as Stage 2 planned the old ones', () => {
     for (const r of rules) expect(describeSpec(RuleSpecSchema.parse(r.spec), names), r.name).toBe(RETOLD[r.id] ?? (stage2.descriptions as Record<string, string>)[r.id]);
   });
 
+  // v27 then rewrites the old tag leaves to tags (the fixture's tag groups are 1 to 4 in group order).
+  const tagRules = rules.map((r) => {
+    const out = convertTagFields(r.spec, { dietary: 1, protein: 2, regional: 3, occasion: 4 });
+    if ('skipped' in out) throw new Error(`${r.name}: ${out.skipped}`);
+    return 'spec' in out ? { ...r, spec: out.spec as RuleSpec } : r;
+  });
+  /** A planned meal as Stage 2 stored it: one base, curry and subzi, many extras. */
+  const stage2Slot = ({ day, meal_slot, parts: p }: PartSlot) => ({
+    day, meal_slot, base_id: p[1][0], ...(p[2]?.length ? { curry_id: p[2][0] } : {}), ...(p[3]?.length ? { subzi_id: p[3][0] } : {}),
+    extra_ids: [...(p[4] ?? [])],
+  });
+
   it.each([1, 2, 3])('seed %i gives the same week', (seed) => {
-    const out = planFromData({ library, categories, rules, parts }, { seed, timeLimitMs: Infinity });
+    const out = planFromData({ library, categories, rules: tagRules, parts }, { seed, timeLimitMs: Infinity });
     expect(out.ruleIssues).toEqual([]);
-    // The fixture holds Stage 2's legacy weeks.
-    expect(out.plan.slots.map((s) => toLegacySlot(s, fixtureCtx.legacy))).toEqual((stage2.weeks as LegacyWeeklyPlan['slots'][])[seed - 1]);
+    // The fixture holds Stage 2's weeks, one dish in Base, Curry and Subzi.
+    for (const s of out.plan.slots) for (const part of [1, 2, 3]) expect(s.parts[part]?.length ?? 0).toBeLessThanOrEqual(1);
+    expect(out.plan.slots.map(stage2Slot)).toEqual(stage2.weeks[seed - 1]);
   });
 });

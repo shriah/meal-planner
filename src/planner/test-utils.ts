@@ -1,5 +1,6 @@
 // Small builders shared by planner tests. Tests may name today's four parts (base, curry, subzi, extras):
 // they are TEST_PARTS, the converted library's parts.
+import { DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS } from '@/types/component';
 import type { CountConstraint } from './constraints';
 import { is, type Matcher } from './matcher';
 import type { ComponentLike, Day, Meal, PartSlot, PlannerPart, Pins, PlanState, Role, SlotState } from './types';
@@ -20,18 +21,50 @@ export const PART_OF_TYPE: Record<Role, number> = { base: 1, curry: 2, subzi: 3,
  */
 export const placedIn = (type: Role): Matcher => is('part', PART_OF_TYPE[type]);
 
+/** The four converted tag groups' ids in test libraries, and their values (value id k is the k-th of the list). */
+const TEST_TAG_GROUPS = {
+  dietary: { id: 1, values: DIETARY_TAGS },
+  protein: { id: 2, values: PROTEIN_TAGS },
+  regional: { id: 3, values: REGIONAL_TAGS },
+  occasion: { id: 4, values: OCCASION_TAGS },
+} as const;
+type TestTagGroup = keyof typeof TEST_TAG_GROUPS;
+type TestTagValue<G extends TestTagGroup> = (typeof TEST_TAG_GROUPS)[G]['values'][number];
+
+/** A test tag as a `tags` value: `tag('protein', 'fish')` is `"2:1"`. */
+export function tag<G extends TestTagGroup>(group: G, value: TestTagValue<G>): string {
+  const { id, values } = TEST_TAG_GROUPS[group];
+  return `${id}:${(values as readonly string[]).indexOf(value) + 1}`;
+}
+
+/** Matches a dish with the test tag: `hasTag('protein', 'fish')`. */
+export const hasTag = <G extends TestTagGroup>(group: G, value: TestTagValue<G>): Matcher => is('tags', tag(group, value));
+
+/** Whether a dish has the test tag. */
+export function dishHasTag<G extends TestTagGroup>(c: Pick<ComponentLike, 'tags'>, group: G, value: TestTagValue<G>): boolean {
+  const [g, v] = tag(group, value).split(':').map(Number);
+  return c.tags?.[g]?.includes(v) ?? false;
+}
+
+/** A dish's `tags` from test tag names: by default veg and pan-indian, with any group given replacing its default. */
+export function tagsOf(t: { [G in TestTagGroup]?: readonly TestTagValue<G>[] } = {}): Record<number, number[]> {
+  const chosen = { dietary: ['veg'], protein: [], regional: ['pan-indian'], occasion: [], ...t } as Record<TestTagGroup, readonly string[]>;
+  return Object.fromEntries((Object.keys(TEST_TAG_GROUPS) as TestTagGroup[]).map((g) => {
+    const { id, values } = TEST_TAG_GROUPS[g];
+    return [id, chosen[g].map((v) => (values as readonly string[]).indexOf(v) + 1)];
+  }));
+}
+
 let nextId = 1;
 
-export function component(componentType: Role, overrides: Partial<ComponentLike> = {}): ComponentLike {
+/** A dish of the TEST_PARTS part of `type`, tagged veg and pan-indian unless `overrides` give it other `tags`. */
+export function component(type: Role, overrides: Partial<ComponentLike> = {}): ComponentLike {
   const id = overrides.id ?? nextId++;
   return {
     id,
-    name: `${componentType} ${id}`,
-    componentType,
-    part_id: PART_OF_TYPE[componentType],
-    dietary_tags: ['veg'],
-    regional_tags: ['pan-indian'],
-    occasion_tags: [],
+    name: `${type} ${id}`,
+    part_id: PART_OF_TYPE[type],
+    tags: tagsOf(),
     ...overrides,
   };
 }

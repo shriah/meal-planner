@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Constraint, CountConstraint, PairConstraint, PreferConstraint } from './constraints';
 import { all, is, oneOf, type Matcher } from './matcher';
 import { bringsWith, capped, compareScore, compileModel as compileBare, explain, freePickLimited, mealBrings, mealHasConditional, score, slotPairs, UNKNOWN_COMPONENT } from './scorer';
-import { capConstraints, component, PART_OF_TYPE, placedIn, planOf, slotOf, TEST_PARTS, type LegacyMeal } from './test-utils';
+import { capConstraints, component, hasTag, PART_OF_TYPE, placedIn, tagsOf, planOf, slotOf, TEST_PARTS, type LegacyMeal } from './test-utils';
 import { slotIndex, type Day, type Meal, type PlanState } from './types';
 
 // Every model here is built as a library's would be: over TEST_PARTS, with its stored curry and subzi caps after
@@ -11,8 +11,8 @@ const compileModel = (library: Parameters<typeof compileBare>[0], constraints: r
   compileBare(library, [...constraints, ...capConstraints()], TEST_PARTS);
 
 const rice = component('base', { id: 1, name: 'Rice' });
-const dal = component('curry', { id: 2, name: 'Dal', protein_tag: 'dal' });
-const fish = component('curry', { id: 3, name: 'Fish Curry', protein_tag: 'fish', dietary_tags: ['non-veg'] });
+const dal = component('curry', { id: 2, name: 'Dal', tags: tagsOf({ protein: ['dal'] }) });
+const fish = component('curry', { id: 3, name: 'Fish Curry', tags: tagsOf({ protein: ['fish'], dietary: ['non-veg'] }) });
 const raita = component('extra', { id: 4, name: 'Raita' });
 const library = [rice, dal, fish, raita];
 
@@ -29,7 +29,7 @@ const run = (constraints: Constraint[], plan: PlanState) => score(compileModel(l
 describe('scorer', () => {
   it('counts per slot and justifies the violating slot', () => {
     const r = run(
-      [count({ id: 'no-fish', label: 'No fish', select: is('protein_tag', 'fish'), bounds: { hardMax: 0 } })],
+      [count({ id: 'no-fish', label: 'No fish', select: hasTag('protein', 'fish'), bounds: { hardMax: 0 } })],
       planWith([['friday', 'lunch', { base: 1, curry: 3 }], ['monday', 'lunch', { base: 1, curry: 2 }]]),
     );
     expect(r.hard).toBe(1);
@@ -39,7 +39,7 @@ describe('scorer', () => {
   });
 
   it('applies minimum bounds to empty groups too (weekly minimum)', () => {
-    const r = run([count({ select: is('protein_tag', 'dal'), groupBy: 'plan', bounds: { hardMin: 2 } })], planWith([['monday', 'lunch', { base: 1, curry: 2 }]]));
+    const r = run([count({ select: hasTag('protein', 'dal'), groupBy: 'plan', bounds: { hardMin: 2 } })], planWith([['monday', 'lunch', { base: 1, curry: 2 }]]));
     expect(r.hard).toBe(1);
     expect(r.justifications[0]).toMatchObject({ actual: 1, bound: { kind: 'hardMin', value: 2 }, units: 1 });
   });
@@ -55,7 +55,7 @@ describe('scorer', () => {
 
   it('evaluates a group only when its trigger exists in the same time group', () => {
     const needRaitaWithFish = count({
-      select: placedIn('extra'), groupBy: 'slot', when: { exists: is('protein_tag', 'fish') }, bounds: { hardMin: 1 },
+      select: placedIn('extra'), groupBy: 'slot', when: { exists: hasTag('protein', 'fish') }, bounds: { hardMin: 1 },
     });
     const r = run([needRaitaWithFish], planWith([
       ['friday', 'lunch', { base: 1, curry: 3 }],
@@ -67,7 +67,7 @@ describe('scorer', () => {
   });
 
   it('only evaluates scoped groups', () => {
-    const fridayLunchNeedsFish = count({ select: is('protein_tag', 'fish'), scope: { days: ['friday'], meals: ['lunch'] }, bounds: { hardMin: 1 } });
+    const fridayLunchNeedsFish = count({ select: hasTag('protein', 'fish'), scope: { days: ['friday'], meals: ['lunch'] }, bounds: { hardMin: 1 } });
     const r = run([fridayLunchNeedsFish], planWith([['friday', 'lunch', { base: 1, curry: 2 }]]));
     expect(r.hard).toBe(1);
     expect(r.justifications[0].group).toEqual({ day: 'friday', meal: 'lunch' });
@@ -75,8 +75,8 @@ describe('scorer', () => {
 
   it('charges soft costs outside soft bounds and applies severity to hard units', () => {
     const r = run([
-      count({ id: 'soft', select: all(placedIn('curry'), is('protein_tag', 'dal')), groupBy: 'plan', bounds: { softMax: 0 }, costs: { max: 5 } }),
-      count({ id: 'hard', select: is('protein_tag', 'dal'), groupBy: 'plan', bounds: { hardMax: 0 }, severity: 4 }),
+      count({ id: 'soft', select: all(placedIn('curry'), hasTag('protein', 'dal')), groupBy: 'plan', bounds: { softMax: 0 }, costs: { max: 5 } }),
+      count({ id: 'hard', select: hasTag('protein', 'dal'), groupBy: 'plan', bounds: { hardMax: 0 }, severity: 4 }),
       { kind: 'prefer', id: 'p', label: 'Extras cost', origin: 'rule', select: placedIn('extra'), weight: 2 },
     ], planWith([['monday', 'lunch', { base: 1, curry: 2, extras: [4] }]]));
     expect(r).toMatchObject({ hard: 4, soft: 5 + 2 });
@@ -489,11 +489,11 @@ describe('pairs that wait for a curry or subzi in the meal', () => {
     const curd = component('extra', { id: 7, name: 'Curd' });
     const libWithCurd = [...lib, curd];
     const blind = { ignoreConditional: true };
-    const extrasCap = count({ id: 'cap', select: is('componentType', 'extra'), bounds: { hardMax: 1 } });
+    const extrasCap = count({ id: 'cap', select: placedIn('extra'), bounds: { hardMax: 1 } });
     const noPapad = count({ id: 'no-papad', select: is('id', 6), groupBy: 'plan', bounds: { hardMax: 0 } });
-    const papadTriggers = count({ id: 'with-papad', select: is('componentType', 'curry'), when: { exists: is('id', 6) }, bounds: { hardMax: 0 } });
-    const avoidExtras: PreferConstraint = { kind: 'prefer', id: 'avoid-extras', label: 'Avoid extras', origin: 'rule', select: is('componentType', 'extra'), weight: 2 };
-    const subziAtLunch = count({ id: 'subzi', select: is('componentType', 'subzi'), scope: { days: ['monday'], meals: ['lunch'] }, bounds: { hardMin: 1 } });
+    const papadTriggers = count({ id: 'with-papad', select: placedIn('curry'), when: { exists: is('id', 6) }, bounds: { hardMax: 0 } });
+    const avoidExtras: PreferConstraint = { kind: 'prefer', id: 'avoid-extras', label: 'Avoid extras', origin: 'rule', select: placedIn('extra'), weight: 2 };
+    const subziAtLunch = count({ id: 'subzi', select: placedIn('subzi'), scope: { days: ['monday'], meals: ['lunch'] }, bounds: { hardMin: 1 } });
 
     it('ignoreConditional leaves a conditionally brought side out of every count', () => {
       const m = compileModel(libWithCurd, [pair(6, { strength: 'prefer', inMeal: [curryIs(2)] }), extrasCap, noPapad, papadTriggers, avoidExtras]);

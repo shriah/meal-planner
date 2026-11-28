@@ -1,6 +1,5 @@
 // Local, no-LLM retrieval: picks the small slice of the user's data relevant to a chat message.
 import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
-import { convertedPartIds } from '@/rules/legacy-parts';
 import { dishesWithParts } from '@/db/parts';
 import type { PlanningInput } from '@/services/plan-generation';
 import type { ComponentRecord } from '@/types/component';
@@ -60,8 +59,7 @@ function matchLibrary(message: string, data: AssistantData) {
     if (contains(text, name)) return 3;
     if (words(name).some((w) => messageWords.has(w))) return 2;
     if (data.tagGroups.some((g) => (c.tags?.[g.id] ?? []).some((v) => namedInText.has(`${g.id}:${v}`)))) return 1;
-    const cats = [c.category_id, c.base_category_id, c.extra_category_id];
-    return cats.some((cat) => cat != null && categoryIds.has(cat)) ? 1 : 0;
+    return c.category_id != null && categoryIds.has(c.category_id) ? 1 : 0;
   };
   const matched = data.library
     .map((c) => ({ c, s: score(c) }))
@@ -86,8 +84,8 @@ const partName = (data: AssistantData, partId: number | undefined): string =>
 
 function partsSummary(data: AssistantData): Slice['summary']['parts'] {
   const sorted = [...data.parts].sort((a, b) => a.position - b.position);
-  const legacy = convertedPartIds(sorted);
-  const capped = cappedParts(data.rules, { list: sorted, ...(legacy && { legacy }) });
+  // Every stored cap names its part (v24 rewrote the ones that named a type).
+  const capped = cappedParts(data.rules, { list: sorted });
   return sorted
     .map((p) => ({
       id: p.id,

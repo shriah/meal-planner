@@ -3,7 +3,7 @@ import { is } from '@/planner';
 import { allowedMealsOf } from './meals';
 import { mealRule } from './owned';
 
-const dish = { id: 7, name: 'Poori', componentType: 'base' as const, dietary_tags: [], regional_tags: [], occasion_tags: [] };
+const dish = { id: 7, name: 'Poori', part_id: 1, tags: {} };
 const rule = (spec: object, enabled = true) => ({ spec, enabled }) as never;
 const meals = (m: string[], extra: object = {}, match = is('id', 7)) =>
   rule({ template: 'allowed_meals', params: { match, meals: m, strength: 'must', ...extra } });
@@ -15,7 +15,7 @@ describe('allowedMealsOf', () => {
 
   it('uses the dish\'s own rule and any other rule whose match covers it', () => {
     expect(allowedMealsOf(dish, [rule(mealRule(dish, ['breakfast', 'lunch']).spec)])).toEqual(['breakfast', 'lunch']);
-    expect(allowedMealsOf(dish, [meals(['breakfast', 'dinner'], {}, is('componentType', 'base'))])).toEqual(['breakfast', 'dinner']);
+    expect(allowedMealsOf(dish, [meals(['breakfast', 'dinner'], {}, is('part', 1))])).toEqual(['breakfast', 'dinner']);
   });
 
   it('intersects several rules', () => {

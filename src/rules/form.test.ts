@@ -63,13 +63,16 @@ describe('rule forms', () => {
   });
 
   it('previews which components a condition matches', () => {
+    // Part 2 is Curry and part 4 Extras; tag group 2 is Protein, where 1 is fish and 6 dal.
     const lib = [
-      { id: 1, name: 'Fish Curry', componentType: 'curry', protein_tag: 'fish', dietary_tags: ['non-veg'], regional_tags: [], occasion_tags: [] },
-      { id: 2, name: 'Fish Fry', componentType: 'extra', protein_tag: 'fish', dietary_tags: ['non-veg'], regional_tags: [], occasion_tags: [] },
-      { id: 3, name: 'Dal', componentType: 'curry', protein_tag: 'dal', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [] },
+      { id: 1, name: 'Fish Curry', part_id: 2, tags: { 2: [1] } },
+      { id: 2, name: 'Fish Fry', part_id: 4, tags: { 2: [1] } },
+      { id: 3, name: 'Dal', part_id: 2, tags: { 2: [6] } },
     ] satisfies StoredDish[];
-    expect(previewMatches(all(is('componentType', 'curry'), is('protein_tag', 'fish')), lib).map((c) => c.name)).toEqual(['Fish Curry']);
-    expect(previewMatches(is('role', 'extra'), lib).map((c) => c.name)).toEqual(['Fish Fry']);
+    expect(previewMatches(all(is('part', 2), is('tags', '2:1')), lib).map((c) => c.name)).toEqual(['Fish Curry']);
+    expect(previewMatches(is('part', 4), lib).map((c) => c.name)).toEqual(['Fish Fry']);
+    // A stored rule's old field matches no dish: dishes no longer have it.
+    expect(previewMatches(is('protein_tag', 'fish'), lib)).toEqual([]);
   });
 
   describe('a new rule on the converted parts', () => {

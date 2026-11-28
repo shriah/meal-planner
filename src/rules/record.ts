@@ -1,5 +1,5 @@
 // Stored rules and their compilation into planner constraints.
-import { cappedPart, isLeaf, matcherFields, type Bounds, type Constraint, type CountConstraint, type Matcher, type RuleLevel } from '@/planner';
+import { cappedPart, FIELDS, isLeaf, matcherFields, type Bounds, type Constraint, type CountConstraint, type Matcher, type RuleLevel } from '@/planner';
 import { constraintOverParts, type RuleParts } from './legacy-parts';
 import { readLink, wrongWay } from './owned';
 import { compileSpec, RuleSpecSchema, specReferences, type ConstraintBody, type RuleSpec, type RuleSpecInput } from './templates';
@@ -182,7 +182,34 @@ export function misplacedCategories(spec: RuleSpec, categoryPart: ReadonlyMap<nu
 const UNPLANNED_FIELDS = ['role', 'slot_part'] as const;
 
 /** Fields that only mean something through a dish's type: with no type-to-part ids to read them against, they match nothing. */
-export const TYPE_FIELDS = ['role', 'componentType', 'base_category_id', 'extra_category_id', 'curry_category'] as const;
+export const TYPE_FIELDS = ['role', 'componentType'] as const;
+
+/**
+ * Dish fields only a rule stored before rules named categories and tags can match on (one v24 or v27 could not
+ * rewrite). Dishes no longer have them, so such a rule would match nothing: it is not planned, and is named instead.
+ */
+export const OLD_DISH_FIELDS = [
+  'base_category_id', 'extra_category_id', 'curry_category', 'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags',
+] as const;
+
+/** The first field dishes no longer have that a stored spec matches on, anywhere in it (a link's condition too). */
+export function oldDishField(spec: unknown): (typeof OLD_DISH_FIELDS)[number] | undefined {
+  if (Array.isArray(spec)) {
+    for (const x of spec) {
+      const f = oldDishField(x);
+      if (f) return f;
+    }
+    return undefined;
+  }
+  if (!spec || typeof spec !== 'object') return undefined;
+  const o = spec as Record<string, unknown>;
+  if (typeof o.field === 'string' && 'op' in o) return OLD_DISH_FIELDS.find((f) => f === o.field);
+  return oldDishField(Object.values(o));
+}
+
+/** Why a stored rule naming a field dishes no longer have is not planned. */
+export const oldDishFieldMessage = (field: (typeof OLD_DISH_FIELDS)[number]): string =>
+  `matches on the old "${FIELDS[field].label}" field, which dishes no longer have, so it is not planned; edit it to match a category or a tag`;
 
 const constraintFields = (c: Constraint): Set<string> => {
   const matchers = c.kind === 'pair' ? [c.when, c.of, ...(c.inMeal ?? [])] : c.kind === 'count' && c.when ? [c.select, c.when.exists] : [c.select];
@@ -205,6 +232,11 @@ export function compileRules(rules: readonly RuleRecord[], known: KnownIds, part
     const parsed = parseSpec(rule.spec);
     if (!parsed.ok) {
       issues.push({ ruleId: rule.id, name: rule.name, message: `invalid rule — ${parsed.message}` });
+      continue;
+    }
+    const old = oldDishField(parsed.spec);
+    if (old) {
+      issues.push({ ruleId: rule.id, name: rule.name, message: oldDishFieldMessage(old) });
       continue;
     }
     const missing = missingReferences(parsed.spec, known);

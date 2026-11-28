@@ -2,8 +2,8 @@
 // Serialisable, Zod-validated, compiled to plain closures (no eval).
 import { z } from 'zod';
 import {
-  COMPONENT_TYPES, CURRY_CATEGORIES, DIETARY_TAGS, FREQUENCIES, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS,
-  type ComponentType, type CurryCategory, type DietaryTag, type Frequency, type OccasionTag, type ProteinTag, type RegionalTag,
+  CURRY_CATEGORIES, DIETARY_TAGS, FREQUENCIES, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS,
+  type CurryCategory, type DietaryTag, type Frequency, type OccasionTag, type ProteinTag, type RegionalTag,
 } from '@/types/component';
 import { DAYS, MEALS, ROLES, type Assignment, type ComponentLike, type Day, type Meal, type Role } from './types';
 
@@ -14,7 +14,7 @@ export interface FieldValues {
   role: Role;
   day: Day;
   meal: Meal;
-  componentType: ComponentType;
+  componentType: Role;
   id: number;
   base_category_id: number;
   extra_category_id: number;
@@ -45,21 +45,27 @@ const flatTags = (tags: ComponentLike['tags']): string[] | undefined =>
   tags && Object.entries(tags).flatMap(([group, values]) => values.map((v) => `${group}:${v}`));
 
 // `satisfies` keeps each field's kind as a literal so leaf types can be derived from it.
+/**
+ * Fields only rules stored before rules named parts, categories and tags can hold: dishes no longer have them, so they
+ * read nothing (a missing value: `eq`/`has` never match). They stay in the schema so such a stored rule still parses,
+ * describes and edits; `compileRules` rewrites `role` and `componentType` to parts and skips (and names) a rule that
+ * names any of the others, so none of them ever reaches the planner.
+ */
+const STORED_ONLY = () => undefined;
+
 export const FIELDS = {
-  // Stored-rule schemas only, until Stage 3: rules reach the planner rewritten to `part`, and `buildModel` rejects
-  // it. Read outside the planner (rule previews) on a dish in its own part, where it is the dish's type.
-  role: { kind: 'enum', label: 'Role', options: ROLES, read: (a) => a.c.componentType },
+  role: { kind: 'enum', label: 'Role', options: ROLES, read: STORED_ONLY },
   day: { kind: 'enum', label: 'Day', options: DAYS, read: (a) => a.day },
   meal: { kind: 'enum', label: 'Meal', options: MEALS, read: (a) => a.meal },
-  componentType: { kind: 'enum', label: 'Component type', options: COMPONENT_TYPES, read: (a) => a.c.componentType },
+  componentType: { kind: 'enum', label: 'Component type', options: ROLES, read: STORED_ONLY },
   id: { kind: 'id', label: 'Component', read: (a) => a.c.id },
-  base_category_id: { kind: 'id', label: 'Base category', read: (a) => a.c.base_category_id ?? undefined },
-  extra_category_id: { kind: 'id', label: 'Extra category', read: (a) => a.c.extra_category_id ?? undefined },
-  curry_category: { kind: 'enum', label: 'Curry type', options: CURRY_CATEGORIES, read: (a) => a.c.curry_category },
-  dietary_tags: { kind: 'set', label: 'Dietary', options: DIETARY_TAGS, read: (a) => a.c.dietary_tags },
-  protein_tag: { kind: 'enum', label: 'Protein', options: PROTEIN_TAGS, read: (a) => a.c.protein_tag },
-  regional_tags: { kind: 'set', label: 'Region', options: REGIONAL_TAGS, read: (a) => a.c.regional_tags },
-  occasion_tags: { kind: 'set', label: 'Occasion', options: OCCASION_TAGS, read: (a) => a.c.occasion_tags },
+  base_category_id: { kind: 'id', label: 'Base category', read: STORED_ONLY },
+  extra_category_id: { kind: 'id', label: 'Extra category', read: STORED_ONLY },
+  curry_category: { kind: 'enum', label: 'Curry type', options: CURRY_CATEGORIES, read: STORED_ONLY },
+  dietary_tags: { kind: 'set', label: 'Dietary', options: DIETARY_TAGS, read: STORED_ONLY },
+  protein_tag: { kind: 'enum', label: 'Protein', options: PROTEIN_TAGS, read: STORED_ONLY },
+  regional_tags: { kind: 'set', label: 'Region', options: REGIONAL_TAGS, read: STORED_ONLY },
+  occasion_tags: { kind: 'set', label: 'Occasion', options: OCCASION_TAGS, read: STORED_ONLY },
   frequency: { kind: 'enum', label: 'Frequency', options: FREQUENCIES, read: (a) => a.c.frequency ?? 'normal' },
   part: { kind: 'id', label: 'Part', read: (a) => a.c.part_id },
   category: { kind: 'id', label: 'Category', read: (a) => a.c.category_id ?? undefined },
@@ -133,7 +139,7 @@ export const not = (m: Matcher): Matcher => ({ not: m });
 export const TRUE: Matcher = { all: [] };
 
 const isSetKind = (field: FieldKey) => FIELDS[field].kind === 'set';
-/** `is('part', 2)`, `is('dietary_tags', 'non-veg')`: eq for scalars, has for sets. */
+/** `is('part', 2)`, `is('tags', '1:2')`: eq for scalars, has for sets. */
 export const is = <F extends FieldKey>(field: F, value: FieldValues[F]): Matcher =>
   ({ field, op: isSetKind(field) ? 'has' : 'eq', value }) as unknown as Leaf;
 /** In-list for scalars, has-any for sets. */
@@ -156,11 +162,12 @@ export function matcherFields(m: Matcher, out = new Set<FieldKey>()): Set<FieldK
 export type MatchFn = (a: Assignment) => boolean;
 
 /**
- * A missing scalar (e.g. no protein_tag) never equals a value and is never in a list,
- * so `neq` is true for it. A missing set behaves as empty.
+ * A missing scalar (e.g. no category) never equals a value and is never in a list,
+ * so `neq` is true for it. A missing set behaves as empty. A field the schema does not know (a hand-built leaf) reads
+ * nothing, like a stored-only field, rather than throwing.
  */
 function compileLeaf(l: Leaf): MatchFn {
-  const read = FIELDS[l.field].read;
+  const read: FieldDef['read'] = (FIELDS as Partial<Record<string, FieldDef>>)[l.field]?.read ?? STORED_ONLY;
   const value = l.value as unknown;
   switch (l.op) {
     case 'eq': return (a) => read(a) === value;

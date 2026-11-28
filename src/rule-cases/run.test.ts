@@ -55,8 +55,8 @@ describe('library dishes carry their part', () => {
   it('converts case-only dishes and the seeded library too', () => {
     const lib = libraryOf([{ ...TEST_LIBRARY.dish('Dal'), id: 900, name: 'Extra Dal' }], { categories: TEST_LIBRARY.categories });
     expect(lib.dish('Extra Dal').part_id).toBe(2);
-    const ids = legacyPartIds(TEST_LIBRARY.parts);
-    for (const d of seededLibrary()) expect(d.part_id, d.name).toBe(ids[d.componentType!]);
+    const parts = new Set(TEST_LIBRARY.parts.map((p) => p.id));
+    for (const d of seededLibrary()) expect(parts.has(d.part_id), d.name).toBe(true);
   });
 });
 

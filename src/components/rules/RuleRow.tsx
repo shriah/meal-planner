@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import type { RuleRecord } from '@/db/client'
-import { describeSpec, missingReferences, parseSpec, ruleLevel, TEMPLATES, type KnownIds, type Names } from '@/rules'
+import { describeSpec, missingReferences, oldDishField, oldDishFieldMessage, parseSpec, ruleLevel, TEMPLATES, type KnownIds, type Names } from '@/rules'
 import { toast } from 'sonner'
 import { updateRule, deleteRule } from '@/services/food-db'
 import { Badge } from '@/components/ui/badge'
@@ -38,6 +38,8 @@ const LEVEL_BADGE = {
 function problemOf(rule: RuleRecord, known: KnownIds): string | null {
   const parsed = parseSpec(rule.spec)
   if (!parsed.ok) return `Invalid rule — ${parsed.message}`
+  const old = oldDishField(parsed.spec)
+  if (old) return `This rule ${oldDishFieldMessage(old)}`
   const missing = missingReferences(parsed.spec, known)
   return missing.length ? `Refers to ${missing.join(', ')}, which no longer exists` : null
 }

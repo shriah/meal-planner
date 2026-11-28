@@ -6,8 +6,8 @@ import type { Constraint, CountConstraint, PairConstraint } from './constraints'
 import { all, is, not, oneOf, type Matcher } from './matcher';
 import { planWeek as planParts, type ModelInput } from './plan';
 import { explain } from './scorer';
-import { capConstraints, legacySlot, partPinsOf, placedIn, TEST_PARTS, type LegacyPins, type LegacySlot } from './test-utils';
-import { ROLES, type ComponentLike } from './types';
+import { capConstraints, dishHasTag, hasTag, legacySlot, PART_OF_TYPE, partPinsOf, placedIn, tagsOf, TEST_PARTS, type LegacyPins, type LegacySlot } from './test-utils';
+import type { ComponentLike } from './types';
 import type { SolveOptions } from './solver';
 
 /** Plans over TEST_PARTS with pins in today's terms; the week comes back in today's stored terms. */
@@ -22,10 +22,14 @@ const CAT = {
   extra: { liquid: 11, crunchy: 12, condiment: 13, dairy: 14, sweet: 15 },
 } satisfies SeedCategoryLookup;
 
+// The seed's dishes as the converter gives them: each in its type's TEST_PARTS part, with its base or extra category
+// and its tags in the test tag groups.
 const library: ComponentLike[] = [...materializeSeedComponents(CAT), materializePooriSeed(CAT)].map((c, i) => ({
-  ...c,
   id: 100 + i,
-  part_id: TEST_PARTS[ROLES.indexOf(c.componentType!)].id,
+  name: c.name,
+  part_id: PART_OF_TYPE[c.componentType!],
+  ...((c.base_category_id ?? c.extra_category_id) != null && { category_id: c.base_category_id ?? c.extra_category_id }),
+  tags: tagsOf({ dietary: c.dietary_tags, protein: c.protein_tag ? [c.protein_tag] : [], regional: c.regional_tags, occasion: c.occasion_tags }),
   frequency: i % 7 === 0 ? 'frequent' : i % 11 === 0 ? 'rare' : 'normal',
 }));
 const byName = (name: string) => {
@@ -41,17 +45,17 @@ const rule = (c: Omit<CountConstraint, 'kind' | 'origin'>): CountConstraint => (
 // The default rules every library is seeded with (src/rules/defaults.ts), as constraints, since the
 // planner cannot import the rules module.
 const prefer = (id: string, select: Matcher, weight: number): Constraint => ({ kind: 'prefer', id, label: id, origin: 'rule', select, weight });
-const dishes = oneOf('componentType', ['base', 'curry', 'subzi']);
+const dishes = oneOf('part', [1, 2, 3]);
 const DEFAULTS: Constraint[] = [
   ...(['breakfast', 'lunch', 'dinner'] as const).map((meal, i) => rule({
-    id: `default:extras-${meal}`, label: `extras-${meal}`, select: all(is('componentType', 'extra')), groupBy: 'slot',
+    id: `default:extras-${meal}`, label: `extras-${meal}`, select: all(placedIn('extra')), groupBy: 'slot',
     scope: { meals: [meal] }, bounds: { hardMax: [2, 3, 2][i] },
   })),
-  rule({ id: 'default:want-curry', label: 'want-curry', select: is('componentType', 'curry'), groupBy: 'slot', bounds: { softMin: 1 }, costs: { min: 5, max: 5 } }),
-  rule({ id: 'default:want-subzi', label: 'want-subzi', select: is('componentType', 'subzi'), groupBy: 'slot', bounds: { softMin: 1 }, costs: { min: 5, max: 5 } }),
-  rule({ id: 'default:variety', label: 'variety', select: all(dishes, oneOf('part', [1, 2, 3])), groupBy: 'component', bounds: { softMax: 1 }, costs: { min: 2, max: 2 } }),
-  rule({ id: 'default:spacing', label: 'spacing', select: all(dishes, oneOf('part', [1, 2, 3])), groupBy: ['component', { days: 2 }], bounds: { softMax: 1 }, costs: { min: 3, max: 3 } }),
-  prefer('default:extra-cost', is('componentType', 'extra'), 1),
+  rule({ id: 'default:want-curry', label: 'want-curry', select: placedIn('curry'), groupBy: 'slot', bounds: { softMin: 1 }, costs: { min: 5, max: 5 } }),
+  rule({ id: 'default:want-subzi', label: 'want-subzi', select: placedIn('subzi'), groupBy: 'slot', bounds: { softMin: 1 }, costs: { min: 5, max: 5 } }),
+  rule({ id: 'default:variety', label: 'variety', select: dishes, groupBy: 'component', bounds: { softMax: 1 }, costs: { min: 2, max: 2 } }),
+  rule({ id: 'default:spacing', label: 'spacing', select: dishes, groupBy: ['component', { days: 2 }], bounds: { softMax: 1 }, costs: { min: 3, max: 3 } }),
+  prefer('default:extra-cost', placedIn('extra'), 1),
   prefer('default:frequent', is('frequency', 'frequent'), -1),
   prefer('default:rare', is('frequency', 'rare'), 1),
   ...capConstraints(),
@@ -66,12 +70,12 @@ const ids = (r: Planned, pick: (s: LegacySlot) => (number | undefined)[]) => r.s
 // "sides only when asked" also to asked-for sides.
 const CURRENT_DEFAULTS: Constraint[] = [
   ...(['breakfast', 'lunch', 'dinner'] as const).map((meal, i) => rule({
-    id: `default:extras-${meal}`, label: `extras-${meal}`, select: all(is('componentType', 'extra')), groupBy: 'slot',
+    id: `default:extras-${meal}`, label: `extras-${meal}`, select: all(placedIn('extra')), groupBy: 'slot',
     scope: { meals: [meal] }, bounds: { hardMax: [2, 3, 2][i] }, level: 'dish',
   })),
   rule({ id: 'default:variety', label: 'variety', select: dishes, groupBy: 'component', bounds: { softMax: 1 }, costs: { min: 2, max: 2 }, level: 'dish' }),
   rule({ id: 'default:spacing', label: 'spacing', select: dishes, groupBy: ['component', { days: 2 }], bounds: { softMax: 1 }, costs: { min: 3, max: 3 }, level: 'dish' }),
-  { ...prefer('default:sides-only-when-asked', oneOf('componentType', ['curry', 'subzi', 'extra']), 2), level: 'frequency' } as Constraint,
+  { ...prefer('default:sides-only-when-asked', oneOf('part', [2, 3, 4]), 2), level: 'frequency' } as Constraint,
   { ...prefer('default:prefer-frequent', is('frequency', 'frequent'), -1), level: 'dish' } as Constraint,
   { ...prefer('default:avoid-rare', is('frequency', 'rare'), 1), level: 'dish' } as Constraint,
   ...capConstraints(),
@@ -85,21 +89,21 @@ describe('planner scenarios (seed library)', () => {
   });
 
   it.each(SEEDS)('weekly minimum: at least 6 dal curries (seed %i)', (seed) => {
-    const r = run([rule({ id: 'dal-6', label: 'Dal curries this week', select: all(placedIn('curry'), is('protein_tag', 'dal')), groupBy: 'plan', bounds: { hardMin: 6 } })], seed);
+    const r = run([rule({ id: 'dal-6', label: 'Dal curries this week', select: all(placedIn('curry'), hasTag('protein', 'dal')), groupBy: 'plan', bounds: { hardMin: 6 } })], seed);
     expect(hardOf(r)).toEqual([]);
-    const dal = new Set(library.filter((c) => c.protein_tag === 'dal').map((c) => c.id));
+    const dal = new Set(library.filter((c) => dishHasTag(c, 'protein', 'dal')).map((c) => c.id));
     expect(ids(r, (s) => [s.curry_id]).filter((id) => dal.has(id)).length).toBeGreaterThanOrEqual(6);
   });
 
   it.each(SEEDS)('a later role constrains an earlier one: Chicken Curry needs a rice base (seed %i)', (seed) => {
     const chicken = byName('Chicken Curry').id;
     const r = run([
-      rule({ id: 'chicken-rice', label: 'Chicken Curry needs a rice base', select: all(placedIn('base'), is('base_category_id', CAT.base['rice-based'])), groupBy: 'slot', when: { exists: is('id', chicken) }, bounds: { hardMin: 1 } }),
+      rule({ id: 'chicken-rice', label: 'Chicken Curry needs a rice base', select: all(placedIn('base'), is('category', CAT.base['rice-based'])), groupBy: 'slot', when: { exists: is('id', chicken) }, bounds: { hardMin: 1 } }),
       rule({ id: 'chicken-twice', label: 'Chicken Curry twice', select: is('id', chicken), groupBy: 'plan', bounds: { hardMin: 2 } }),
     ], seed);
     expect(hardOf(r)).toEqual([]);
     for (const s of r.slots.filter((x) => x.curry_id === chicken)) {
-      expect(library.find((c) => c.id === s.base_id)?.base_category_id).toBe(CAT.base['rice-based']);
+      expect(library.find((c) => c.id === s.base_id)?.category_id).toBe(CAT.base['rice-based']);
     }
   });
 
@@ -109,16 +113,16 @@ describe('planner scenarios (seed library)', () => {
   });
 
   it.each(SEEDS)('cap: at most 2 non-veg dishes per week (seed %i)', (seed) => {
-    const r = run([rule({ id: 'nonveg', label: 'Non-veg this week', select: is('dietary_tags', 'non-veg'), groupBy: 'plan', bounds: { hardMax: 2 } })], seed);
+    const r = run([rule({ id: 'nonveg', label: 'Non-veg this week', select: hasTag('dietary', 'non-veg'), groupBy: 'plan', bounds: { hardMax: 2 } })], seed);
     expect(hardOf(r)).toEqual([]);
   });
 
   it.each(SEEDS)('composition: exclude, allowed meals, require-with and a lock together (seed %i)', (seed) => {
     const idli = byName('Idli').id;
     const r = run([
-      rule({ id: 'no-fish', label: 'No fish', select: is('protein_tag', 'fish'), groupBy: 'slot', bounds: { hardMax: 0 } }),
+      rule({ id: 'no-fish', label: 'No fish', select: hasTag('protein', 'fish'), groupBy: 'slot', bounds: { hardMax: 0 } }),
       rule({ id: 'idli-breakfast', label: 'Idli only at breakfast', select: all(is('id', idli), oneOf('meal', ['lunch', 'dinner'])), groupBy: 'slot', bounds: { hardMax: 0 } }),
-      rule({ id: 'rice-liquid', label: 'Rice meals need a liquid extra', select: all(placedIn('extra'), is('extra_category_id', CAT.extra.liquid)), groupBy: 'slot', when: { exists: all(placedIn('base'), is('base_category_id', CAT.base['rice-based'])) }, bounds: { hardMin: 1 } }),
+      rule({ id: 'rice-liquid', label: 'Rice meals need a liquid extra', select: all(placedIn('extra'), is('category', CAT.extra.liquid)), groupBy: 'slot', when: { exists: all(placedIn('base'), is('category', CAT.base['rice-based'])) }, bounds: { hardMin: 1 } }),
     ], seed, { 'monday-breakfast': { base_id: idli } });
     expect(hardOf(r)).toEqual([]);
     expect(r.slots.find((s) => s.day === 'monday' && s.meal_slot === 'breakfast')?.base_id).toBe(idli);
@@ -126,8 +130,8 @@ describe('planner scenarios (seed library)', () => {
 
   it('conflicting rules: returns the best plan and names exactly the rule it had to break', () => {
     const r = run([
-      rule({ id: 'fish-friday', label: 'Fish on Friday lunch', select: is('protein_tag', 'fish'), groupBy: 'slot', scope: { days: ['friday'], meals: ['lunch'] }, bounds: { hardMin: 1 } }),
-      rule({ id: 'no-nonveg', label: 'No non-veg', select: is('dietary_tags', 'non-veg'), groupBy: 'slot', bounds: { hardMax: 0 } }),
+      rule({ id: 'fish-friday', label: 'Fish on Friday lunch', select: hasTag('protein', 'fish'), groupBy: 'slot', scope: { days: ['friday'], meals: ['lunch'] }, bounds: { hardMin: 1 } }),
+      rule({ id: 'no-nonveg', label: 'No non-veg', select: hasTag('dietary', 'non-veg'), groupBy: 'slot', bounds: { hardMax: 0 } }),
     ], 1);
     expect(r.score.hard).toBe(1);
     expect(hardOf(r)).toHaveLength(1);
@@ -138,9 +142,9 @@ describe('planner scenarios (seed library)', () => {
     const notAt = (id: string, select: CountConstraint['select'], meals: ('breakfast' | 'lunch' | 'dinner')[]) =>
       rule({ id, label: id, select: all(select, not(oneOf('meal', meals))), groupBy: 'slot', bounds: { hardMax: 0 } });
     const r = run([
-      notAt('other', is('base_category_id', CAT.base.other), ['breakfast', 'dinner']),
-      notAt('rice', is('base_category_id', CAT.base['rice-based']), ['lunch']),
-      notAt('bread', is('base_category_id', CAT.base['bread-based']), ['dinner']),
+      notAt('other', is('category', CAT.base.other), ['breakfast', 'dinner']),
+      notAt('rice', is('category', CAT.base['rice-based']), ['lunch']),
+      notAt('bread', is('category', CAT.base['bread-based']), ['dinner']),
     ], seed);
     expect(hardOf(r)).toEqual([]);
     expect(r.slots.every((s) => s.curry_id !== undefined)).toBe(true);
@@ -181,7 +185,7 @@ describe('planner scenarios (seed library)', () => {
       planWeek({ library, constraints: [...CURRENT_DEFAULTS, sambarLunchOnly, ...constraints] }, { ...opts, seed });
     const always = [pair('pongal-sambar', is('id', pongal), sambar), pair('pongal-chutney', is('id', pongal), chutney)];
     const pongalSlots = (r: Planned) => r.slots.filter((s) => s.base_id === pongal);
-    const isOther = (s: LegacySlot) => library.find((c) => c.id === s.base_id)?.base_category_id === CAT.base.other;
+    const isOther = (s: LegacySlot) => library.find((c) => c.id === s.base_id)?.category_id === CAT.base.other;
     // The same weeks with no pairings: a pairing should not make its base much more (or less) common.
     const baseline = { pongal: 0, other: 0 };
     beforeAll(() => {
@@ -237,7 +241,7 @@ describe('planner scenarios (seed library)', () => {
     });
 
     it('a pairing to a base category makes a unit for every base in it', () => {
-      const other = all(placedIn('base'), is('base_category_id', CAT.base.other));
+      const other = all(placedIn('base'), is('category', CAT.base.other));
       let total = 0;
       for (const seed of WEEKS) {
         const r = plan([pair('other-sambar', other, sambar)], seed);

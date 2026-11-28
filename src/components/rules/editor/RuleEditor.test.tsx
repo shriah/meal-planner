@@ -206,13 +206,14 @@ describe('RuleEditor', () => {
 
   it('checks a draft against the library and reports conflicts', async () => {
     await addComponent({ name: 'Rice', componentType: 'base', dietary_tags: ['veg'], regional_tags: ['pan-indian'], occasion_tags: [], created_at: '' });
+    const fish = await fishTag();
     await db.rules.add({
       name: 'No fish', enabled: true, created_at: '',
-      spec: { template: 'exclude', params: { match: is('protein_tag', 'fish'), strength: 'must' } },
+      spec: { template: 'exclude', params: { match: is('tags', fish), strength: 'must' } },
     });
     await renderLoaded(<RuleEditor initial={{
       name: 'Fish on Friday lunch',
-      spec: { template: 'require', params: { match: is('protein_tag', 'fish'), scope: { days: ['friday'], meals: ['lunch'] } } },
+      spec: { template: 'require', params: { match: is('tags', fish), scope: { days: ['friday'], meals: ['lunch'] } } },
     }} onSaved={vi.fn()} />);
 
     // The check runs by itself once editing pauses.

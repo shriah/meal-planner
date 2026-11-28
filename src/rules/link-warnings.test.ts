@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ComponentRecord, ComponentType } from '@/types/component';
+import type { ComponentRecord } from '@/types/component';
 import { exclusionRule, linkRule as buildLink, mealRule, dayRule, type DishLink } from './owned';
 import { linkWarnings as warningsOver } from './link-warnings';
 import type { RuleRecord } from './record';
@@ -9,17 +9,19 @@ import { TEST_RULE_PARTS } from './test-parts';
 
 // The converted parts: Base 1, Curry 2, Subzi 3, Extras 4.
 const PARTS = TEST_RULE_PARTS.list;
+/** A test dish's converted part, by the name of its old type. */
+type ComponentType = keyof typeof TEST_RULE_PARTS.legacy;
 const T = {
   base_dish: { part: 1, kind: 'dish' }, curry_dish: { part: 2, kind: 'dish' }, subzi_dish: { part: 3, kind: 'dish' }, extra_dish: { part: 4, kind: 'dish' },
   base_category: { part: 1, kind: 'category' }, curry_category: { part: 2, kind: 'category' },
 } as const;
 const linkRule = (owner: { id: number; name: string }, l: Parameters<typeof buildLink>[1]) => buildLink(owner, l, PARTS);
 // The dish under edit is described by its type here; the warnings read its part and category.
-type TestSelf = { id?: number; name?: string; componentType: ComponentType; base_category_id?: number };
+type TestSelf = { id?: number; name?: string; componentType: ComponentType; category_id?: number };
 // A library as seeded holds the Curry and Subzi cap rules; a test that builds its own rules, as the one on a deleted cap does, has none.
 const storedCaps = (): RuleRecord[] => capRules(PARTS).map((c, i) => ({ ...c, id: 9000 + i, enabled: true, created_at: '' }) as RuleRecord);
 const linkWarnings = (self: TestSelf, links: DishLink[], lookup: Omit<Parameters<typeof warningsOver>[2], 'parts'>, names?: Parameters<typeof warningsOver>[3], capped = true) =>
-  warningsOver({ id: self.id, name: self.name, part_id: TEST_RULE_PARTS.legacy[self.componentType], category_id: self.base_category_id }, links,
+  warningsOver({ id: self.id, name: self.name, part_id: TEST_RULE_PARTS.legacy[self.componentType], category_id: self.category_id }, links,
     { ...lookup, rules: capped ? [...lookup.rules, ...storedCaps()] : lookup.rules, parts: PARTS }, names);
 
 const names = {
@@ -27,11 +29,11 @@ const names = {
   category: (id: number) => ({ 1: 'Rice-based' } as Record<number, string>)[id],
 };
 const dish = (id: number, componentType: ComponentType, over: Partial<ComponentRecord> = {}): ComponentRecord =>
-  ({ id, name: names.component(id) ?? `Dish ${id}`, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '', ...over }) as ComponentRecord;
+  ({ id, name: names.component(id) ?? `Dish ${id}`, part_id: TEST_RULE_PARTS.legacy[componentType], tags: {}, created_at: '', ...over }) as ComponentRecord;
 const rec = (rule: ReturnType<typeof exclusionRule>, id: number, enabled = true): RuleRecord => ({ ...rule, id, enabled, created_at: '' }) as RuleRecord;
 const self = { id: 10, name: 'Sambar', componentType: 'curry' as ComponentType };
 const link = (over: Partial<DishLink>): DishLink => ({ mode: 'with', target: T.base_dish, values: [1], strength: 'always', ...over });
-const dishes = [dish(1, 'base', { base_category_id: 1, category_id: 1 }), dish(2, 'base', { base_category_id: 1, category_id: 1 }), dish(3, 'base')];
+const dishes = [dish(1, 'base', { category_id: 1 }), dish(2, 'base', { category_id: 1 }), dish(3, 'base')];
 const idli = { id: 1, name: 'Idli' };
 
 describe('linkWarnings', () => {
@@ -165,7 +167,7 @@ describe('comes-with warnings', () => {
   });
 
   it('resolves a curry type link to its curries when judging disjoint', () => {
-    const typed = [...lib, dish(907, 'curry', { name: 'Stew B', curry_category: 'stew', category_id: 21 } as Partial<ComponentRecord>), dish(908, 'curry', { name: 'Dal', curry_category: 'lentil', category_id: 22 } as Partial<ComponentRecord>)];
+    const typed = [...lib, dish(907, 'curry', { name: 'Stew B', category_id: 21 }), dish(908, 'curry', { name: 'Dal', category_id: 22 })];
     // The curry type stew is the Curry part's category 21.
     const byType: DishLink = comes([21], { target: T.curry_category });
     expect(linkWarnings(idiyappam, [byType, comes([907])], { dishes: typed, rules: [] }, nm)).toEqual([]);

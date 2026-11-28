@@ -15,13 +15,6 @@ export interface RuleParts {
   legacy?: LegacyParts;
 }
 
-/** The part id of each component type, when every converted part is among `parts` (matched by `legacy`, as `legacyPartIds` does). */
-export function convertedPartIds(parts: readonly Pick<PlannerPart, 'id' | 'legacy'>[]): LegacyParts | undefined {
-  const idOf = (t: ComponentType) => parts.find((p) => p.legacy === t)?.id;
-  const [base, curry, subzi, extra] = (['base', 'curry', 'subzi', 'extra'] as const).map(idOf);
-  return base === undefined || curry === undefined || subzi === undefined || extra === undefined ? undefined : { base, curry, subzi, extra };
-}
-
 /** Rewrites every `role` and `componentType` leaf (eq, neq, in) to the same op on `part`. Other leaves are unchanged. */
 export function toPartMatcher(m: Matcher, legacy: LegacyParts): Matcher {
   if (isLeaf(m)) {

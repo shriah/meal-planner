@@ -3,7 +3,6 @@ import { all, buildModel, emptyPlan, is, not, oneOf, planWeek, score, slotIndex,
 import { capRules } from './defaults';
 import { compileRules, type RuleRecord } from './record';
 import { compileSpec, describeSpec, PREFER_COST, RuleSpecSchema, specReferences, OWNED_ONLY_TEMPLATES, TEMPLATE_GROUPS, TEMPLATE_IDS, type RuleSpecInput } from './templates';
-import type { ComponentType } from '@/types/component';
 import { TEST_RULE_PARTS } from './test-parts';
 
 // ─── Library: two base categories, several curries/subzis, extras in two categories ──────────
@@ -11,32 +10,51 @@ const RICE = 10;
 const BREAD = 20;
 const LIQUID = 30;
 const SWEET = 40;
-const mk = (id: number, componentType: ComponentType, extra: Partial<ComponentLike> = {}): ComponentLike =>
-  ({ id, name: `#${id}`, componentType, part_id: TEST_RULE_PARTS.legacy[componentType], dietary_tags: ['veg'], regional_tags: ['pan-indian'], occasion_tags: [], ...extra });
+// Curry types are categories of the Curry part.
+const LENTIL = 50;
+const LEGUME = 51;
+// Tags as `"<group>:<value>"`: group 1 is Dietary, 2 Protein, 3 Region.
+const VEG = '1:1';
+const NON_VEG = '1:2';
+const FISH = '2:1';
+const PANEER = '2:5';
+const DAL = '2:6';
+const SOUTH_INDIAN = '3:1';
+const PAN_INDIAN = '3:4';
+const tagsOf = (...ts: string[]): Record<number, number[]> => {
+  const out: Record<number, number[]> = {};
+  for (const t of ts) {
+    const [g, v] = t.split(':').map(Number);
+    (out[g] ??= []).push(v);
+  }
+  return out;
+};
+const mk = (id: number, type: keyof typeof TEST_RULE_PARTS.legacy, extra: Partial<ComponentLike> = {}): ComponentLike =>
+  ({ id, name: `#${id}`, part_id: TEST_RULE_PARTS.legacy[type], tags: tagsOf(VEG, PAN_INDIAN), ...extra });
 const library: ComponentLike[] = [
-  mk(1, 'base', { name: 'Rice', base_category_id: RICE, category_id: RICE }),
-  mk(2, 'base', { name: 'Jeera Rice', base_category_id: RICE, category_id: RICE }),
-  mk(3, 'base', { name: 'Roti', base_category_id: BREAD, category_id: BREAD }),
-  mk(4, 'base', { name: 'Paratha', base_category_id: BREAD, category_id: BREAD }),
-  mk(11, 'curry', { name: 'Dal', protein_tag: 'dal', curry_category: 'lentil' }),
-  mk(12, 'curry', { name: 'Sambar', protein_tag: 'dal', regional_tags: ['south-indian'], curry_category: 'lentil' }),
-  mk(13, 'curry', { name: 'Fish Curry', protein_tag: 'fish', dietary_tags: ['non-veg'] }),
-  mk(14, 'curry', { name: 'Paneer Masala', protein_tag: 'paneer' }),
-  mk(15, 'curry', { name: 'Chole', curry_category: 'legume' }),
+  mk(1, 'base', { name: 'Rice', category_id: RICE }),
+  mk(2, 'base', { name: 'Jeera Rice', category_id: RICE }),
+  mk(3, 'base', { name: 'Roti', category_id: BREAD }),
+  mk(4, 'base', { name: 'Paratha', category_id: BREAD }),
+  mk(11, 'curry', { name: 'Dal', tags: tagsOf(VEG, DAL, PAN_INDIAN), category_id: LENTIL }),
+  mk(12, 'curry', { name: 'Sambar', tags: tagsOf(VEG, DAL, SOUTH_INDIAN), category_id: LENTIL }),
+  mk(13, 'curry', { name: 'Fish Curry', tags: tagsOf(NON_VEG, FISH, PAN_INDIAN) }),
+  mk(14, 'curry', { name: 'Paneer Masala', tags: tagsOf(VEG, PANEER, PAN_INDIAN) }),
+  mk(15, 'curry', { name: 'Chole', category_id: LEGUME }),
   mk(21, 'subzi', { name: 'Bhindi' }),
   mk(22, 'subzi', { name: 'Aloo Gobi' }),
   mk(23, 'subzi', { name: 'Beans' }),
-  mk(31, 'extra', { name: 'Rasam', extra_category_id: LIQUID, category_id: LIQUID }),
-  mk(32, 'extra', { name: 'Buttermilk', extra_category_id: LIQUID, category_id: LIQUID }),
-  mk(41, 'extra', { name: 'Kheer', extra_category_id: SWEET, category_id: SWEET }),
+  mk(31, 'extra', { name: 'Rasam', category_id: LIQUID }),
+  mk(32, 'extra', { name: 'Buttermilk', category_id: LIQUID }),
+  mk(41, 'extra', { name: 'Kheer', category_id: SWEET }),
 ];
 const known = {
   components: new Set(library.map((c) => c.id)),
-  categories: new Set([RICE, BREAD, LIQUID, SWEET]),
+  categories: new Set([RICE, BREAD, LIQUID, SWEET, LENTIL, LEGUME]),
   parts: new Set(TEST_RULE_PARTS.list.map((p) => p.id)),
   partOf: new Map<number, number>(library.flatMap((c) => (c.part_id === undefined ? [] : [[c.id, c.part_id] as const]))),
   // Rice and bread are categories of the Base part, liquid and sweet of the Extras part.
-  categoryPart: new Map([[RICE, 1], [BREAD, 1], [LIQUID, 4], [SWEET, 4]]),
+  categoryPart: new Map([[RICE, 1], [BREAD, 1], [LIQUID, 4], [SWEET, 4], [LENTIL, 2], [LEGUME, 2]]),
 };
 
 /** A planned meal over TEST_RULE_PARTS (Base, Curry, Subzi, Extras: ids 1 to 4) in today's stored terms. */
@@ -60,25 +78,25 @@ const hard = (r: ReturnType<typeof plan>) => r.justifications.filter((j) => j.le
 
 describe('rule templates in the planner', () => {
   it.each(SEEDS)('exclude: never places fish on Fridays (seed %i)', (seed) => {
-    const r = plan([{ template: 'exclude', params: { match: is('protein_tag', 'fish'), scope: { days: ['friday'] } } }], seed);
+    const r = plan([{ template: 'exclude', params: { match: is('tags', FISH), scope: { days: ['friday'] } } }], seed);
     expect(hard(r)).toEqual([]);
     for (const s of r.slots.filter((x) => x.day === 'friday')) expect(s.curry_id).not.toBe(13);
   });
 
   it.each(SEEDS)('only_allow: curries at lunch are dal only (seed %i)', (seed) => {
-    const r = plan([{ template: 'only_allow', params: { match: is('protein_tag', 'dal'), parts: [2], scope: { meals: ['lunch'] } } }], seed);
+    const r = plan([{ template: 'only_allow', params: { match: is('tags', DAL), parts: [2], scope: { meals: ['lunch'] } } }], seed);
     expect(hard(r)).toEqual([]);
     for (const s of r.slots.filter((x) => x.meal_slot === 'lunch' && x.curry_id !== undefined)) expect([11, 12]).toContain(s.curry_id);
   });
 
   it.each(SEEDS)('require: Friday lunch always has fish (seed %i)', (seed) => {
-    const r = plan([{ template: 'require', params: { match: is('protein_tag', 'fish'), scope: { days: ['friday'], meals: ['lunch'] } } }], seed);
+    const r = plan([{ template: 'require', params: { match: is('tags', FISH), scope: { days: ['friday'], meals: ['lunch'] } } }], seed);
     expect(hard(r)).toEqual([]);
     expect(at(r, 'friday', 'lunch').curry_id).toBe(13);
   });
 
   it.each(SEEDS)('limit per week: 2–3 paneer dishes (seed %i)', (seed) => {
-    const r = plan([{ template: 'limit', params: { match: is('protein_tag', 'paneer'), per: 'week', min: 2, max: 3 } }], seed);
+    const r = plan([{ template: 'limit', params: { match: is('tags', PANEER), per: 'week', min: 2, max: 3 } }], seed);
     expect(hard(r)).toEqual([]);
     const n = r.slots.filter((s) => s.curry_id === 14).length;
     expect(n).toBeGreaterThanOrEqual(2);
@@ -86,7 +104,7 @@ describe('rule templates in the planner', () => {
   });
 
   it.each(SEEDS)('limit per day, scoped to weekend days: at least one sweet each weekend day (seed %i)', (seed) => {
-    const r = plan([{ template: 'limit', params: { match: is('extra_category_id', SWEET), per: 'day', min: 1, scope: { days: ['saturday', 'sunday'] } } }], seed);
+    const r = plan([{ template: 'limit', params: { match: is('category', SWEET), per: 'day', min: 1, scope: { days: ['saturday', 'sunday'] } } }], seed);
     expect(hard(r)).toEqual([]);
     for (const day of ['saturday', 'sunday']) {
       expect(r.slots.filter((s) => s.day === day).some((s) => s.extra_ids.includes(41))).toBe(true);
@@ -103,20 +121,20 @@ describe('rule templates in the planner', () => {
   });
 
   it.each(SEEDS)('allowed_meals: rice bases only at lunch (seed %i)', (seed) => {
-    const r = plan([{ template: 'allowed_meals', params: { match: is('base_category_id', RICE), meals: ['lunch'] } }], seed);
+    const r = plan([{ template: 'allowed_meals', params: { match: is('category', RICE), meals: ['lunch'] } }], seed);
     expect(hard(r)).toEqual([]);
     for (const s of r.slots.filter((x) => x.meal_slot !== 'lunch')) expect([1, 2]).not.toContain(s.base_id);
   });
 
   it.each(SEEDS)('skip_when: bread meals have no subzi (seed %i)', (seed) => {
-    const r = plan([{ template: 'skip_when', params: { when: is('base_category_id', BREAD), skip: [3] } }], seed);
+    const r = plan([{ template: 'skip_when', params: { when: is('category', BREAD), skip: [3] } }], seed);
     expect(hard(r)).toEqual([]);
     for (const s of r.slots.filter((x) => [3, 4].includes(x.base_id))) expect(s.subzi_id).toBeUndefined();
   });
 
   it.each(SEEDS)('require_with: rice meals include a liquid extra, and Sambar brings Rasam (seed %i)', (seed) => {
     const r = plan([
-      { template: 'require_with', params: { when: all(is('role', 'base'), is('base_category_id', RICE)), categories: [LIQUID] } },
+      { template: 'require_with', params: { when: all(is('role', 'base'), is('category', RICE)), categories: [LIQUID] } },
       { template: 'require_with', params: { when: is('id', 12), components: [31] } },
     ], seed);
     expect(hard(r)).toEqual([]);
@@ -162,15 +180,15 @@ describe('rule templates in the planner', () => {
     for (const s of r.slots.filter((x) => x.curry_id === 15)) expect(['saturday', 'sunday']).toContain(s.day);
   });
 
-  it.each(SEEDS)('curry_category: no lentil curry at dinner (seed %i)', (seed) => {
-    const r = plan([{ template: 'exclude', params: { match: is('curry_category', 'lentil'), scope: { meals: ['dinner'] } } }], seed);
+  it.each(SEEDS)('a curry type category: no lentil curry at dinner (seed %i)', (seed) => {
+    const r = plan([{ template: 'exclude', params: { match: is('category', LENTIL), scope: { meals: ['dinner'] } } }], seed);
     expect(hard(r)).toEqual([]);
     for (const s of r.slots.filter((x) => x.meal_slot === 'dinner')) expect([11, 12]).not.toContain(s.curry_id);
   });
 
   it.each(SEEDS)('avoid_with: Rasam never in a meal with a lentil curry (seed %i)', (seed) => {
     const r = plan([
-      { template: 'avoid_with', params: { match: is('id', 31), with: all(is('componentType', 'curry'), is('curry_category', 'lentil')) } },
+      { template: 'avoid_with', params: { match: is('id', 31), with: all(is('componentType', 'curry'), is('category', LENTIL)) } },
       { template: 'require', params: { match: is('id', 31), scope: { meals: ['lunch'] } } },
     ], seed);
     expect(hard(r)).toEqual([]);
@@ -179,8 +197,8 @@ describe('rule templates in the planner', () => {
 
   it('prefer strength: soft rules give way to hard ones and are reported as soft', () => {
     const r = plan([
-      { template: 'exclude', params: { match: is('protein_tag', 'fish') } },
-      { template: 'require', params: { match: is('protein_tag', 'fish'), scope: { days: ['friday'], meals: ['lunch'] }, strength: 'prefer' } },
+      { template: 'exclude', params: { match: is('tags', FISH) } },
+      { template: 'require', params: { match: is('tags', FISH), scope: { days: ['friday'], meals: ['lunch'] }, strength: 'prefer' } },
     ], 1);
     expect(hard(r)).toEqual([]);
     expect(r.justifications).toContainEqual(expect.objectContaining({ ruleId: 2, level: 'soft', group: { day: 'friday', meal: 'lunch' } }));

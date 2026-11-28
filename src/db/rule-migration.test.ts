@@ -1127,8 +1127,31 @@ describe('v27 stored rules match tags instead of the old tag fields', () => {
   const MATCHER_KEYS = ['match', 'when', 'of', 'with'];
   const matchersOf = (r: RuleRecord) => Object.entries((r.spec as { params: Record<string, unknown> }).params).filter(([k]) => MATCHER_KEYS.includes(k)) as [string, Matcher][];
   const FIELD_NAMES = (m: Matcher) => [...matcherFields(m)];
-  const assignments = () => COMPONENTS.map((c) => ({ c: c as unknown as ComponentLike, part: 2, day: 'monday' as const, meal: 'lunch' as const }));
-  const matched = (m: Matcher) => assignments().filter(compileMatcher(m)).map((a) => a.c.id);
+  // Dishes have no old tag fields since v28, so the planner's matcher reads none: the old leaves are read here off the
+  // fixture's dishes, as the matcher read them when v27 ran.
+  type Dish = (typeof COMPONENTS)[number];
+  const OLD_READ: Record<string, (c: Dish) => unknown> = {
+    dietary_tags: (c) => c.dietary_tags, protein_tag: (c) => c.protein_tag, regional_tags: (c) => c.regional_tags, occasion_tags: (c) => c.occasion_tags,
+  };
+  const test = (m: Matcher, c: Dish): boolean => {
+    if ('all' in m) return m.all.every((x) => test(x, c));
+    if ('any' in m) return m.any.some((x) => test(x, c));
+    if ('not' in m) return !test(m.not, c);
+    const read = OLD_READ[m.field];
+    if (!read) return compileMatcher(m)({ c: c as unknown as ComponentLike, part: 2, day: 'monday', meal: 'lunch' });
+    const v = read(c);
+    const list = (v as unknown[] | undefined) ?? [];
+    const values = m.value as unknown as unknown[];
+    switch (m.op) {
+      case 'eq': return v === m.value;
+      case 'neq': return v !== m.value;
+      case 'in': return values.includes(v);
+      case 'has': return list.includes(m.value);
+      case 'hasAny': return values.some((x) => list.includes(x));
+      case 'hasAll': return values.every((x) => list.includes(x));
+    }
+  };
+  const matched = (m: Matcher) => COMPONENTS.filter((c) => test(m, c)).map((c) => c.id);
 
   it('rewrites each old tag leaf to tags, in all, any, not, a link and an owned rule, and the same dishes match', async () => {
     const before = await openV26(OLD);

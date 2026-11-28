@@ -6,7 +6,7 @@ import { compileRules } from '@/rules';
 import { ALL_CASES } from './cases';
 import { failsWithoutSubject, knownIds, libraryFor, recordsOf, rulePartsOf, runPlanCase, type CaseBudget } from './run';
 import { constraintsFor, seedDish, seededLibrary, seededLinks } from './seeded-library';
-import { CASE_PARTS, caseLink } from './library';
+import { CASE_PART_ID, CASE_PARTS, caseLink } from './library';
 import type { PlanCase } from './types';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -50,7 +50,7 @@ describe.skipIf(!process.env.MEASURE_BUDGET)('measure search budget', () => {
       if (n >= full.length) return full;
       const keep = new Set(REQUIRED.map((r) => dishIn(full, r).id));
       for (const type of ['base', 'curry', 'subzi', 'extra'] as const) {
-        const of = full.filter((d) => d.componentType === type);
+        const of = full.filter((d) => d.part_id === CASE_PART_ID[type]);
         const want = Math.max(Math.round((of.length * n) / full.length), of.filter((d) => keep.has(d.id)).length);
         const rest = of.filter((d) => !keep.has(d.id));
         const need = want - of.filter((d) => keep.has(d.id)).length;
@@ -62,8 +62,8 @@ describe.skipIf(!process.env.MEASURE_BUDGET)('measure search budget', () => {
     // 15 more links: six other bases and six curries each bring an extra, three more bring a curry.
     const heavy = (lib: ComponentLike[]) => {
       const d = (name: string) => dishIn(lib, name);
-      const others = lib.filter((x) => x.componentType === 'base' && x.name !== 'Plain Rice' && x.name !== 'Idli').slice(0, 6);
-      const curries = lib.filter((x) => x.componentType === 'curry' && x.name !== 'Sambar').slice(0, 6);
+      const others = lib.filter((x) => x.part_id === CASE_PART_ID.base && x.name !== 'Plain Rice' && x.name !== 'Idli').slice(0, 6);
+      const curries = lib.filter((x) => x.part_id === CASE_PART_ID.curry && x.name !== 'Sambar').slice(0, 6);
       const extras = [d('Papad').id, d('Coconut Chutney').id];
       return [
         ...light(lib),

@@ -180,6 +180,8 @@ function leafFields(value: unknown, out = new Set<string>()): Set<string> {
 }
 
 const OLD_TAG_FIELDS = ['dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags'] as const;
+/** Fields named after a dish's type, or its old category fields: a drafted rule names parts and categories instead. */
+const OLD_TYPE_FIELDS: readonly string[] = [...TYPE_FIELDS, 'base_category_id', 'extra_category_id', 'curry_category'];
 
 /**
  * Shared by simulate_with_rule and propose_rule: the spec must satisfy the template schema, not be one only a dish
@@ -201,12 +203,12 @@ function checkSpec(raw: unknown): { ok: true; spec: RuleSpec } | { ok: false; er
     return { ok: false, error: `${r.data.template} is not a rule you can draft here; use links on propose_pairing (or propose_dish) for the dish that brings the side` };
   }
   const fields = leafFields(r.data.params);
-  // The old tag fields only still match a dish that carries the old values; tags is what a drafted rule matches.
+  // Dishes no longer have the old tag fields; tags is what a drafted rule matches.
   const oldTags = [...fields].filter((f) => (OLD_TAG_FIELDS as readonly string[]).includes(f));
   if (oldTags.length) {
     return { ok: false, error: `${oldTags.join(', ')} cannot be drafted; use the tags field instead: { field: "tags", op: "has", value: "<group id>:<value id>" } with ids from summary.tagGroups in the context` };
   }
-  const old = [...fields].filter((f) => (TYPE_FIELDS as readonly string[]).includes(f));
+  const old = [...fields].filter((f) => OLD_TYPE_FIELDS.includes(f));
   if (old.length) {
     return { ok: false, error: `${old.join(', ')} cannot be drafted; use part and category ids from summary.parts in the context (fields part and category)` };
   }
