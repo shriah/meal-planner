@@ -2,129 +2,57 @@ import { describe, it, expect } from 'vitest'
 import { filterComponents } from './filter-components'
 import type { ComponentRecord } from '@/types/component'
 
-// Inline test fixtures with known tag values
-const fixtures: ComponentRecord[] = [
-  {
-    id: 1,
-    name: 'Steamed Rice',
-    componentType: 'base',
-    dietary_tags: ['veg', 'vegan'],
-    protein_tag: 'none',
-    regional_tags: ['south-indian', 'pan-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    base_type: 'rice-based',
-  },
-  {
-    id: 2,
-    name: 'Dal Tadka',
-    componentType: 'curry',
-    dietary_tags: ['veg'],
-    protein_tag: 'dal',
-    regional_tags: ['north-indian', 'pan-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-  },
-  {
-    id: 3,
-    name: 'Dal Makhani',
-    componentType: 'curry',
-    dietary_tags: ['veg'],
-    protein_tag: 'dal',
-    regional_tags: ['north-indian'],
-    occasion_tags: ['festive'],
-    created_at: '2026-01-01T00:00:00Z',
-  },
-  {
-    id: 4,
-    name: 'Chicken Curry',
-    componentType: 'curry',
-    dietary_tags: ['non-veg'],
-    protein_tag: 'chicken',
-    regional_tags: ['coastal-konkan', 'pan-indian'],
-    occasion_tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-  },
-  {
-    id: 5,
-    name: 'Methi Subzi',
-    componentType: 'subzi',
-    dietary_tags: ['veg', 'jain'],
-    protein_tag: 'none',
-    regional_tags: ['north-indian'],
-    occasion_tags: ['fasting'],
-    created_at: '2026-01-01T00:00:00Z',
-  },
+// Tag groups: Diet 1 (veg 1, vegan 2, non-veg 3, jain 4), Region 2 (south 1, north 2), Spice level 9 (mild 1, hot 2).
+// The dishes carry `tags` only: none of the four old tag arrays.
+const dish = (id: number, name: string, tags: Record<number, number[]> = {}) =>
+  ({ id, name, part_id: 1, tags, created_at: '2026-01-01T00:00:00Z' }) as unknown as ComponentRecord
+
+const fixtures = [
+  dish(1, 'Steamed Rice', { 1: [1, 2], 2: [1] }),
+  dish(2, 'Dal Tadka', { 1: [1], 2: [2] }),
+  dish(3, 'Dal Makhani', { 1: [1], 2: [2], 9: [1] }),
+  dish(4, 'Chicken Curry', { 1: [3], 9: [2] }),
+  dish(5, 'Methi Subzi', { 1: [1, 4], 2: [2] }),
+  dish(6, 'No Tags'),
 ]
 
 describe('filterComponents', () => {
   it('returns all components when no search text and no tags active', () => {
-    const result = filterComponents(fixtures, '', [], [])
-    expect(result).toHaveLength(fixtures.length)
-    expect(result).toEqual(fixtures)
+    expect(filterComponents(fixtures, '', {})).toEqual(fixtures)
   })
 
-  it('filters by name case-insensitively', () => {
-    const result = filterComponents(fixtures, 'rice', [], [])
-    expect(result).toHaveLength(1)
-    expect(result[0].name).toBe('Steamed Rice')
+  it('treats a group with no active values as no filter', () => {
+    expect(filterComponents(fixtures, '', { 1: [] })).toEqual(fixtures)
   })
 
-  it('filters by partial name match', () => {
-    const result = filterComponents(fixtures, 'dal', [], [])
-    expect(result).toHaveLength(2)
-    const names = result.map(r => r.name)
-    expect(names).toContain('Dal Tadka')
-    expect(names).toContain('Dal Makhani')
+  it('filters by name case-insensitively and by part of a name', () => {
+    expect(filterComponents(fixtures, 'RICE', {}).map(c => c.name)).toEqual(['Steamed Rice'])
+    expect(filterComponents(fixtures, 'dal', {}).map(c => c.name)).toEqual(['Dal Tadka', 'Dal Makhani'])
   })
 
-  it('filters by single dietary tag', () => {
-    const result = filterComponents(fixtures, '', ['veg'], [])
-    expect(result.length).toBeGreaterThan(0)
-    result.forEach(c => {
-      expect(c.dietary_tags).toContain('veg')
-    })
+  it('filters by one value of a group', () => {
+    expect(filterComponents(fixtures, '', { 2: [1] }).map(c => c.name)).toEqual(['Steamed Rice'])
   })
 
-  it('filters by single regional tag', () => {
-    const result = filterComponents(fixtures, '', [], ['south-indian'])
-    expect(result).toHaveLength(1)
-    expect(result[0].name).toBe('Steamed Rice')
+  it('keeps a dish whose only tag is a value of a group the user made', () => {
+    expect(filterComponents(fixtures, '', { 9: [2] }).map(c => c.name)).toEqual(['Chicken Curry'])
   })
 
-  it('ANDs dietary and regional tags', () => {
-    const result = filterComponents(fixtures, '', ['veg'], ['north-indian'])
-    expect(result.length).toBeGreaterThan(0)
-    result.forEach(c => {
-      expect(c.dietary_tags).toContain('veg')
-      expect(c.regional_tags).toContain('north-indian')
-    })
-    // Chicken Curry (non-veg) should be excluded
-    const names = result.map(r => r.name)
-    expect(names).not.toContain('Chicken Curry')
-    // Steamed Rice (south-indian only) should be excluded
-    expect(names).not.toContain('Steamed Rice')
+  it('ANDs values within a group and across groups', () => {
+    expect(filterComponents(fixtures, '', { 1: [1, 4] }).map(c => c.name)).toEqual(['Methi Subzi'])
+    expect(filterComponents(fixtures, '', { 1: [1], 2: [2] }).map(c => c.name)).toEqual(['Dal Tadka', 'Dal Makhani', 'Methi Subzi'])
+    expect(filterComponents(fixtures, '', { 1: [1], 9: [1] }).map(c => c.name)).toEqual(['Dal Makhani'])
   })
 
-  it('ANDs multiple dietary tags', () => {
-    const result = filterComponents(fixtures, '', ['veg', 'jain'], [])
-    expect(result).toHaveLength(1)
-    expect(result[0].name).toBe('Methi Subzi')
-    result.forEach(c => {
-      expect(c.dietary_tags).toContain('veg')
-      expect(c.dietary_tags).toContain('jain')
-    })
+  it('drops a dish with no tags once any value is active', () => {
+    expect(filterComponents(fixtures, '', { 1: [1] }).map(c => c.name)).not.toContain('No Tags')
   })
 
   it('returns empty array for no matches', () => {
-    const result = filterComponents(fixtures, 'xyznonexistent', [], [])
-    expect(result).toHaveLength(0)
+    expect(filterComponents(fixtures, 'xyznonexistent', {})).toHaveLength(0)
   })
 
   it('combines search text with tag filters', () => {
-    const result = filterComponents(fixtures, 'rice', ['veg'], [])
-    expect(result).toHaveLength(1)
-    expect(result[0].name).toBe('Steamed Rice')
-    expect(result[0].dietary_tags).toContain('veg')
+    expect(filterComponents(fixtures, 'dal', { 9: [1] }).map(c => c.name)).toEqual(['Dal Makhani'])
   })
 })

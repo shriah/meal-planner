@@ -1,47 +1,56 @@
 /** @vitest-environment happy-dom */
 
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TagGroupRecord } from '@/types/tags';
 import { TagFilter } from './TagFilter';
 
 afterEach(cleanup);
 
+// Diet (veg 1, vegan 2) and Region (south 1); both groups name a value "Any" to show chips are told apart by group.
+const GROUPS: TagGroupRecord[] = [
+  { id: 7, name: 'Diet', position: 0, multiple: true, values: [{ id: 1, name: 'Veg' }, { id: 2, name: 'Vegan' }, { id: 3, name: 'Any' }], created_at: '' },
+  { id: 8, name: 'Region', position: 1, multiple: true, values: [{ id: 1, name: 'South' }, { id: 2, name: 'Any' }], created_at: '' },
+];
+
 const setup = (props: Partial<React.ComponentProps<typeof TagFilter>> = {}) => {
-  const onToggleDietary = vi.fn();
-  const onToggleRegional = vi.fn();
-  render(
-    <TagFilter dietary={['veg']} regional={['south-indian']} onToggleDietary={onToggleDietary} onToggleRegional={onToggleRegional} {...props} />,
-  );
-  return { onToggleDietary, onToggleRegional };
+  const onToggle = vi.fn();
+  render(<TagFilter groups={GROUPS} active={{ 7: [1], 8: [1] }} onToggle={onToggle} {...props} />);
+  return { onToggle };
 };
 
 describe('TagFilter', () => {
-  it('renders every dietary and regional tag as a button, pressed only when active', () => {
+  it('renders every value of every tag group as a button, pressed only when active', () => {
     setup();
-    expect(screen.getAllByRole('button')).toHaveLength(9);
-    expect(screen.getByRole('button', { name: 'veg' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'non-veg' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: 'south-indian' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'pan-indian' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('button')).toHaveLength(5);
+    const diet = within(screen.getByRole('group', { name: 'Diet' }));
+    expect(diet.getByRole('button', { name: 'Veg' })).toHaveAttribute('aria-pressed', 'true');
+    expect(diet.getByRole('button', { name: 'Vegan' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(screen.getByRole('group', { name: 'Region' })).getByRole('button', { name: 'South' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('toggles from the keyboard', async () => {
-    const { onToggleDietary, onToggleRegional } = setup();
-    screen.getByRole('button', { name: 'jain' }).focus();
+  it('renders nothing before there are tag groups', () => {
+    setup({ groups: [] });
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('toggles from the keyboard, naming the group and the value', async () => {
+    const { onToggle } = setup();
+    screen.getByRole('button', { name: 'Vegan' }).focus();
     await userEvent.keyboard('{Enter}');
-    expect(onToggleDietary).toHaveBeenCalledWith('jain');
-    screen.getByRole('button', { name: 'north-indian' }).focus();
+    expect(onToggle).toHaveBeenCalledWith(7, 2);
+    within(screen.getByRole('group', { name: 'Region' })).getByRole('button', { name: 'Any' }).focus();
     await userEvent.keyboard(' ');
-    expect(onToggleRegional).toHaveBeenCalledWith('north-indian');
+    expect(onToggle).toHaveBeenLastCalledWith(8, 2);
   });
 
-  it('disables tags that would match nothing, unless they are already active', async () => {
-    const { onToggleDietary } = setup({ isDisabled: (kind, tag) => kind === 'dietary' && (tag === 'vegan' || tag === 'veg') });
-    expect(screen.getByRole('button', { name: 'vegan' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'veg' })).not.toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'vegan' }));
-    expect(onToggleDietary).not.toHaveBeenCalled();
+  it('disables values that would match nothing, unless they are already active', async () => {
+    const { onToggle } = setup({ isDisabled: (group, value) => group === 7 && (value === 2 || value === 1) });
+    expect(screen.getByRole('button', { name: 'Vegan' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Veg' })).not.toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Vegan' }));
+    expect(onToggle).not.toHaveBeenCalled();
   });
 });

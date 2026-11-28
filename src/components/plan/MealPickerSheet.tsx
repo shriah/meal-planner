@@ -14,7 +14,7 @@ import { slotConflicts, type PlanProblem } from '@/services/plan-generation'
 import { useLibraryLookup } from '@/components/library/LibraryLookup'
 import type { DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
-import type { ComponentRecord, DietaryTag, RegionalTag } from '@/types/component'
+import type { ComponentRecord } from '@/types/component'
 import type { TagGroupRecord } from '@/types/tags'
 
 interface MealPickerSheetProps {
@@ -38,8 +38,8 @@ function tagLabels(dish: ComponentRecord, groups: readonly TagGroupRecord[]): { 
 
 export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing }: MealPickerSheetProps) {
   const [searchText, setSearchText] = useState('')
-  const [activeDietaryTags, setActiveDietaryTags] = useState<DietaryTag[]>([])
-  const [activeRegionalTags, setActiveRegionalTags] = useState<RegionalTag[]>([])
+  // Active filter values by tag group id.
+  const [activeTags, setActiveTags] = useState<Record<number, number[]>>({})
   const swapDish = usePlanStore(s => s.swapDish)
   const plan = usePlanStore(s => s.plan)
   const planningInput = useLiveQuery(() => (open ? loadPlanningInput() : undefined), [open])
@@ -50,8 +50,8 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing
   const components = useLiveQuery(() => getComponentsByPart(part), [part], [])
 
   const filtered = useMemo(
-    () => filterComponents(components ?? [], searchText, activeDietaryTags, activeRegionalTags),
-    [components, searchText, activeDietaryTags, activeRegionalTags],
+    () => filterComponents(components ?? [], searchText, activeTags),
+    [components, searchText, activeTags],
   )
 
   // Choices that would break a hard rule in this plan are still offered, as overrides.
@@ -78,24 +78,18 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing
     ]
   }, [conflicts, filtered])
 
-  function toggleDietaryTag(tag: DietaryTag) {
-    setActiveDietaryTags(prev =>
-      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
-    )
-  }
-
-  function toggleRegionalTag(tag: RegionalTag) {
-    setActiveRegionalTags(prev =>
-      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
-    )
+  function toggleTag(groupId: number, valueId: number) {
+    setActiveTags(prev => {
+      const values = prev[groupId] ?? []
+      return { ...prev, [groupId]: values.includes(valueId) ? values.filter(v => v !== valueId) : [...values, valueId] }
+    })
   }
 
   function handleSelect(componentId: number) {
     swapDish(`${day}-${slot}`, part, componentId, replacing)
     // Reset filters and close
     setSearchText('')
-    setActiveDietaryTags([])
-    setActiveRegionalTags([])
+    setActiveTags({})
     onOpenChange(false)
   }
 
@@ -116,12 +110,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing
             className="h-9"
           />
 
-          <TagFilter
-            dietary={activeDietaryTags}
-            regional={activeRegionalTags}
-            onToggleDietary={toggleDietaryTag}
-            onToggleRegional={toggleRegionalTag}
-          />
+          <TagFilter groups={lookup.tagGroups} active={activeTags} onToggle={toggleTag} />
         </div>
 
         {/* Component list */}

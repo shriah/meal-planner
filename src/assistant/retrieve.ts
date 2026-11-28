@@ -3,9 +3,7 @@ import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAN
 import { convertedPartIds } from '@/rules/legacy-parts';
 import { dishesWithParts } from '@/db/parts';
 import type { PlanningInput } from '@/services/plan-generation';
-import {
-  CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS, type ComponentRecord,
-} from '@/types/component';
+import type { ComponentRecord } from '@/types/component';
 import type { WeeklyPlan } from '@/types/plan';
 import type { TagGroupRecord } from '@/types/tags';
 import { MAX_LIST_ITEMS } from './limits';
@@ -34,11 +32,10 @@ export interface Slice {
 
 const MIN_WORD = 3;
 const STOP_WORDS = new Set(['the', 'and', 'with', 'for', 'why', 'not', 'any', 'can', 'are', 'does', 'how']);
-const TAG_VOCABULARY: readonly string[] = [
-  ...new Set([...DIETARY_TAGS, ...PROTEIN_TAGS, ...CURRY_CATEGORIES, ...REGIONAL_TAGS, ...OCCASION_TAGS]),
-].filter((t) => t !== 'none');
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+/** A tag value that says "no tag" and so is not a word to look for. */
+const isNone = (name: string) => norm(name) === 'none';
 // Letters, combining marks (Devanagari and Tamil vowel signs) and digits in any script.
 const words = (s: string) => norm(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -54,15 +51,15 @@ function matchLibrary(message: string, data: AssistantData) {
   const messageWords = new Set(words(message).filter((w) => w.length >= MIN_WORD && !STOP_WORDS.has(w)));
 
   const categoryIds = new Set(userCategories(data).filter((c) => contains(text, norm(c.name))).map((c) => c.id));
-  const tags = TAG_VOCABULARY.filter((t) => contains(text, t));
+  // Tag values by group: a dish's own tags are looked up by value name, so values the user made are found too.
+  const namedInText = new Set(data.tagGroups.flatMap((g) => g.values.filter((v) => !isNone(v.name) && contains(text, norm(v.name))).map((v) => `${g.id}:${v.id}`)));
 
   // 3 = whole name, 2 = a word of the name, 1 = tag or category. Higher scores are kept first when capped.
   const score = (c: ComponentRecord): number => {
     const name = norm(c.name);
     if (contains(text, name)) return 3;
     if (words(name).some((w) => messageWords.has(w))) return 2;
-    const own = [...c.dietary_tags, c.protein_tag, c.curry_category, ...c.regional_tags, ...c.occasion_tags];
-    if (tags.some((t) => own.includes(t as never))) return 1;
+    if (data.tagGroups.some((g) => (c.tags?.[g.id] ?? []).some((v) => namedInText.has(`${g.id}:${v}`)))) return 1;
     const cats = [c.category_id, c.base_category_id, c.extra_category_id];
     return cats.some((cat) => cat != null && categoryIds.has(cat)) ? 1 : 0;
   };

@@ -28,10 +28,28 @@ describe('buildSlice', () => {
   });
 
   it('matches case-insensitively, and by tag or category name', () => {
-    const library = [dish(1, 'Palak', { protein_tag: 'paneer' }), dish(2, 'Dal'), dish(3, 'Poori', { componentType: 'base', base_category_id: 5 })];
+    const library = [dish(1, 'Palak', { tags: { 2: [5] } }), dish(2, 'Dal'), dish(3, 'Poori', { componentType: 'base', base_category_id: 5 })];
     const categories: CategoryRecord[] = [{ id: 5, kind: 'base', name: 'Bread-based', created_at: '' }];
     expect(buildSlice('ANY PANEER dishes?', data({ library })).dishes.map((d) => d.id)).toEqual([1]);
     expect(buildSlice('too much bread-based', data({ library, categories })).dishes.map((d) => d.id)).toEqual([3]);
+  });
+
+  it('finds a dish by a value of a tag group the user made, with none of the old tag arrays', () => {
+    const tagGroups = [...TEST_TAG_GROUPS, { id: 9, name: 'Spice level', position: 4, multiple: false, values: [{ id: 1, name: 'Fiery' }, { id: 2, name: 'Mild' }], created_at: '' }];
+    const bare = (id: number, name: string, tags: Record<number, number[]>) => ({ id, name, part_id: 1, tags, created_at: '' }) as unknown as ComponentRecord;
+    const library = [bare(1, 'Misal', { 9: [1] }), bare(2, 'Khichdi', { 9: [2] }), bare(3, 'Poha', {})];
+    const slice = buildSlice('anything fiery for lunch', { ...data({ library }), tagGroups });
+    expect(slice.dishes.map((d) => d.id)).toEqual([1]);
+  });
+
+  it('reads tags, not the old fields: a dish is not found by a value only its old field holds', () => {
+    const library = [dish(1, 'Palak', { protein_tag: 'paneer' }), dish(2, 'Sambar', { curry_category: 'lentil' })];
+    expect(buildSlice('any paneer or lentil dishes?', data({ library })).dishes).toEqual([]);
+  });
+
+  it('does not match a value named none', () => {
+    const library = [dish(1, 'Palak', { tags: { 2: [7] } })];
+    expect(buildSlice('none of these', data({ library })).dishes).toEqual([]);
   });
 
   it('does not offer curry types as categories', () => {
