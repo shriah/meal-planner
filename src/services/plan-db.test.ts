@@ -25,7 +25,7 @@ function makePlan(baseId = 1): WeeklyPlan {
 // ─── beforeEach: clear relevant tables ───────────────────────────────────────
 
 beforeEach(async () => {
-  await db.transaction('rw', db.parts, db.tag_groups, () => ensurePartsAndTagGroups()); // the app creates them at start
+  await db.transaction('rw', db.parts, db.tag_groups, db.components, () => ensurePartsAndTagGroups()); // the app creates them at start
   await db.saved_plans.clear();
   await db.active_plan.clear();
 });

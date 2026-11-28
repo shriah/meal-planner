@@ -69,7 +69,7 @@ const makePlan = (): WeeklyPlan => toPartPlan(legacyPlan(), P);
 // ─── beforeEach: reset store + clear DB ───────────────────────────────────────
 
 beforeEach(async () => {
-  await db.transaction('rw', db.parts, db.tag_groups, () => ensurePartsAndTagGroups()); // the app creates them at start
+  await db.transaction('rw', db.parts, db.tag_groups, db.components, () => ensurePartsAndTagGroups()); // the app creates them at start
   await db.active_plan.clear();
   await db.saved_plans.clear();
   P = legacyPartIds(await db.parts.toArray());

@@ -22,8 +22,10 @@ async function groupOf(id: number): Promise<TagGroupRecord> {
 }
 
 /** Takes `remove` out of the tags of the dishes that hold it, and nothing else: a dish that holds none of it is not written. */
-async function removeFromDishes(groupId: number, remove: (valueId: number) => boolean): Promise<void> {
-  const holders = await db.components.filter((c) => (c.tags?.[groupId] ?? []).some(remove)).toArray();
+async function removeFromDishes(groupId: number, remove: (valueId: number) => boolean, wholeGroup = false): Promise<void> {
+  // A whole group goes from every dish that lists it, even with no value (each converted dish lists all four).
+  const holds = (c: { tags?: Record<number, number[]> }) => (wholeGroup ? !!c.tags && groupId in c.tags : (c.tags?.[groupId] ?? []).some(remove));
+  const holders = await db.components.filter(holds).toArray();
   for (const dish of holders) {
     const tags: Record<number, number[]> = { ...dish.tags };
     const kept = (tags[groupId] ?? []).filter((v) => !remove(v));
@@ -62,19 +64,12 @@ export async function setTagGroupMultiple(id: number, multiple: boolean): Promis
   });
 }
 
-/** Why a tag group can't be deleted, or undefined when it can. The Tag groups manager shows the same text on the disabled button. */
-export function deleteRefusal(group: Pick<TagGroupRecord, 'name' | 'legacy'>): string | undefined {
-  return group.legacy ? `${group.name} is built in and can't be deleted yet` : undefined;
-}
-
-/** Deletes a user-made tag group and removes it from every dish. */
+/** Deletes a tag group, starting ones included, and removes it from every dish. */
 export async function deleteTagGroup(id: number): Promise<void> {
   await inTransaction(async () => {
     const group = await db.tag_groups.get(id);
     if (!group) return;
-    const refusal = deleteRefusal(group);
-    if (refusal) throw new Error(refusal);
-    await removeFromDishes(id, () => true);
+    await removeFromDishes(id, () => true, true);
     await db.tag_groups.delete(id);
   });
 }

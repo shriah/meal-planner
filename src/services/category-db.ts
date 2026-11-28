@@ -1,5 +1,4 @@
 import { db } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { linkRule, readLink } from '@/rules';
 import type { CategoryKind, CategoryRecord } from '@/types/category';
 
@@ -22,10 +21,10 @@ export async function getAllCategories(): Promise<CategoryRecord[]> {
  * any other part has no kind.
  */
 export async function addCategory(category: { part_id: number; name: string }): Promise<number> {
-  return db.transaction('rw', db.categories, db.parts, db.tag_groups, async () => {
-    const { parts } = await ensurePartsAndTagGroups();
+  return db.transaction('rw', db.categories, db.parts, async () => {
     const partId = category.part_id;
-    const legacy = parts.find((p) => p.id === partId)?.legacy;
+    // The stored marker, read where it is: a part deleted or never converted gives no kind.
+    const legacy = (await db.parts.get(partId))?.legacy;
     const kind = KINDS.find((k) => k === legacy);
     return (await db.categories.add({
       name: category.name,

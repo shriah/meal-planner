@@ -10,12 +10,12 @@ import {
   convertedValueIds,
   convertLibrary,
   areCurryTypes,
-  hasConvertedParts,
   legacyPartIds,
   storedDish,
   type ConvertIds,
   type ConvertLookup,
 } from './parts';
+import { typePartIds } from '@/rules/legacy-parts';
 
 const PARTS: Record<ComponentType, number> = { base: 1, curry: 2, subzi: 3, extra: 4 };
 const GROUPS = { dietary: 10, protein: 11, regional: 12, occasion: 13 } as const;
@@ -188,11 +188,12 @@ describe('legacyPartIds', () => {
 describe('legacy-type checks', () => {
   const part = (legacy?: ComponentType) => ({ legacy });
 
-  it('hasConvertedParts needs one part per component type', () => {
-    expect(hasConvertedParts([part('base'), part('curry'), part('subzi'), part('extra')])).toBe(true);
-    expect(hasConvertedParts([part('base'), part('curry'), part('subzi')])).toBe(false);
-    expect(hasConvertedParts([part('base'), part('curry'), part('subzi'), part()])).toBe(false);
-    expect(hasConvertedParts([])).toBe(false);
+  it('typePartIds gives the ids only while one part per component type is left', () => {
+    const typed = (legacy?: ComponentType, id = 0) => ({ id, ...part(legacy) });
+    expect(typePartIds([typed('base', 1), typed('curry', 2), typed('subzi', 3), typed('extra', 4)])).toEqual({ base: 1, curry: 2, subzi: 3, extra: 4 });
+    expect(typePartIds([typed('base', 1), typed('curry', 2), typed('subzi', 3)])).toBeUndefined();
+    expect(typePartIds([typed('base', 1), typed('curry', 2), typed('subzi', 3), typed(undefined, 4)])).toBeUndefined();
+    expect(typePartIds([])).toBeUndefined();
   });
 
   it('areCurryTypes is true only for a non-empty list of curry-kind categories', () => {

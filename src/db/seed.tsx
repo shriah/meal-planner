@@ -6,7 +6,7 @@ import { is, type Matcher, type Meal } from '@/planner';
 import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/rules';
 import type { OldDish } from '@/db/old-dish';
 import type { CategoryKind } from '@/types/category';
-import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, legacyPartIds, storedDish } from '@/db/parts';
+import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, storedDish } from '@/db/parts';
 import { ensurePartsAndTagGroups, loadConvertLookup } from '@/db/parts-store';
 
 type SeedData = typeof import('@/db/seed-data');
@@ -40,10 +40,13 @@ export function runSeed(): Promise<void> {
 }
 
 async function seed(data: SeedData): Promise<void> {
-  // Every library has its parts, seeded or not: planning reads them without writing.
-  await ensurePartsAndTagGroups();
+  // A new library gets its starting parts and tag groups; planning reads them without writing.
+  const { parts: storedParts } = await ensurePartsAndTagGroups();
   const count = await db.components.count();
   if (count > 0) return; // Already seeded
+  // The seed is written over the four starting parts and tag groups; a library that deleted one is not seeded.
+  const starting = await loadConvertLookup();
+  if (!starting) return;
 
   const {
     materializePooriSeed,
@@ -51,10 +54,8 @@ async function seed(data: SeedData): Promise<void> {
     resolveSeededCurryCompatibilityIds,
     seededDays,
   } = data;
-  const { parts: storedParts, tagGroups: storedGroups } = await ensurePartsAndTagGroups();
-  const parts = legacyPartIds(storedParts);
-  const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => storedGroups.find((g) => g.legacy === k)!;
-  const tagGroupIds = Object.fromEntries(CONVERTED_TAG_GROUP_KEYS.map((k) => [k, groupOf(k).id])) as Record<(typeof CONVERTED_TAG_GROUP_KEYS)[number], number>;
+  const parts = starting.parts;
+  const tagGroupIds = Object.fromEntries(CONVERTED_TAG_GROUP_KEYS.map((k) => [k, starting.tagGroups[k].id])) as Record<(typeof CONVERTED_TAG_GROUP_KEYS)[number], number>;
 
   const categoryLookup = await ensureSeedCategories(data, { base: parts.base, extra: parts.extra });
   const seededPoori = materializePooriSeed(categoryLookup);
@@ -68,7 +69,7 @@ async function seed(data: SeedData): Promise<void> {
   );
   const stored = new Set(existing.filter((c) => c.kind === 'curry').map((c) => c.name));
   await db.categories.bulkAdd(newCategories.filter((c) => !stored.has(c.name)));
-  const lookup = await loadConvertLookup();
+  const lookup = (await loadConvertLookup())!;
   // The seed data is written in the old terms: each dish is converted, then stored with its part, category and tags only.
   const pooriRecord = convertDish(seededPoori as OldDish, lookup);
 

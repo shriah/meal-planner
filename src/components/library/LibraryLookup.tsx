@@ -5,8 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getAllComponents, getRules } from '@/services/food-db'
 import { getAllCategories, getCategoriesByKind } from '@/services/category-db'
 import { getParts, getTagGroups } from '@/services/parts-db'
-import { cappedParts, libraryNames, type Names, type RuleRecord } from '@/rules'
-import { hasConvertedParts, legacyPartIds } from '@/db/parts'
+import { cappedParts, libraryNames, rulePartsOf, type Names, type RuleRecord } from '@/rules'
 import type { ComponentRecord } from '@/types/component'
 import type { CategoryRecord } from '@/types/category'
 import type { PartRecord } from '@/types/part'
@@ -78,5 +77,5 @@ export function linkNames(lookup: LibraryLookup): Names {
  * lookup's parts and rules as the planner reads them. A dish is offered links to its own part only where two may meet.
  */
 export function cappedOf(lookup: Pick<LibraryLookup, 'parts' | 'rules'>): Set<number> {
-  return cappedParts(lookup.rules, { list: lookup.parts, ...(hasConvertedParts(lookup.parts) && { legacy: legacyPartIds(lookup.parts) }) })
+  return cappedParts(lookup.rules, rulePartsOf(lookup.parts))
 }

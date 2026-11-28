@@ -17,7 +17,6 @@ import { cn } from '@/lib/utils';
 import {
   addTagGroup,
   addTagValue,
-  deleteRefusal,
   deleteTagGroup,
   deleteTagValue,
   renameTagGroup,
@@ -229,27 +228,22 @@ function TagGroupsContent() {
 
   function renderGroup(group: TagGroupRecord) {
     const key = groupKey(group.id);
-    const refusal = deleteRefusal(group);
     const dKey = draftKey(group.id);
     const multipleKey = `${key}multiple`;
     return (
       <section key={group.id} className="space-y-3 rounded-md border border-border px-3 py-3" role="group" aria-label={group.name}>
         <div className="flex items-center gap-2">
           {nameInput(key, group.name, `Name of ${group.name}`, (name) => renameTagGroup(group.id, name))}
-          {/* The title sits on a wrapper too: a disabled button shows no tooltip in the browser. */}
-          <span title={refusal}>
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label={`Delete ${group.name}`}
-              title={refusal}
-              disabled={refusal !== undefined || busy[key]}
-              onClick={() => requestDelete({ key, label: group.name, dishes: heldBy(group.id), run: () => deleteTagGroup(group.id) })}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </span>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label={`Delete ${group.name}`}
+            disabled={busy[key]}
+            onClick={() => requestDelete({ key, label: group.name, dishes: heldBy(group.id), run: () => deleteTagGroup(group.id) })}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
         </div>
         {errors[key] && <p className="text-xs text-destructive" role="alert">{errors[key]}</p>}
         {pending?.key === key && renderConfirm(pending)}

@@ -272,23 +272,17 @@ describe('runSeed', () => {
       expect(again.tagGroups.map((g) => g.id)).toEqual(first.tagGroups.map((g) => g.id));
     });
 
-    it('matches stored parts by legacy: a short, reordered parts table gets the missing parts and every dish its own', async () => {
+    it('gives a library that holds some parts none of the starting ones, and does not seed it', async () => {
       const at = new Date().toISOString();
-      const [curryId, baseId] = (await db.parts.bulkAdd([
+      await db.parts.bulkAdd([
         { name: 'Curry', position: 0, varied: true, legacy: 'curry', created_at: at },
         { name: 'Base', position: 1, varied: true, legacy: 'base', created_at: at },
-      ] as never[], { allKeys: true })) as number[];
+      ] as never[]);
 
       await runSeed();
 
-      const parts = await db.parts.toArray();
-      expect(parts.map((p) => p.name).sort()).toEqual(['Base', 'Curry', 'Extras', 'Subzi']);
-      expect(parts.find((p) => p.name === 'Curry')!.id).toBe(curryId);
-      expect(parts.find((p) => p.name === 'Base')!.id).toBe(baseId);
-      const idOf = Object.fromEntries(parts.map((p) => [p.name, p.id]));
-      const partName = { base: 'Base', curry: 'Curry', subzi: 'Subzi', extra: 'Extras' } as const;
-      const seed = await seedRows();
-      for (const c of await db.components.toArray()) expect(c.part_id).toBe(idOf[partName[seed.get(c.id)!.componentType!]]);
+      expect((await db.parts.toArray()).map((p) => p.name)).toEqual(['Curry', 'Base']);
+      expect(await db.components.count()).toBe(0);
     });
 
     it('creates no fifth part or fifth tag group when the converted ones were renamed', async () => {
@@ -310,32 +304,25 @@ describe('runSeed', () => {
       for (const c of bases) expect(c.part_id).toBe(idOfBase);
     });
 
-    it('creates a missing part with its legacy set', async () => {
+    it('never recreates a starting part the user deleted', async () => {
       await ensurePartsAndTagGroups();
       const extras = (await db.parts.toArray()).find((p) => p.legacy === 'extra')!;
       await db.parts.delete(extras.id);
 
       const { parts } = await ensurePartsAndTagGroups();
 
-      expect(parts.find((p) => p.legacy === 'extra')).toMatchObject({ name: 'Extras', varied: false });
-      expect(parts).toHaveLength(4);
+      expect(parts.map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi']);
     });
 
-    it('creates a tag group that is missing and gives dishes its tags', async () => {
+    it('never recreates a starting tag group the user deleted, and then does not seed (the seed needs all four)', async () => {
       await ensurePartsAndTagGroups();
       const region = (await db.tag_groups.toArray()).find((g) => g.name === 'Region')!;
       await db.tag_groups.delete(region.id);
 
       await runSeed();
 
-      const groups = await db.tag_groups.toArray();
-      expect(groups).toHaveLength(4);
-      const created = groups.find((g) => g.name === 'Region')!;
-      expect(created.id).not.toBe(region.id);
-      const seed = await seedRows();
-      const tagged = (await db.components.toArray()).filter((c) => (seed.get(c.id)?.regional_tags ?? []).length > 0);
-      expect(tagged.length).toBeGreaterThan(0);
-      for (const c of tagged) expect(c.tags[created.id]).toHaveLength(seed.get(c.id)!.regional_tags!.length);
+      expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Dietary', 'Protein', 'Occasion']);
+      expect(await db.components.count()).toBe(0);
     });
   });
 });

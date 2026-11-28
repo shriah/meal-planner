@@ -16,7 +16,7 @@ export {
   type OwnedRule, type OwnedTemplate, type OwnedSlot, type LinkTarget, type LinkKind, type LinkParts, type LinkMode, type LinkValue, type LinkSlot, type DishLink, type LinkScope, type LinkWhen, type LinkStrength, type OwnedRuleChanges, type OwnedValues, type LinkChange, type DayMode,
 } from './owned';
 export { compileRules, cappedParts, partsOfDishes, tagIdsOf, ruleLevel, parseSpec, missingReferences, oldDishField, oldDishFieldMessage, OLD_DISH_FIELDS, TYPE_FIELDS, type RuleRecord, type KnownIds, type RuleIssue } from './record';
-export { toPartMatcher, constraintOverParts, libraryNames, type RuleParts } from './legacy-parts';
+export { toPartMatcher, constraintOverParts, libraryNames, typePartIds, rulePartsOf, matcherOverParts, type RuleParts } from './legacy-parts';
 export {
   CONDITION_FIELDS, OLD_CONDITION_FIELDS, toMatcher, fromMatcher, groupProblems, emptyGroup, tagGroupOf,
   type Condition, type ConditionGroup, type ConditionField, type ConditionValue, type ReadableField,

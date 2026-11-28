@@ -107,8 +107,10 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
   named by the stored type value and hidden from the category UI.
 - **Conversion.** `src/db/parts.ts` is a pure converter (`convertLibrary`, `convertDish`; `CONVERTED_PARTS`, `CONVERTED_TAG_GROUPS` fix the
   names and order: Base, Curry, Subzi, Extras; Dietary, Protein, Region, Occasion). The v21 upgrade runs it over stored rows, keeping every dish, rule and plan.
-- **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`),
-  which matches stored parts and groups by converted name and creates any that is missing.
+- **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
+  Since Stage 5 it creates the four starting parts only for a library with no parts and no dishes, and the four starting tag groups
+  only then and when there are no groups; a starting part or group the user deleted is never recreated. The seed itself runs only on a
+  library with no dishes that still holds all four starting parts and groups (it is written over them); otherwise it is skipped.
 - **Staying in step.** `src/services/parts-db.ts` derives the new fields from the old ones when a dish is added, updated or saved (an update
   rewrites them only when a source field changed); `addCategory` sets `part_id`; `deleteCategory` clears `category_id` with the old reference.
 - **Settled in Stage 4.** The seed and every dish save (not only the seed) match parts, tag groups, tag values and curry categories by name
@@ -146,7 +148,11 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
 
 - **Part identity.** A part and a tag group carry `legacy` (the converted name it began as: Base, Curry, Subzi, Extras; Dietary, Protein, Region,
   Occasion), written by v23 and by the seed (`ensurePartsAndTagGroups`). Renaming a part keeps `legacy`. Code that needs "the curry part" (presets, caps,
-  the conversion) finds it by `legacy` through `legacyPartIds`, never by name.
+  the conversion) reads the stored marker, never the name. Any part or group can be deleted (Stage 5), so live code never requires all four:
+  `typePartIds` (`src/rules/legacy-parts.ts`) gives the type-to-part ids only while all four parts remain, and `rulePartsOf` uses it to
+  rewrite rules still naming `role`/`componentType` (otherwise such a rule is named as not planned). The strict `legacyPartIds` (throws on a
+  missing part) is for the seed, the rule-case library and tests only. A library with no parts plans an empty week with one problem
+  (`NO_PARTS_MESSAGE`, `plan-generation.ts`).
 - **Rule shapes.** Leaves are `part` and `category` (a category id), not `role`, `componentType`, `base_category_id`, `extra_category_id` or
   `curry_category`. `only_allow`, `skip_when` and `no_repeat` take part ids (`no_repeat` without parts means every part; v24 writes them explicitly).
   Descriptions and the editor read part names from the stored parts. A rule naming a deleted category reads "category #n".
@@ -240,9 +246,9 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
 - **Editing parts, categories and tag groups.** `src/services/parts-edit.ts` (`addPart`, `renamePart`, `movePart`, `setPartVaried`, `deletePart`),
   `category-db.ts` (`addCategory({ part_id, name })`, rename, delete) and `tag-groups-db.ts` (groups and values; `multiple` toggle). UI: `PartsManager`,
   `CategoryManager`, `TagGroupsManager` and the dish form (`ComponentForm`: part, category from that part, tags by group, move to another part). Each form keeps a baseline, so a
-  save with no edits writes nothing. Renaming is always safe (converted parts and groups are found by `legacy`). A user-made part can be deleted only when
-  no dish is in it (its categories go with it); the four converted parts and four converted groups cannot be deleted until Stage 5. Deleting a tag value or user group
-  removes it from every dish's `tags`; value ids are never reused (`TagGroupRecord.next_value_id`, optional, defaulted on read). A dish form offers Meals only for first-part dishes and Days for every dish.
+  save with no edits writes nothing. Renaming is always safe (converted parts and groups are found by `legacy`). Any part, starting ones included, can be deleted
+  only when no dish is in it (its categories go with it); any tag group can be deleted. Deleting a tag value or a group
+  removes it from every dish's `tags` (a group's key goes even where it held no value); value ids are never reused (`TagGroupRecord.next_value_id`, optional, defaulted on read). A dish form offers Meals only for first-part dishes and Days for every dish.
 - **Stock defaults follow parts.** `syncStockDefaults(before, after)` (`parts-edit.ts`) rewrites never-edited stock defaults (those deep-equal to `defaultRules(before)`) to
   `defaultRules(after)` whenever a part is added, deleted, moved or has `varied` toggled. An edited default is left alone.
 - **Storage caps removed; cap restore.** `legacySlotCaps` and `appSingleParts` are gone: a part holds one dish only when the first part or a hard per-meal cap of 1 says so.

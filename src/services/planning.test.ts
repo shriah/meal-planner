@@ -5,10 +5,12 @@ import { runSeed } from '@/db/seed';
 import { is } from '@/planner';
 import { linkRule as buildLink } from '@/rules';
 import { addRule } from '@/services/food-db';
-import { planFromData, slotConflicts } from './plan-generation';
+import { NO_PARTS_MESSAGE, planFromData, slotConflicts } from './plan-generation';
 import { generatePlan, loadPlanningInput } from './planning';
 import { getParts } from '@/services/parts-db';
 import { legacyPartIds } from '@/db/parts';
+import { deletePart } from '@/services/parts-edit';
+import { deleteTagGroup } from '@/services/tag-groups-db';
 
 /** The stored converted parts' ids, by legacy name. */
 const partIds = async () => legacyPartIds(await getParts());
@@ -109,15 +111,78 @@ describe('loadPlanningInput parts', () => {
     expect(input.library).toEqual(await db.components.toArray());
   });
 
-  it('throws an Error naming the missing part when the library has no parts', async () => {
-    await expect(loadPlanningInput()).rejects.toThrow('no "Base" part');
+  it('plans a week with only Base and Extras once Curry and Subzi are deleted', async () => {
+    await runSeed();
+    const P = await partIds();
+    await db.components.where('part_id').anyOf(P.curry, P.subzi).delete();
+    await deletePart(P.curry);
+    await deletePart(P.subzi);
+
+    const input = await loadPlanningInput();
+    expect(input.parts.map((p) => p.name)).toEqual(['Base', 'Extras']);
+    const outcome = planFromData(input, { seed: 1 });
+    expect(outcome.plan.slots).toHaveLength(21);
+    for (const slot of outcome.plan.slots) {
+      expect(Object.keys(slot.parts).map(Number).every((k) => k === P.base || k === P.extra)).toBe(true);
+      expect(slot.parts[P.base]).toHaveLength(1);
+    }
+    expect(outcome.problems.filter((p) => p.level === 'hard')).toEqual([]);
+    // The caps on the deleted parts are named as not applied, not planned over a part that is gone.
+    expect(outcome.ruleIssues.map((i) => i.name)).toEqual(expect.arrayContaining(['At most one Curry per meal', 'At most one Subzi per meal']));
   });
 
-  it('runSeed creates the parts of a library that already has dishes', async () => {
+  it('a library whose parts were all deleted plans an empty week instead of failing', async () => {
+    await runSeed();
+    await db.components.clear();
+    for (const p of await getParts()) await deletePart(p.id);
+    // Without parts there is nothing to plan; no error is thrown, and the week says why it is empty.
+    const outcome = planFromData(await loadPlanningInput(), { seed: 1 });
+    expect(outcome.plan.slots).toHaveLength(21);
+    expect(outcome.plan.slots.every((s) => Object.keys(s.parts).length === 0)).toBe(true);
+    expect(outcome.problems).toEqual([expect.objectContaining({ level: 'hard', message: NO_PARTS_MESSAGE })]);
+  });
+
+  it('a library that lost Curry and every dish is not seeded again on reopen', async () => {
+    await runSeed();
+    const P = await partIds();
+    await db.components.clear();
+    await deletePart(P.curry);
+    const rules = await db.rules.count();
+    await runSeed();
+    expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Subzi', 'Extras']);
+    expect(await db.components.count()).toBe(0);
+    expect(await db.rules.count()).toBe(rules);
+  });
+
+  it('a library with no parts, tag groups or dishes gets the starting parts and tag groups again', async () => {
+    await runSeed();
+    await db.components.clear();
+    for (const p of await getParts()) await deletePart(p.id);
+    for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
+    await runSeed();
+    expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
+    expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Dietary', 'Protein', 'Region', 'Occasion']);
+    expect(await db.components.count()).toBeGreaterThan(0);
+  });
+
+  it('a library whose dishes and parts were all deleted gets the starting parts back, but not a deleted tag group', async () => {
+    await runSeed();
+    await db.components.clear();
+    for (const p of await getParts()) await deletePart(p.id);
+    const dietary = (await db.tag_groups.toArray()).find((g) => g.legacy === 'dietary')!;
+    await deleteTagGroup(dietary.id);
+    await runSeed();
+    expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
+    expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']);
+    // The seed needs every starting tag group, so the library stays empty rather than half seeded.
+    expect(await db.components.count()).toBe(0);
+  });
+
+  it('runSeed gives a library that has dishes no parts it lacks', async () => {
     await runSeed();
     await db.parts.clear();
-    await runSeed(); // dishes exist, so nothing is seeded, but the parts come back
-    expect(await db.parts.count()).toBe(4);
+    await runSeed(); // dishes exist, so nothing is seeded and no part is made
+    expect(await db.parts.count()).toBe(0);
   });
 
   it('runs inside a live query, which refuses writes', async () => {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { runSeed } from '@/db/seed';
 import type { ComponentRecord } from '@/types/component';
 import { getTagGroups } from '@/services/parts-db';
 import {
@@ -81,7 +82,7 @@ describe('tag groups', () => {
     expect((await db.tag_groups.get(g))?.multiple).toBe(true);
   });
 
-  it('deletes a user-made group and takes it off every dish, but refuses a converted one', async () => {
+  it('deletes a user-made group and takes it off every dish', async () => {
     const g = await addTagGroup({ name: 'Spice level', multiple: true });
     await addTagValue(g, 'Mild');
     const dietary = (await getTagGroups()).find((x) => x.legacy === 'dietary')!;
@@ -89,8 +90,26 @@ describe('tag groups', () => {
     await deleteTagGroup(g);
     expect(await db.tag_groups.get(g)).toBeUndefined();
     expect((await db.components.get(1))?.tags).toEqual({ [dietary.id]: [1] });
-    await expect(deleteTagGroup(dietary.id)).rejects.toThrow("Dietary is built in and can't be deleted yet");
-    expect(await db.tag_groups.get(dietary.id)).toBeDefined();
+  });
+
+  it('deletes a converted group, takes it off every dish, and reopening does not bring it back', async () => {
+    const groups = await getTagGroups();
+    const dietary = groups.find((x) => x.legacy === 'dietary')!;
+    const protein = groups.find((x) => x.legacy === 'protein')!;
+    await db.components.bulkAdd([
+      dish(1, { tags: { [dietary.id]: [1, 2], [protein.id]: [3] } }),
+      dish(2, { tags: { [dietary.id]: [] } }),
+      dish(3, { tags: { [protein.id]: [1] } }),
+    ]);
+    await deleteTagGroup(dietary.id);
+    expect(await db.tag_groups.get(dietary.id)).toBeUndefined();
+    expect((await db.components.toArray()).map((c) => c.tags)).toEqual([{ [protein.id]: [3] }, {}, { [protein.id]: [1] }]);
+
+    db.close();
+    await db.open();
+    await runSeed();
+    await ensurePartsAndTagGroups();
+    expect((await getTagGroups()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']);
   });
 
   it('never reuses the id of a deleted value, even the largest', async () => {

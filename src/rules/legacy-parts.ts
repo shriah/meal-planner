@@ -16,6 +16,30 @@ export interface RuleParts {
   legacy?: LegacyParts;
 }
 
+/**
+ * The part id of each component type, read from the stored `legacy` markers, or undefined unless all four converted
+ * parts are still in the library (any of them can be deleted). Only rules stored before rules named parts need this.
+ */
+export function typePartIds(parts: readonly { id: number; legacy?: ComponentType }[]): LegacyParts | undefined {
+  const ids: Partial<LegacyParts> = {};
+  for (const p of parts) if (p.legacy) ids[p.legacy] ??= p.id;
+  return ids.base !== undefined && ids.curry !== undefined && ids.subzi !== undefined && ids.extra !== undefined ? ids as LegacyParts : undefined;
+}
+
+/**
+ * The parts a stored rule set is compiled against, `list` in meal order. Rules still naming a component type are
+ * rewritten to parts only while all four converted parts exist; otherwise such a rule is named as not planned.
+ */
+export function rulePartsOf(list: readonly PlannerPart[]): RuleParts {
+  const legacy = typePartIds(list);
+  return legacy ? { list, legacy } : { list };
+}
+
+/** A matcher as planning reads it over `parts`: a `role` or `componentType` leaf names the part it was converted to. */
+export function matcherOverParts(m: Matcher, parts: RuleParts): Matcher {
+  return parts.legacy ? toPartMatcher(m, parts.legacy) : m;
+}
+
 /** Rewrites every `role` and `componentType` leaf (eq, neq, in) to the same op on `part`. Other leaves are unchanged. */
 export function toPartMatcher(m: Matcher, legacy: LegacyParts): Matcher {
   if (isLeaf(m)) {

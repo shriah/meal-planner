@@ -126,7 +126,8 @@ export function PartsManager() {
   function renderPartRow(part: PartRecord, index: number) {
     const edit = edits[part.id];
     const error = errors[part.id];
-    const refusal = deleteRefusal(part, dishCount(part.id));
+    // Rows show only once the lookup has loaded, so the dish count is never read from an empty placeholder.
+    const refusal = deleteRefusal(dishCount(part.id));
     const isDeleting = deleteId === part.id;
 
     return (

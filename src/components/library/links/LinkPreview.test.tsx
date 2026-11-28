@@ -47,7 +47,7 @@ beforeEach(async () => {
   await db.rules.clear();
   await db.parts.clear();
   await db.tag_groups.clear();
-  const { parts } = await db.transaction('rw', db.parts, db.tag_groups, () => ensurePartsAndTagGroups()); // the app creates them at start
+  const { parts } = await db.transaction('rw', db.parts, db.tag_groups, db.components, () => ensurePartsAndTagGroups()); // the app creates them at start
   const P = legacyPartIds(parts);
   await db.active_plan.clear();
   // The plan store is a module singleton; start every test unhydrated.

@@ -3,12 +3,11 @@ import {
   bringsWith, broughtScore, buildModel, compareBrought, candidateWeight, chooseCandidate, explain, fromPartSlots, mealBrings, partPosition, planWeek, score, slotIndex, slotPairs,
   MEALS, type Brings, type Justification, type Meal, type ModelInput, type PlanState, type WeekPartPins,
 } from '@/planner';
-import { compileRules, describeSpec, libraryNames, parseSpec, partsOfDishes, tagIdsOf, type Names, type RuleIssue, type RuleRecord } from '@/rules';
+import { compileRules, describeSpec, libraryNames, parseSpec, partsOfDishes, rulePartsOf, tagIdsOf, type Names, type RuleIssue, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
-import { legacyPartIds } from '@/db/parts';
 import { mealDishIds } from './meal-order';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
@@ -74,7 +73,6 @@ function whereText(g: Justification['group']): string {
 /** Planner input for the stored data, the rules that were skipped, and a way to word each problem. */
 function modelFromData(input: PlanningInput) {
   const { categories, rules, parts } = input;
-  const legacy = legacyPartIds(parts);
   const library = input.library;
   const known = {
     components: new Set(library.map((c) => c.id)),
@@ -84,7 +82,7 @@ function modelFromData(input: PlanningInput) {
     ...(input.tagGroups && { tags: tagIdsOf(input.tagGroups) }),
     categoryPart: new Map(categories.flatMap((c) => (c.part_id === undefined ? [] : [[c.id, c.part_id] as const]))),
   };
-  const { constraints, issues } = compileRules(rules, known, { list: parts, legacy });
+  const { constraints, issues } = compileRules(rules, known, rulePartsOf(parts));
   const componentName = new Map(library.map((c) => [c.id, c.name]));
   const partName = new Map(parts.map((p) => [p.id, p.name.toLowerCase()]));
   const names: Names = libraryNames({ dishes: library, categories, parts, tagGroups: input.tagGroups });
@@ -137,10 +135,18 @@ function modelFromData(input: PlanningInput) {
   const model: ModelInput = { library, parts, constraints };
   /** A stored plan as the planner's week. A part the model does not have is ignored. */
   const stateOf = (plan: WeeklyPlan): PlanState => fromPartSlots(plan.slots, parts);
-  return { model, legacy, library, stateOf, issues, problemOf, problemsOf, ruleById };
+  return { model, library, stateOf, issues, problemOf, problemsOf, ruleById };
 }
 
+/** What planning says for a library with no parts (every one can be deleted): there is nothing a meal could hold. */
+export const NO_PARTS_MESSAGE = 'The library has no parts, so no meal can be planned. Add a part to plan a week.';
+
 export function planFromData(input: PlanningInput, opts: PlanningOptions = {}): PlanningOutcome {
+  if (input.parts.length === 0) {
+    const slots = ALL_DAYS.flatMap((day) => MEALS.map((meal_slot): PlanSlot => ({ day, meal_slot, parts: {} })));
+    const problem: PlanProblem = { level: 'hard', reason: 'No parts', message: NO_PARTS_MESSAGE };
+    return { plan: { slots }, problems: [problem], ruleIssues: [], paired: [], stoppedEarly: false };
+  }
   const { model, library, issues, problemOf, problemsOf, ruleById } = modelFromData(input);
   const result = planWeek(model, {
     pins: opts.pins,

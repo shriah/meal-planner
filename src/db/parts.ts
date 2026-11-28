@@ -10,6 +10,7 @@ import {
 } from '@/types/component';
 import type { ConvertedPartKey, PartRecord } from '@/types/part';
 import { OLD_DISH_KEYS, type OldDish } from './old-dish';
+import { typePartIds } from '@/rules/legacy-parts';
 import type { ConvertedTagGroupKey, TagGroupRecord } from '@/types/tags';
 
 /** Today's four component types as parts, in meal order. */
@@ -22,20 +23,15 @@ export const CONVERTED_PARTS: Record<ConvertedPartKey, Pick<PartRecord, 'name' |
 
 export type LegacyParts = Record<ConvertedPartKey, number>;
 
-/** The part id of each component type, matched by `legacy` (never by name). Throws when one is missing. */
+/**
+ * The part id of each component type, matched by `legacy` (never by name). Throws when one is missing, so it is only
+ * for a library known to hold all four: the seed, the rule-case library and tests. Live code uses `typePartIds`.
+ */
 export function legacyPartIds(parts: readonly Pick<PartRecord, 'id' | 'legacy'>[]): LegacyParts {
-  const idOf = (type: ConvertedPartKey): number => {
-    const { name } = CONVERTED_PARTS[type];
-    const part = parts.find((p) => p.legacy === type);
-    if (!part) throw new Error(`no "${name}" part`);
-    return part.id;
-  };
-  return { base: idOf('base'), curry: idOf('curry'), subzi: idOf('subzi'), extra: idOf('extra') };
-}
-
-/** Whether every converted part (one per legacy component type) is among `parts`. */
-export function hasConvertedParts(parts: readonly Pick<PartRecord, 'legacy'>[]): boolean {
-  return (Object.keys(CONVERTED_PARTS) as ConvertedPartKey[]).every((t) => parts.some((p) => p.legacy === t));
+  const ids = typePartIds(parts);
+  if (ids) return ids;
+  const missing = (Object.keys(CONVERTED_PARTS) as ConvertedPartKey[]).find((t) => !parts.some((p) => p.legacy === t))!;
+  throw new Error(`no "${CONVERTED_PARTS[missing].name}" part`);
 }
 
 /** Whether a part's categories are curry types: some, and all of the curry kind (what a converted Curry part holds). */

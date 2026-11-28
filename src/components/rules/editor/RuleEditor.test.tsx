@@ -16,7 +16,7 @@ import { RuleEditor } from './RuleEditor';
 afterEach(() => cleanup());
 
 beforeEach(async () => {
-  await Promise.all([db.categories.clear(), db.components.clear(), db.rules.clear()]);
+  await Promise.all([db.categories.clear(), db.components.clear(), db.rules.clear(), db.parts.clear(), db.tag_groups.clear()]);
   const { parts, tagGroups } = await ensurePartsAndTagGroups();
   const curry = parts.find((p) => p.legacy === 'curry')!.id;
   // The converted groups' values by name, as `{ group id: [value ids] }`.
