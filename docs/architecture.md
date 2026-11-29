@@ -262,9 +262,11 @@ shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` unt
 - **Saved meals (v26).** A saved meal is stored by part like a plan slot, with its extras folded into their part; `meal_extras` is dropped. Each dish is grouped under its own `part_id`.
 - **Stored rules (v27, `src/db/rules-over-parts.ts`).** A rule matching the old tag fields (`dietary_tags`, `protein_tag`, `regional_tags`, `occasion_tags`) is rewritten to match
   `tags`. A value name outside the old starting list (in a rule, or in a dish's old list, which v21 dropped from its tags) is first added to its converted group as a new value
-  (`addOffListTagValues` in `client.ts`, run at the start of v27 and again of v28), and a single value given to a list operator reads as a list of one. Only a corrupt rule (a
-  value that is not a name, an operator the field did not take, several values where one goes) or one whose tag group was deleted is left untouched; a notice row
-  (`rule-migration-v27`) names it, and at planning it is skipped and named as a rule issue.
+  (`addOffListTagValues` in `client.ts`, run at the start of v27 and again of v28), and a single value given to a list operator reads as a list of one. Names are compared
+  trimmed and ignoring case, as the app compares value names (`tagNameKey`), so a rule saying `Keto` also matches dishes tagged `keto` (the old engine compared exactly), and
+  an empty name adds no value. Only a corrupt rule (a value that is not a name or is empty, an operator the field did not take, several values where one goes, a rewrite the
+  rule schema rejects) or one whose tag group was deleted is left untouched; a notice row (`rule-migration-v27`) names it, and at planning it is skipped and named as a rule
+  issue. A dev database already at v27 keeps the rules the earlier v27 skipped: v28 does not retry the rewrite (main is at v25; v27 and v28 are unreleased).
 - **Old tag names by position.** The upgrades and the seed map an old list name to value id k when it is the k-th entry of the old list (`tagValueIds`). This assumes the starting
   group's values were never renamed or reordered; a renamed starting value still answers to its old name.
 - **Dishes (v28).** A dish keeps only `part_id`, `category_id` and `tags` (v28 fills in a missing category or tags from the old fields first, and adds to a dish's tags the
