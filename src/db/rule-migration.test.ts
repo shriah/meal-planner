@@ -1520,7 +1520,7 @@ describe('a tag value outside the starting list is added to its group, not skipp
     leafRule('Two on eq', 'protein_tag', 'eq', ['egg', 'paleo']),
   ];
 
-  async function openAt(version: 25 | 26 | 27, rules: object[], groups: object[] = GROUPS) {
+  async function openAt(version: 25 | 26 | 27, rules: object[], groups: object[] = GROUPS, components: object[] = COMPONENTS) {
     db.close();
     await Dexie.delete('FoodPlannerDB');
     const v = new Dexie('FoodPlannerDB');
@@ -1528,7 +1528,7 @@ describe('a tag value outside the starting list is added to its group, not skipp
     await v.open();
     await v.table('parts').bulkAdd(PARTS);
     await v.table('tag_groups').bulkAdd(groups);
-    await v.table('components').bulkAdd(COMPONENTS);
+    await v.table('components').bulkAdd(components);
     await v.table('rules').bulkAdd(rules);
     const before = await v.table('rules').toArray() as RuleRecord[];
     v.close();
@@ -1634,6 +1634,18 @@ describe('a tag value outside the starting list is added to its group, not skipp
     expect((await dietary()).values.filter((v) => v.name === 'keto')).toEqual([{ id: KETO, name: 'keto' }]);
     expect((await db.components.get(31))!.tags[GROUP_ID.dietary]).toEqual([KETO]);
     expect((await db.components.get(30))!.tags[GROUP_ID.dietary]).toEqual([1, KETO]);
+  });
+
+  it('gives a dish v25 converts with no part its off-list values too: v25 drops them, and v28 adds them back from the old lists', async () => {
+    const partless: Record<string, unknown> = dish(35, ['veg', 'keto'], 'tofu');
+    delete partless.part_id;
+    delete partless.tags;
+    await openAt(25, [], GROUPS, [...COMPONENTS, partless]);
+
+    const c = (await db.components.get(35))!;
+    expect(c.part_id).toBe(2);
+    expect(c.tags).toEqual({ ...tagsOf(['veg'], undefined), [GROUP_ID.dietary]: [1, KETO], [GROUP_ID.protein]: [TOFU] });
+    for (const k of OLD_DISH_KEYS) expect(k in c, k).toBe(false);
   });
 
   it('upgrades a v27 database: the dishes still gain their off-list values before the old fields go', async () => {
