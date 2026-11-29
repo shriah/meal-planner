@@ -261,8 +261,14 @@ shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` unt
 
 - **Saved meals (v26).** A saved meal is stored by part like a plan slot, with its extras folded into their part; `meal_extras` is dropped. Each dish is grouped under its own `part_id`.
 - **Stored rules (v27, `src/db/rules-over-parts.ts`).** A rule matching the old tag fields (`dietary_tags`, `protein_tag`, `regional_tags`, `occasion_tags`) is rewritten to match
-  `tags`. A rule that cannot be mapped is left untouched and a notice row (`rule-migration-v27`) is written; at planning it is skipped and named as a rule issue.
-- **Dishes (v28).** A dish keeps only `part_id`, `category_id` and `tags` (v28 fills in a missing category or tags from the old fields first). The code that derived the old
+  `tags`. A value name outside the old starting list (in a rule, or in a dish's old list, which v21 dropped from its tags) is first added to its converted group as a new value
+  (`addOffListTagValues` in `client.ts`, run at the start of v27 and again of v28), and a single value given to a list operator reads as a list of one. Only a corrupt rule (a
+  value that is not a name, an operator the field did not take, several values where one goes) or one whose tag group was deleted is left untouched; a notice row
+  (`rule-migration-v27`) names it, and at planning it is skipped and named as a rule issue.
+- **Old tag names by position.** The upgrades and the seed map an old list name to value id k when it is the k-th entry of the old list (`tagValueIds`). This assumes the starting
+  group's values were never renamed or reordered; a renamed starting value still answers to its old name.
+- **Dishes (v28).** A dish keeps only `part_id`, `category_id` and `tags` (v28 fills in a missing category or tags from the old fields first, and adds to a dish's tags the
+  values of its old lists' off-list names; a group of one value per dish gains one only while the dish has none). The code that derived the old
   fields is gone; `convertDish` remains only for the seed and the upgrades. A rule still on an old dish field is skipped and named, never planned.
 - **Deletable starting parts and groups.** Any part with no dish, and any tag group, can be deleted. `ensurePartsAndTagGroups` creates the starting parts only for a library with no
   parts and no dishes (a library with no parts cannot plan; `NO_PARTS_MESSAGE` says so).
