@@ -4,7 +4,6 @@ import type { CategoryKind, CategoryRecord } from '@/types/category';
 import { CURRY_CATEGORIES, type ComponentRecord, type CurryCategory } from '@/types/component';
 import { OLD_DISH_KEYS, type BaseType, type OldDish } from './old-dish';
 import type { ConvertedPartKey } from '@/types/part';
-import type { MealRecord } from '@/types/meal';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
 import type { DishLocks, WeeklyPlan } from '@/types/plan';
 import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade';
@@ -92,7 +91,6 @@ const BUILT_IN_CATEGORY_SEEDS: CategorySeedInput[] = [
 const db = new Dexie('FoodPlannerDB') as Dexie & {
   categories: EntityTable<CategoryRecord, 'id'>;
   components: EntityTable<ComponentRecord, 'id'>;
-  meals: EntityTable<MealRecord, 'id'>;
   rules: EntityTable<RuleRecord, 'id'>;
   saved_plans: EntityTable<SavedPlanRecord, 'id'>;
   preferences: EntityTable<LegacyPreferencesRecord, 'id'>;
@@ -1384,7 +1382,10 @@ db.version(26).stores({
   notices: 'id',
   parts: '++id',
   tag_groups: '++id',
-}).upgrade(async (tx) => {
+}).upgrade(upgradeSavedMealsV26);
+
+/** The v26 upgrade, named so a test can open a v25 database at v26 only (v29 drops the table it writes). */
+export async function upgradeSavedMealsV26(tx: Transaction): Promise<void> {
   // A dish saved without a part takes the part whose `legacy` marker is its type (as `withPart` does); none, none.
   const parts = await tx.table('parts').toArray() as PartRecord[];
   const partOf = new Map((await tx.table('components').toArray() as OldDish[]).map((c) => [
@@ -1401,7 +1402,7 @@ db.version(26).stores({
     }
     return { ...rest, parts: byPart };
   }));
-});
+}
 
 /**
  * Upgrades v27 and v28: each name a stored rule's old tag leaf or a dish's old tag list holds that is not in the old
@@ -1516,6 +1517,21 @@ db.version(28).stores({
   }
 
   await tx.table('components').bulkPut(withoutOldFields(old, lookup, tagGroups));
+});
+
+// v29: saved meals are deleted (user decision, 2026-11-29): the feature had no UI, so the `meals` table and any rows in
+// it are dropped. Every other table is left as it was.
+db.version(29).stores({
+  categories: '++id, kind, name, part_id',
+  components: '++id, part_id, category_id',
+  meals: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
 });
 
 export { db };

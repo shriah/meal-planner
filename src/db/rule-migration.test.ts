@@ -1,7 +1,7 @@
 // Upgrading a real v13 database: rules are converted to templates, unconvertible ones are listed once.
 import Dexie from 'dexie';
-import { afterAll, describe, expect, it } from 'vitest';
-import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID } from '@/db/client';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID, upgradeSavedMealsV26 } from '@/db/client';
 import { all, compileMatcher, is, matcherFields, not, oneOf, type ComponentLike, type Matcher } from '@/planner';
 import {
   CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, convertedValueIds, legacyPartIds, offListDishNames, tagValueIds, withoutOldFields, withTagValues, type ConvertLookup,
@@ -948,6 +948,9 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
 const V25_STORES = V24_STORES;
 
 describe('v26 saved meals stored by part, the extras folded in', () => {
+  // v29 drops the meals table, so these open a v25 database at v26 only, through a handle that declares no later version.
+  let v26: Dexie | undefined;
+  afterEach(() => { v26?.close(); v26 = undefined; });
   afterAll(() => db.close());
   const now = '2026-01-01T00:00:00.000Z';
   const PARTS = [
@@ -976,6 +979,16 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
     await fill(v25);
     v25.close();
   }
+  /** Opens the database at v26, running only the v26 upgrade over the v25 rows. */
+  async function openAtV26(): Promise<Dexie> {
+    v26?.close();
+    v26 = new Dexie('FoodPlannerDB');
+    v26.version(25).stores(V25_STORES);
+    v26.version(26).stores(V26_STORES).upgrade(upgradeSavedMealsV26);
+    await v26.open();
+    return v26;
+  }
+  const meals = (d: Dexie) => d.table('meals').orderBy('id').toArray();
   const openRealistic = async () => {
     await openV25(async (v25) => {
       await v25.table('parts').bulkAdd(PARTS);
@@ -983,7 +996,7 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meals').bulkAdd(MEALS);
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
-    await db.open();
+    return openAtV26();
   };
 
   const BY_PART = [
@@ -993,19 +1006,18 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
   ];
 
   it('keys each meal by part id, folds in the extras and drops an extra whose dish was deleted', async () => {
-    await openRealistic();
+    const d = await openRealistic();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
-    expect(db.tables.map((t) => t.name)).not.toContain('meal_extras');
+    expect(await meals(d)).toEqual(BY_PART);
+    expect(d.backendDB().objectStoreNames.contains('meal_extras')).toBe(false);
   });
 
   it('changes nothing on a second open', async () => {
     await openRealistic();
-    db.close();
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(await meals(d)).toEqual(BY_PART);
   });
 
   it('keeps every dish under its own part when a converted part was deleted', async () => {
@@ -1016,9 +1028,9 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(await meals(d)).toEqual(BY_PART);
   });
 
   it('puts a dish moved to another part under that part', async () => {
@@ -1029,9 +1041,9 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect((await db.meals.get(1))!.parts).toEqual({ 1: [10], 3: [12], 4: [11, 13] });
+    expect((await d.table('meals').get(1))!.parts).toEqual({ 1: [10], 3: [12], 4: [11, 13] });
   });
 
   it('puts a dish saved without a part under the part for its type', async () => {
@@ -1042,9 +1054,9 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(await meals(d)).toEqual(BY_PART);
   });
 
   it('drops a dish with no part and no part for its type, keeping the others', async () => {
@@ -1055,17 +1067,17 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect((await db.meals.get(1))!.parts).toEqual({ 2: [11], 3: [12], 4: [13] });
+    expect((await d.table('meals').get(1))!.parts).toEqual({ 2: [11], 3: [12], 4: [13] });
   });
 
   it('opens a never-seeded database with no meals unchanged', async () => {
     await openV25(async () => {});
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.count()).toBe(0);
+    expect(await d.table('meals').count()).toBe(0);
   });
 });
 
@@ -1383,7 +1395,7 @@ function parseSpecOrThrow(spec: unknown) {
   return parsed.spec;
 }
 
-describe('a v25 database upgrades to v28 in one open', () => {
+describe('a v25 database upgrades to today in one open', () => {
   afterAll(() => db.close());
   const now = '2026-01-01T00:00:00.000Z';
   const PARTS = [
@@ -1422,7 +1434,7 @@ describe('a v25 database upgrades to v28 in one open', () => {
   const PLAN = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] } }] };
   const LOCKS = { 'monday-lunch': [10, 11] };
 
-  it('folds the meals, rewrites the rules to tags, strips and fills the dishes, and leaves the plan alone', async () => {
+  it('drops the meals, rewrites the rules to tags, strips and fills the dishes, and leaves the plan alone', async () => {
     db.close();
     await Dexie.delete('FoodPlannerDB');
     const v25 = new Dexie('FoodPlannerDB');
@@ -1441,11 +1453,9 @@ describe('a v25 database upgrades to v28 in one open', () => {
 
     await db.open();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual([
-      { id: 1, name: 'Sunday lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] }, created_at: now },
-      { id: 2, parts: { 1: [10], 4: [13] }, created_at: now },
-    ]);
-    expect(db.tables.map((t) => t.name)).not.toContain('meal_extras');
+    // v26 folds the meals by part (its own tests read the fold at v26); v29 then drops the table.
+    expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
+    expect(db.backendDB().objectStoreNames.contains('meal_extras')).toBe(false);
 
     const rules = await db.rules.orderBy('id').toArray();
     expect((rules[0].spec as { params: { match: Matcher } }).params.match).toEqual({ field: 'tags', op: 'has', value: '1:1' });
@@ -1690,5 +1700,74 @@ describe('a tag value outside the starting list is added to its group, not skipp
     expect(matchOf((await db.rules.toArray())[0])).toEqual({ field: 'tags', op: 'has', value: '21:9' });
     expect((await db.components.get(31))!.tags[GROUP_ID.dietary]).toEqual([9]);
     expect((await dietary()).next_value_id).toBe(12);
+  });
+});
+
+// v28 stores: dishes keep only their part, category and tags.
+const V28_STORES = { ...V27_STORES, components: '++id, part_id, category_id' };
+
+describe('v29 saved meals are dropped', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+    { id: 5, name: 'Dessert', position: 4, varied: true, created_at: now },
+  ];
+  const CATEGORIES = [
+    { id: 1, kind: 'base', name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, kind: 'extra', name: 'liquid', part_id: 4, created_at: now },
+    { id: 3, kind: 'curry', name: 'lentil', part_id: 2, created_at: now },
+    { id: 4, name: 'Halwa', part_id: 5, created_at: now },
+  ];
+  const COMPONENTS = [
+    { id: 10, name: 'Rice', part_id: 1, category_id: 1, tags: { 1: [1] }, created_at: now },
+    { id: 11, name: 'Dal tadka', part_id: 2, category_id: 3, tags: { 1: [1] }, created_at: now },
+    { id: 13, name: 'Rasam', part_id: 4, category_id: 2, tags: {}, created_at: now },
+  ];
+  const MEALS = [
+    { id: 1, name: 'Sunday lunch', parts: { 1: [10], 2: [11], 4: [13] }, created_at: now },
+    { id: 2, parts: { 1: [10] }, created_at: now },
+  ];
+  const RULES = [
+    { name: 'Lentil curries', enabled: true, created_at: now, spec: { template: 'only_allow', params: { strength: 'must', match: is('category', 3), parts: [2] } } },
+  ];
+  const PLAN = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [10], 2: [11], 4: [13] } }] };
+
+  async function openV28(fill: (v28: Dexie) => Promise<void>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v28 = new Dexie('FoodPlannerDB');
+    v28.version(28).stores(V28_STORES);
+    await v28.open();
+    await fill(v28);
+    v28.close();
+    await db.open();
+  }
+  const snapshot = async (d: Dexie) => JSON.stringify(await Promise.all(
+    ['parts', 'components', 'rules', 'active_plan', 'saved_plans', 'tag_groups'].map((t) => d.table(t).toArray()),
+  ));
+  const fillRealistic = async (v28: Dexie) => {
+    await v28.table('parts').bulkAdd(PARTS);
+    await v28.table('categories').bulkAdd(CATEGORIES);
+    await v28.table('components').bulkAdd(COMPONENTS);
+    await v28.table('meals').bulkAdd(MEALS);
+    await v28.table('rules').bulkAdd(RULES);
+    await v28.table('active_plan').put({ id: 'current', updated_at: now, plan: PLAN, locks: { 'monday-lunch': [10] } });
+    await v28.table('saved_plans').add({ week_start: '2026-01-05', slots: PLAN, locks: {}, created_at: now });
+  };
+
+  it('drops the meals table and leaves dishes, rules, plans and parts as they were', async () => {
+    let before = '';
+    await openV28(async (v28) => {
+      await fillRealistic(v28);
+      before = await snapshot(v28);
+    });
+
+    expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
+    expect(db.tables.map((t) => t.name)).not.toContain('meals');
+    expect(await snapshot(db)).toBe(before);
   });
 });
