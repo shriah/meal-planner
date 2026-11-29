@@ -1,5 +1,5 @@
 import { db } from '@/db/client';
-import { CONVERTED_TAG_GROUPS } from '@/db/parts';
+import { nextTagValueId } from '@/db/parts';
 import type { TagGroupRecord } from '@/types/tags';
 
 function validName(name: string, what: string, taken: readonly { id: number; name: string }[], selfId?: number): string {
@@ -80,8 +80,7 @@ export async function addTagValue(groupId: number, name: string): Promise<number
     const group = await groupOf(groupId);
     const trimmed = validName(name, 'value', group.values);
     // Never an id a deleted value had: a rule or a converted old tag name could otherwise come back under it.
-    const converted = group.legacy ? CONVERTED_TAG_GROUPS[group.legacy].values.length + 1 : 0;
-    const id = Math.max(group.next_value_id ?? 0, group.values.reduce((max, v) => Math.max(max, v.id), 0) + 1, converted);
+    const id = nextTagValueId(group);
     await db.tag_groups.update(groupId, { values: [...group.values, { id, name: trimmed }], next_value_id: id + 1 });
     return id;
   });

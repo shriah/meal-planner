@@ -1,5 +1,5 @@
 import { db } from '@/db/client';
-import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, type ConvertLookup } from '@/db/parts';
+import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, tagValueIds, type ConvertLookup } from '@/db/parts';
 import { typePartIds } from '@/rules/legacy-parts';
 import type { CurryCategory } from '@/types/component';
 import type { ConvertedPartKey } from '@/types/part';
@@ -56,7 +56,7 @@ export async function loadConvertLookup(): Promise<ConvertLookup | undefined> {
     curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as CurryCategory, c.id])),
     knownCategories: new Set(categories.map((c) => c.id)),
     tagGroups: Object.fromEntries(
-      CONVERTED_TAG_GROUP_KEYS.map((k, i) => [k, { id: groups[i]!.id, valueId: new Map(groups[i]!.values.map((v) => [v.name, v.id])) }]),
+      CONVERTED_TAG_GROUP_KEYS.map((k, i) => [k, { id: groups[i]!.id, valueId: tagValueIds(k, groups[i]!.values) }]),
     ) as ConvertLookup['tagGroups'],
   };
 }

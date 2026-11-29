@@ -7,7 +7,7 @@ import { defaultRules, RuleSpecSchema, type RuleSpecInput } from '@/rules';
 import type { CurryCategory } from '@/types/component';
 import type { ConvertedPartKey as ComponentType } from '@/types/part';
 import { defaultRules as legacyDefaultRules } from './legacy-rules';
-import { convertedValueIds, type LegacyParts } from './parts';
+import { convertedValueIds, type LegacyParts, type TagName } from './parts';
 import type { ConvertedTagGroupKey } from '@/types/tags';
 
 export interface ConvertRulesContext {
@@ -191,55 +191,70 @@ const TAG_FIELDS: Record<string, ConvertedTagGroupKey> = {
   dietary_tags: 'dietary', protein_tag: 'protein', regional_tags: 'regional', occasion_tags: 'occasion',
 };
 
-/** `"<group id>:<value id>"` for an old value name: value id k is the k-th entry of the old list, (`convertedValueIds`). */
-function tagOf(key: ConvertedTagGroupKey, name: unknown, groups: TagGroupIds): string {
+/**
+ * Value ids by name for each converted group (`tagValueIds`: the old list by position, then the values the group
+ * stores, those an upgrade added for off-list names included). A group left out resolves by position only.
+ */
+export type TagValueIds = Partial<Record<ConvertedTagGroupKey, ReadonlyMap<string, number>>>;
+
+type Resolve = (key: ConvertedTagGroupKey, name: string) => number | undefined;
+
+const positional: Resolve = (key, name) => convertedValueIds(key).get(name);
+
+/** The operators the old field took (sets: has, hasAny, hasAll; the protein enum: eq, neq, in). */
+const OPS: Record<ConvertedTagGroupKey, readonly string[]> = {
+  dietary: ['has', 'hasAny', 'hasAll'], protein: ['eq', 'neq', 'in'], regional: ['has', 'hasAny', 'hasAll'], occasion: ['has', 'hasAny', 'hasAll'],
+};
+const ONE_VALUE_OPS = ['has', 'eq', 'neq'];
+
+/** `"<group id>:<value id>"` for an old value name, its id from `resolve` (by default the old list's position). */
+function tagOf(key: ConvertedTagGroupKey, name: unknown, groups: TagGroupIds, resolve: Resolve): string {
   const group = groups[key];
   if (group === undefined) throw new Error(`the ${key} tag group no longer exists, so "${String(name)}" cannot be matched`);
-  const id = typeof name === 'string' ? convertedValueIds(key).get(name) : undefined;
-  if (id === undefined) throw new Error(`"${String(name)}" is not one of the old ${key} values`);
+  if (typeof name !== 'string') throw new Error(`${JSON.stringify(name)} is not a ${key} value`);
+  const id = resolve(key, name);
+  if (id === undefined) throw new Error(`"${name}" is not one of the ${key} values`);
   return `${group}:${id}`;
 }
 
 /**
  * An old tag leaf as the same test over `tags`. A set field keeps its operator (has, hasAny, hasAll); the protein
  * enum maps eq to has, in to hasAny and neq to "not has" (a dish with no protein is not equal to a value, and does not
- * have its tag). Every leaf names values of one old group, so it names values of one tag group.
+ * have its tag). Every leaf names values of one old group, so it names values of one tag group. A single value given
+ * to a list operator reads as a list of one, and a list of one given to a single-value operator as its value; anything
+ * else (an operator the field did not take, a longer list where one value goes, a value that is not a name) is corrupt
+ * and throws, so the rule is left as it was.
  */
-function tagLeaf(l: { field: string; op: string; value: unknown }, groups: TagGroupIds): Matcher {
+function tagLeaf(l: { field: string; op: string; value: unknown }, groups: TagGroupIds, resolve: Resolve): Matcher {
   const key = TAG_FIELDS[l.field];
-  const one = (v: unknown) => tagOf(key, v, groups);
-  const many = (v: unknown) => (Array.isArray(v) ? v.map(one) : (() => { throw new Error(`"${l.op}" needs a list`); })());
+  if (!OPS[key].includes(l.op)) throw new Error(`"${l.op}" is not an operator of ${l.field}`);
+  const one = (v: unknown) => tagOf(key, v, groups, resolve);
+  const values = Array.isArray(l.value) ? l.value : [l.value];
+  if (ONE_VALUE_OPS.includes(l.op) && values.length !== 1) throw new Error(`"${l.op}" takes one ${key} value, not ${JSON.stringify(l.value)}`);
   switch (l.op) {
-    case 'has': return { field: 'tags', op: 'has', value: one(l.value) } as Matcher;
-    case 'hasAny': case 'hasAll': return { field: 'tags', op: l.op, value: many(l.value) } as Matcher;
-    case 'eq': return { field: 'tags', op: 'has', value: one(l.value) } as Matcher;
-    case 'in': return { field: 'tags', op: 'hasAny', value: many(l.value) } as Matcher;
-    case 'neq': return { not: { field: 'tags', op: 'has', value: one(l.value) } } as Matcher;
+    case 'has': case 'eq': return { field: 'tags', op: 'has', value: one(values[0]) } as Matcher;
+    case 'neq': return { not: { field: 'tags', op: 'has', value: one(values[0]) } } as Matcher;
+    case 'hasAny': case 'hasAll': return { field: 'tags', op: l.op, value: values.map(one) } as Matcher;
+    default: return { field: 'tags', op: 'hasAny', value: values.map(one) } as Matcher; // in
   }
-  throw new Error(`"${l.op}" is not an operator of ${l.field}`);
 }
 
 /** The spec with every old tag leaf, wherever a matcher sits (in a rule, a link's condition, an owned rule), rewritten. */
-function rewriteTags(node: unknown, groups: TagGroupIds, seen: { found: boolean }): unknown {
-  if (Array.isArray(node)) return node.map((x) => rewriteTags(x, groups, seen));
+function rewriteTags(node: unknown, groups: TagGroupIds, resolve: Resolve, seen: { found: boolean }): unknown {
+  if (Array.isArray(node)) return node.map((x) => rewriteTags(x, groups, resolve, seen));
   if (!node || typeof node !== 'object') return node;
   const o = node as Params;
   if (typeof o.field === 'string' && o.field in TAG_FIELDS && 'op' in o) {
     seen.found = true;
-    return tagLeaf(o as { field: string; op: string; value: unknown }, groups);
+    return tagLeaf(o as { field: string; op: string; value: unknown }, groups, resolve);
   }
-  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, rewriteTags(v, groups, seen)]));
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, rewriteTags(v, groups, resolve, seen)]));
 }
 
-/**
- * A stored spec matching on `tags` instead of the old tag fields, `unchanged` when it names none, or why it cannot (a
- * value outside the old list, or a group the library lost): the rule is then left as it was, never altered in part.
- * Pure; nothing here reads the database.
- */
-export function convertTagFields(spec: unknown, groups: TagGroupIds): { spec: unknown } | { unchanged: true } | { skipped: string } {
+function rewrite(spec: unknown, groups: TagGroupIds, resolve: Resolve): { spec: unknown } | { unchanged: true } | { skipped: string } {
   const seen = { found: false };
   try {
-    const out = rewriteTags(spec, groups, seen);
+    const out = rewriteTags(spec, groups, resolve, seen);
     if (!seen.found) return { unchanged: true };
     const parsed = RuleSpecSchema.safeParse(out);
     if (!parsed.success) return { skipped: `${parsed.error.issues[0].path.join('.') || 'rule'}: ${parsed.error.issues[0].message}` };
@@ -247,4 +262,31 @@ export function convertTagFields(spec: unknown, groups: TagGroupIds): { spec: un
   } catch (e) {
     return { skipped: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * A stored spec matching on `tags` instead of the old tag fields, `unchanged` when it names none, or why it cannot: the
+ * rule is then left as it was, never altered in part. Each name resolves through `values` (`TagValueIds`; by default
+ * the old list by position, which assumes the starting values were never renamed or reordered), so a name outside the
+ * old list maps once an upgrade has added it (`withTagValues`). Only a corrupt rule is skipped: a value that is not a
+ * name, an operator the field did not take, a longer list where one value goes, a group the library lost, a name
+ * `values` does not hold, or a rewrite `RuleSpecSchema` rejects. Pure; nothing here reads the database.
+ */
+export function convertTagFields(spec: unknown, groups: TagGroupIds, values: TagValueIds = {}): { spec: unknown } | { unchanged: true } | { skipped: string } {
+  return rewrite(spec, groups, (key, name) => (values[key] ?? convertedValueIds(key)).get(name));
+}
+
+/**
+ * The names outside the old starting lists that a spec's old tag leaves name, in the order the spec names them, but
+ * only for a spec that would convert once they are added: a corrupt rule (see `convertTagFields`) adds no value. Pure.
+ */
+export function offListRuleNames(spec: unknown, groups: TagGroupIds): TagName[] {
+  const names: TagName[] = [];
+  const collect: Resolve = (key, name) => {
+    const id = positional(key, name);
+    if (id !== undefined) return id;
+    if (!names.some((n) => n.key === key && n.name === name)) names.push({ key, name });
+    return 1; // A stand-in id: any valid one lets the dry run check the rest of the rule.
+  };
+  return 'spec' in rewrite(spec, groups, collect) ? names : [];
 }

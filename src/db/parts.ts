@@ -11,7 +11,7 @@ import {
 import type { ConvertedPartKey, PartRecord } from '@/types/part';
 import { OLD_DISH_KEYS, type OldDish } from './old-dish';
 import { typePartIds } from '@/rules/legacy-parts';
-import type { ConvertedTagGroupKey, TagGroupRecord } from '@/types/tags';
+import type { ConvertedTagGroupKey, TagGroupRecord, TagValue } from '@/types/tags';
 
 /** Today's four component types as parts, in meal order. */
 export const CONVERTED_PARTS: Record<ConvertedPartKey, Pick<PartRecord, 'name' | 'position' | 'varied'>> = {
@@ -71,6 +71,69 @@ export interface ConvertIds {
 /** Value-id map for a converted group: value name -> 1-based position in the list. */
 export function convertedValueIds(key: ConvertedTagGroupKey): Map<string, number> {
   return new Map(CONVERTED_TAG_GROUPS[key].values.map((name, i) => [name, i + 1]));
+}
+
+/**
+ * Value id by name for a converted group, as the upgrades and the seed resolve an old tag name. A name of the old list
+ * takes its position (the k-th entry is value k); any other name takes the id of the group's stored value of that
+ * name (one an upgrade added for it, see `withTagValues`, or one the user made). The positional map assumes the group's
+ * starting values were never renamed or reordered: a renamed starting value still answers to its old name by position,
+ * and an old name is never matched to a different stored value that happens to carry it.
+ */
+export function tagValueIds(key: ConvertedTagGroupKey, values: readonly TagValue[]): Map<string, number> {
+  return new Map([...values.map((v) => [v.name, v.id] as const), ...convertedValueIds(key)]);
+}
+
+/**
+ * The id a value added to `group` gets: never one a value of the group has had (`next_value_id`, read as 0 when
+ * absent), never one a stored value holds, and, in a converted group, never one of the old list's positions, so an
+ * old name can never come back as a different value.
+ */
+export function nextTagValueId(group: Pick<TagGroupRecord, 'values' | 'next_value_id' | 'legacy'>): number {
+  const converted = group.legacy ? CONVERTED_TAG_GROUPS[group.legacy].values.length + 1 : 0;
+  return Math.max(group.next_value_id ?? 0, group.values.reduce((max, v) => Math.max(max, v.id), 0) + 1, converted);
+}
+
+/** A tag name an old rule or dish holds, with the converted group it belongs to. */
+export interface TagName {
+  key: ConvertedTagGroupKey;
+  name: string;
+}
+
+const isOffList = (key: ConvertedTagGroupKey, name: unknown): name is string =>
+  typeof name === 'string' && !convertedValueIds(key).has(name);
+
+/** The names in a dish's old tag lists that are not in the old starting list of their group, in list order. */
+export function offListDishNames(c: Pick<OldDish, 'dietary_tags' | 'protein_tag' | 'regional_tags' | 'occasion_tags'>): TagName[] {
+  const lists: [ConvertedTagGroupKey, unknown][] = [
+    ['dietary', c.dietary_tags], ['protein', c.protein_tag === undefined ? [] : [c.protein_tag]],
+    ['regional', c.regional_tags], ['occasion', c.occasion_tags],
+  ];
+  return lists.flatMap(([key, list]) => (Array.isArray(list) ? list : []).filter((n) => isOffList(key, n)).map((name) => ({ key, name })));
+}
+
+/**
+ * The converted groups that gain a value, each with every name of `names` it does not already answer to (by position
+ * or by a stored value's name, `tagValueIds`) appended in order, once, under ids from `nextTagValueId`, and its
+ * `next_value_id` moved past them. A group `names` adds nothing to is left out, so is a name whose group is not in
+ * `groups` (a lost group is never made again). Pure: a second pass over the result adds nothing.
+ */
+export function withTagValues(groups: readonly TagGroupRecord[], names: readonly TagName[]): TagGroupRecord[] {
+  const out: TagGroupRecord[] = [];
+  for (const group of groups) {
+    if (!group.legacy) continue;
+    const known = tagValueIds(group.legacy, group.values);
+    const added: TagValue[] = [];
+    let next = nextTagValueId(group);
+    for (const { key, name } of names) {
+      if (key !== group.legacy || known.has(name)) continue;
+      known.set(name, next);
+      added.push({ id: next, name });
+      next += 1;
+    }
+    if (added.length) out.push({ ...group, values: [...group.values, ...added], next_value_id: next });
+  }
+  return out;
 }
 
 function oldCategoryId(c: OldDish, lookup: ConvertLookup): number | undefined {
@@ -156,20 +219,48 @@ export function storedDish(c: Omit<ConvertedDish, 'id'> & { id?: number }): Comp
   } as ComponentRecord;
 }
 
+/** Each converted group's id, value ids by name (`tagValueIds`) and whether a dish may hold several of its values. */
+export type TagValueGroups = Partial<Record<ConvertedTagGroupKey, { id: number; valueId: ReadonlyMap<string, number>; multiple?: boolean }>>;
+
+/**
+ * A dish's stored tags with the off-list names of its old lists added (v21 dropped them): only names outside the old
+ * list, so a starting value the user took off the dish is never put back, and only ids not already there. A group of
+ * one value per dish (`multiple` false, as Protein starts) gains one only while the dish has none. The input is never
+ * changed; the same object comes back when nothing is added.
+ */
+function withOffListTags(c: OldDish, tags: Record<number, number[]>, groups: TagValueGroups | undefined): Record<number, number[]> {
+  let out = tags;
+  for (const { key, name } of offListDishNames(c)) {
+    const group = groups?.[key];
+    const id = group?.valueId.get(name);
+    if (!group || id === undefined) continue;
+    const held = out[group.id] ?? [];
+    const multiple = group.multiple ?? CONVERTED_TAG_GROUPS[key].multiple;
+    if (held.includes(id) || (!multiple && held.length > 0)) continue;
+    out = { ...out, [group.id]: [...held, id] };
+  }
+  return out;
+}
+
 /**
  * Upgrade v28's rows: each dish that still holds an old field, without them. A dish missing its part or tags gets
  * them from its old fields first (as v25 did), and a dish still in its type's part with no `category_id` gets the
- * category its old fields name; `part_id`, `category_id` and `tags` are only filled in, never overwritten. A dish that
+ * category its old fields name; `part_id`, `category_id` and `tags` are only filled in, never overwritten, except that
+ * a dish with tags gains the values of its old lists' off-list names (`withOffListTags`, ids from `groups`). A dish that
  * cannot be given a part or tags (no `lookup`, or a type that is not a converted part) is left out, so it stays exactly
  * as it was; so is a dish that holds no old field. Every other field a row holds is kept. Pure: running it over its
  * own output returns nothing to write.
  */
-export function withoutOldFields(rows: readonly OldDish[], lookup: ConvertLookup | undefined): Record<string, unknown>[] {
+export function withoutOldFields(
+  rows: readonly OldDish[],
+  lookup: ConvertLookup | undefined,
+  groups: TagValueGroups | undefined = lookup?.tagGroups,
+): Record<string, unknown>[] {
   return rows.flatMap((c) => {
     if (!OLD_DISH_KEYS.some((k) => k in c)) return [];
     const converted = lookup && c.componentType !== undefined && c.componentType in lookup.parts ? convertDish(c, lookup) : undefined;
     const part_id = c.part_id ?? converted?.part_id;
-    const tags = c.tags ?? converted?.tags;
+    const tags = c.tags ? withOffListTags(c, c.tags, groups) : converted?.tags;
     if (part_id == null || tags == null) return [];
     // A category the old fields name is the dish's only while it is still in its type's part.
     const category = c.category_id === undefined && converted?.category_id !== undefined && converted.part_id === part_id
