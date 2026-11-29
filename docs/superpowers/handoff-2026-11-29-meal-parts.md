@@ -49,6 +49,7 @@ After the Stage 5 PR merges: `git checkout main && git pull`.
 4. **Rules v24 left unconverted** have no notice row; only the badge and the plan banner name them.
 5. **Old vocabulary freeze.** Stored-rule schemas (`matcher` FIELDS, `OLD_CONDITION_FIELDS`, `OLD_DISH_FIELDS`) must keep reading old rules until a later upgrade rewrites or drops them; freezing copies for the upgrades would let the live schema drop the old fields.
 6. **Smaller deferred notes:**
+   - `legacyPartIds` (kept strict for the seed, the rule-case library and tests) can go if nothing else calls it;
    - a Library/picker filter keeps a stale tag id if that value is deleted mid-filter;
    - `o.field in TAG_FIELDS` in `rules-over-parts.ts` should be `Object.hasOwn`; no tests for a schema-failing rule or reopening after an unmapped rule;
    - lock-pull case (c) has a weak count margin and case (d) pins the base, so the base term is covered only by the unit test;

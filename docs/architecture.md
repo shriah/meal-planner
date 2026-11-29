@@ -260,7 +260,7 @@ Design: `docs/superpowers/specs/2026-11-28-meal-parts-stage-5-design.md`, plan `
 shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` untouched); the acceptance test is `src/rule-cases/acceptance.test.ts`.
 
 - **Saved meals (v26, dropped in v29).** v26 stored a saved meal by part like a plan slot, with its extras folded into their part, and dropped `meal_extras`; each dish is grouped
-  under its own `part_id`. Saved meals had no UI and were deleted (user decision): v29 drops the `meals` table and its rows. v26 is unchanged; its tests open a v25 database at
+  under its own `part_id`. Saved meals had no UI and were deleted (user decision): v29 drops the `meals` table and its rows. v26's body is unchanged (now a named function); its tests open a v25 database at
   v26 only (`upgradeSavedMealsV26`).
 - **Stored rules (v27, `src/db/rules-over-parts.ts`).** A rule matching the old tag fields (`dietary_tags`, `protein_tag`, `regional_tags`, `occasion_tags`) is rewritten to match
   `tags`. A value name outside the old starting list (in a rule, or in a dish's old list, which v21 dropped from its tags) is first added to its converted group as a new value
