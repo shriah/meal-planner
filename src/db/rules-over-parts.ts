@@ -7,7 +7,7 @@ import { defaultRules, RuleSpecSchema, type RuleSpecInput } from '@/rules';
 import type { CurryCategory } from '@/types/component';
 import type { ConvertedPartKey as ComponentType } from '@/types/part';
 import { defaultRules as legacyDefaultRules } from './legacy-rules';
-import { convertedValueIds, type LegacyParts, type TagName } from './parts';
+import { convertedValueIds, tagNameKey, type LegacyParts, type TagName } from './parts';
 import type { ConvertedTagGroupKey } from '@/types/tags';
 
 export interface ConvertRulesContext {
@@ -193,13 +193,15 @@ const TAG_FIELDS: Record<string, ConvertedTagGroupKey> = {
 
 /**
  * Value ids by name for each converted group (`tagValueIds`: the old list by position, then the values the group
- * stores, those an upgrade added for off-list names included). A group left out resolves by position only.
+ * stores, those an upgrade added for off-list names included), keyed by `tagNameKey`: a name is looked up trimmed and
+ * lower-cased, so `Keto` and ` keto` are the value `keto` (the old engine compared names exactly). A group left out
+ * resolves by position only.
  */
 export type TagValueIds = Partial<Record<ConvertedTagGroupKey, ReadonlyMap<string, number>>>;
 
 type Resolve = (key: ConvertedTagGroupKey, name: string) => number | undefined;
 
-const positional: Resolve = (key, name) => convertedValueIds(key).get(name);
+const positional: Resolve = (key, name) => convertedValueIds(key).get(tagNameKey(name));
 
 /** The operators the old field took (sets: has, hasAny, hasAll; the protein enum: eq, neq, in). */
 const OPS: Record<ConvertedTagGroupKey, readonly string[]> = {
@@ -211,8 +213,8 @@ const ONE_VALUE_OPS = ['has', 'eq', 'neq'];
 function tagOf(key: ConvertedTagGroupKey, name: unknown, groups: TagGroupIds, resolve: Resolve): string {
   const group = groups[key];
   if (group === undefined) throw new Error(`the ${key} tag group no longer exists, so "${String(name)}" cannot be matched`);
-  if (typeof name !== 'string') throw new Error(`${JSON.stringify(name)} is not a ${key} value`);
-  const id = resolve(key, name);
+  if (typeof name !== 'string' || !name.trim()) throw new Error(`${JSON.stringify(name)} is not a ${key} value`);
+  const id = resolve(key, name.trim());
   if (id === undefined) throw new Error(`"${name}" is not one of the ${key} values`);
   return `${group}:${id}`;
 }
@@ -269,15 +271,16 @@ function rewrite(spec: unknown, groups: TagGroupIds, resolve: Resolve): { spec: 
  * rule is then left as it was, never altered in part. Each name resolves through `values` (`TagValueIds`; by default
  * the old list by position, which assumes the starting values were never renamed or reordered), so a name outside the
  * old list maps once an upgrade has added it (`withTagValues`). Only a corrupt rule is skipped: a value that is not a
- * name, an operator the field did not take, a longer list where one value goes, a group the library lost, a name
+ * name (an empty one included), an operator the field did not take, a longer list where one value goes, a group the library lost, a name
  * `values` does not hold, or a rewrite `RuleSpecSchema` rejects. Pure; nothing here reads the database.
  */
 export function convertTagFields(spec: unknown, groups: TagGroupIds, values: TagValueIds = {}): { spec: unknown } | { unchanged: true } | { skipped: string } {
-  return rewrite(spec, groups, (key, name) => (values[key] ?? convertedValueIds(key)).get(name));
+  return rewrite(spec, groups, (key, name) => (values[key] ?? convertedValueIds(key)).get(tagNameKey(name)));
 }
 
 /**
- * The names outside the old starting lists that a spec's old tag leaves name, in the order the spec names them, but
+ * The names outside the old starting lists that a spec's old tag leaves name (trimmed, each once ignoring case), in the
+ * order the spec names them, but
  * only for a spec that would convert once they are added: a corrupt rule (see `convertTagFields`) adds no value. Pure.
  */
 export function offListRuleNames(spec: unknown, groups: TagGroupIds): TagName[] {
@@ -285,7 +288,7 @@ export function offListRuleNames(spec: unknown, groups: TagGroupIds): TagName[] 
   const collect: Resolve = (key, name) => {
     const id = positional(key, name);
     if (id !== undefined) return id;
-    if (!names.some((n) => n.key === key && n.name === name)) names.push({ key, name });
+    if (!names.some((n) => n.key === key && tagNameKey(n.name) === tagNameKey(name))) names.push({ key, name });
     return 1; // A stand-in id: any valid one lets the dry run check the rest of the rule.
   };
   return 'spec' in rewrite(spec, groups, collect) ? names : [];

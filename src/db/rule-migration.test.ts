@@ -1655,6 +1655,34 @@ describe('a tag value outside the starting list is added to its group, not skipp
     expect((await dietary()).values.filter((v) => v.name === 'keto')).toEqual([{ id: KETO, name: 'keto' }]);
   });
 
+  it('reads a name ignoring case and surrounding spaces, as a value name is checked, and adds no empty value', async () => {
+    const dishes = [
+      dish(40, ['veg', ' keto'], undefined, tagsOf(['veg'], undefined)),
+      dish(41, ['Veg', ''], undefined, { ...tagsOf([], undefined) }),
+    ];
+    await openAt(26, [leafRule('Keto', 'dietary_tags', 'has', 'Keto'), leafRule('Empty', 'dietary_tags', 'has', ' ')], GROUPS, dishes);
+
+    const group = await dietary();
+    // One value, spelled as first seen (the rule), and none named '' or 'Veg'.
+    expect(group.values.slice(CONVERTED_TAG_GROUPS.dietary.values.length)).toEqual([{ id: KETO, name: 'Keto' }]);
+    const rules = await db.rules.orderBy('id').toArray();
+    expect(matchOf(rules[0])).toEqual({ field: 'tags', op: 'has', value: `21:${KETO}` });
+    expect((await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID))?.dropped.map((d) => d.name)).toEqual(['Empty']);
+    expect((await db.components.get(40))!.tags[GROUP_ID.dietary]).toEqual([1, KETO]);
+    // 'Veg' is the starting veg, which a dish that has tags is never given back; '' is no name.
+    expect((await db.components.get(41))!.tags[GROUP_ID.dietary]).toEqual([]);
+  });
+
+  it('gives an old dish a renamed starting value by its position, adding no value under the old name', async () => {
+    const groups = GROUPS.map((g) => (g.legacy === 'dietary' ? { ...g, values: g.values.map((v) => (v.id === 1 ? { ...v, name: 'vegetarian' } : v)) } : g));
+    const notTagged: Record<string, unknown> = dish(42, ['veg']);
+    delete notTagged.tags;
+    await openAt(26, [], groups, [notTagged]);
+
+    expect((await db.components.get(42))!.tags[GROUP_ID.dietary]).toEqual([1]);
+    expect((await dietary()).values).toEqual(groups.find((g) => g.legacy === 'dietary')!.values);
+  });
+
   it('reuses a stored value of the same name, and never an id the group has had', async () => {
     const groups = GROUPS.map((g) => (g.legacy === 'dietary' ? { ...g, values: [...g.values, { id: 9, name: 'keto' }], next_value_id: 12 } : g));
     await openAt(26, [KETO_RULE], groups);

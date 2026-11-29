@@ -74,14 +74,22 @@ export function convertedValueIds(key: ConvertedTagGroupKey): Map<string, number
 }
 
 /**
- * Value id by name for a converted group, as the upgrades and the seed resolve an old tag name. A name of the old list
- * takes its position (the k-th entry is value k); any other name takes the id of the group's stored value of that
- * name (one an upgrade added for it, see `withTagValues`, or one the user made). The positional map assumes the group's
- * starting values were never renamed or reordered: a renamed starting value still answers to its old name by position,
- * and an old name is never matched to a different stored value that happens to carry it.
+ * The form a tag name is compared in: trimmed and lower-cased, as `validName` (tag-groups-db) compares value names, so
+ * the upgrades never make a value the app would refuse as a duplicate. `tagValueIds` maps are keyed by it.
+ */
+export const tagNameKey = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * Value id by name (keyed by `tagNameKey`) for a converted group, as the upgrades and the seed resolve an old tag name.
+ * A name of the old list takes its position (the k-th entry is value k); any other name takes the id of the group's
+ * stored value of that name (one an upgrade added for it, see `withTagValues`, or one the user made). The positional
+ * map assumes the group's starting values were never renamed or reordered: a renamed starting value still answers to
+ * its old name by position, and an old name is never matched to a different stored value that happens to carry it.
+ * Names differing only in case or surrounding spaces are one value, so a rule saying `Keto` matches dishes tagged
+ * `keto`, where the old engine compared names exactly.
  */
 export function tagValueIds(key: ConvertedTagGroupKey, values: readonly TagValue[]): Map<string, number> {
-  return new Map([...values.map((v) => [v.name, v.id] as const), ...convertedValueIds(key)]);
+  return new Map([...values.map((v) => [tagNameKey(v.name), v.id] as const), ...convertedValueIds(key)]);
 }
 
 /**
@@ -101,20 +109,24 @@ export interface TagName {
 }
 
 const isOffList = (key: ConvertedTagGroupKey, name: unknown): name is string =>
-  typeof name === 'string' && !convertedValueIds(key).has(name);
+  typeof name === 'string' && tagNameKey(name) !== '' && !convertedValueIds(key).has(tagNameKey(name));
 
-/** The names in a dish's old tag lists that are not in the old starting list of their group, in list order. */
+/**
+ * The names in a dish's old tag lists that are not in the old starting list of their group (compared by `tagNameKey`),
+ * trimmed, in list order. An empty name is no name and is left out.
+ */
 export function offListDishNames(c: Pick<OldDish, 'dietary_tags' | 'protein_tag' | 'regional_tags' | 'occasion_tags'>): TagName[] {
   const lists: [ConvertedTagGroupKey, unknown][] = [
     ['dietary', c.dietary_tags], ['protein', c.protein_tag === undefined ? [] : [c.protein_tag]],
     ['regional', c.regional_tags], ['occasion', c.occasion_tags],
   ];
-  return lists.flatMap(([key, list]) => (Array.isArray(list) ? list : []).filter((n) => isOffList(key, n)).map((name) => ({ key, name })));
+  return lists.flatMap(([key, list]) => (Array.isArray(list) ? list : []).filter((n) => isOffList(key, n)).map((name) => ({ key, name: name.trim() })));
 }
 
 /**
  * The converted groups that gain a value, each with every name of `names` it does not already answer to (by position
- * or by a stored value's name, `tagValueIds`) appended in order, once, under ids from `nextTagValueId`, and its
+ * or by a stored value's name, `tagValueIds`, ignoring case and surrounding spaces) appended trimmed, in order, once (the
+ * first spelling seen names it; an empty name adds nothing), under ids from `nextTagValueId`, and its
  * `next_value_id` moved past them. A group `names` adds nothing to is left out, so is a name whose group is not in
  * `groups` (a lost group is never made again). Pure: a second pass over the result adds nothing.
  */
@@ -126,9 +138,10 @@ export function withTagValues(groups: readonly TagGroupRecord[], names: readonly
     const added: TagValue[] = [];
     let next = nextTagValueId(group);
     for (const { key, name } of names) {
-      if (key !== group.legacy || known.has(name)) continue;
-      known.set(name, next);
-      added.push({ id: next, name });
+      const trimmed = name.trim();
+      if (key !== group.legacy || !trimmed || known.has(tagNameKey(trimmed))) continue;
+      known.set(tagNameKey(trimmed), next);
+      added.push({ id: next, name: trimmed });
       next += 1;
     }
     if (added.length) out.push({ ...group, values: [...group.values, ...added], next_value_id: next });
@@ -156,7 +169,7 @@ export function convertDish(c: OldDish, lookup: ConvertLookup): ConvertedDish {
   delete rest.category_id;
   const categoryId = oldCategoryId(c, lookup);
   const ids = (key: ConvertedTagGroupKey, names: readonly string[]) =>
-    names.flatMap((n) => lookup.tagGroups[key].valueId.get(n) ?? []);
+    names.flatMap((n) => (typeof n === 'string' ? lookup.tagGroups[key].valueId.get(tagNameKey(n)) ?? [] : []));
   const tags: Record<number, number[]> = {
     [lookup.tagGroups.dietary.id]: ids('dietary', c.dietary_tags ?? []),
     [lookup.tagGroups.protein.id]: ids('protein', c.protein_tag ? [c.protein_tag] : []),
@@ -219,7 +232,7 @@ export function storedDish(c: Omit<ConvertedDish, 'id'> & { id?: number }): Comp
   } as ComponentRecord;
 }
 
-/** Each converted group's id, value ids by name (`tagValueIds`) and whether a dish may hold several of its values. */
+/** Each converted group's id, value ids by name (`tagValueIds`, keyed by `tagNameKey`) and whether a dish may hold several of its values. */
 export type TagValueGroups = Partial<Record<ConvertedTagGroupKey, { id: number; valueId: ReadonlyMap<string, number>; multiple?: boolean }>>;
 
 /**
@@ -232,7 +245,7 @@ function withOffListTags(c: OldDish, tags: Record<number, number[]>, groups: Tag
   let out = tags;
   for (const { key, name } of offListDishNames(c)) {
     const group = groups?.[key];
-    const id = group?.valueId.get(name);
+    const id = group?.valueId.get(tagNameKey(name));
     if (!group || id === undefined) continue;
     const held = out[group.id] ?? [];
     const multiple = group.multiple ?? CONVERTED_TAG_GROUPS[key].multiple;
