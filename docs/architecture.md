@@ -104,7 +104,7 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
 
 - **Tables (v21).** `parts` (`src/types/part.ts`: name, position, `varied`) and `tag_groups` (`src/types/tags.ts`). A dish gains `part_id`,
   `category_id` and `tags` (group id to value ids). `CategoryKind` gains `'curry'`: one category of the Curry part per curry type in use,
-  named by the stored type value and hidden from the category UI.
+  named by the stored type value and hidden from the category UI. (The kind is gone since v29; see Stage 5.)
 - **Conversion.** `src/db/parts.ts` is a pure converter (`convertLibrary`, `convertDish`; `CONVERTED_PARTS`, `CONVERTED_TAG_GROUPS` fix the
   names and order: Base, Curry, Subzi, Extras; Dietary, Protein, Region, Occasion). The v21 upgrade runs it over stored rows, keeping every dish, rule and plan.
 - **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
@@ -235,7 +235,7 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
   pins each locked dish in its current `part_id`. It is dropped (and counted in `droppedLocks`; the board says "N locks no longer fit and were removed" once) when its
   dish was deleted or when it would put a second dish in the first part. A locked empty part no longer holds on Regenerate (an empty part cannot be locked).
 - **Source of truth.** `part_id`, `category_id` and `tags` (group id to value ids) are stored and read. Stage 4 derived the old dish fields from them; Stage 5 removed
-  them (v28). `CategoryRecord.kind` is optional: only categories of a starting part have one. Dish writes never touch a field the edit did not change.
+  them (v28). A category belongs to its part through `part_id` only (v29 removed `kind`). Dish writes never touch a field the edit did not change.
 - **Editing parts, categories and tag groups.** `src/services/parts-edit.ts` (`addPart`, `renamePart`, `movePart`, `setPartVaried`, `deletePart`),
   `category-db.ts` (`addCategory({ part_id, name })`, rename, delete) and `tag-groups-db.ts` (groups and values; `multiple` toggle). UI: `PartsManager`,
   `CategoryManager`, `TagGroupsManager` and the dish form (`ComponentForm`: part, category from that part, tags by group, move to another part). Each form keeps a baseline, so a
@@ -279,12 +279,17 @@ shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` unt
 - **Lock pull.** A locked side pulls the meal toward a base that brings it. The pull is search-only: reported scores and justifications do not change.
 - **Replace move.** A part with no cap (not capped to one dish) had no replace move, so an avoided dish stayed when a cheaper one existed (rule case
   `avoided-dish-in-an-uncapped-part-at-sometimes`). The repair loop's replace move now swaps such a dish (see the planner section).
+- **Categories by part (v29).** A category belongs to its part through `part_id`; the `kind` (`'base' | 'extra' | 'curry'`) a starting part's category carried is stripped
+  by v29 (the pure row step `withoutCategoryKind` in `src/db/parts.ts`), and the `kind` index goes (`categories: '++id, name, part_id'`). A category without a `part_id` keeps
+  its kind and is left as it was (none should exist: v21 gave every category a part, and `addCategory` requires one). The old shape lives on as `OldCategory`
+  (`src/db/old-category.ts`) for the upgrades and the seed. Readers group by part: the Rule editor's options for the old `base_category_id` and `extra_category_id` fields are
+  the categories of the part marked `base` or `extra`, and the curry types ("lentil curries", "curry types" in the link editor) are the categories of the part marked `curry`.
+  The assistant's `retrieve` now offers and matches the Curry part's categories by name like any part's (user ruling; it skipped curry-kind categories before).
 - **Old vocabulary kept only for stored rules.** The words base, curry, subzi, extra and the old dish fields stay only where stored data or stored rules speak them: upgrades v14 to
-  v28, the seed, the rule schemas and describers that read rules saved before parts (`planner/matcher.ts`, `rules/conditions.ts`, `rules/record.ts`, `rules/describe.ts`), the
-  assistant's refusal lists and the rule-case library. Two live uses are not stored-rule vocabulary and the source-check allowlist carries them: `CategoryKind`
-  (`'base' | 'extra' | 'curry'`, the stored kind of a category) in `category-db.ts`, `LibraryLookup.tsx`, `RuleEditor.tsx` and `assistant/retrieve.ts`, and the part `legacy` key in
-  `rules/defaults.ts` and `components/rules/presets.ts`. `src/rule-cases/source-check.test.ts` allows each file by name with a reason; its part-name pattern matches quoted
-  tokens only, so it is a floor, not a proof.
+  v29, the seed, the rule schemas and describers that read rules saved before parts (`planner/matcher.ts`, `rules/conditions.ts`, `rules/record.ts`, `rules/describe.ts`), the
+  assistant's refusal lists and the rule-case library. One live use is not stored-rule vocabulary and the source-check allowlist carries it: the part `legacy` key in
+  `rules/defaults.ts` and `components/rules/presets.ts` (and the curry-type and old-field readers above, in allowlisted files). `src/rule-cases/source-check.test.ts` allows
+  each file by name with a reason; its part-name pattern matches quoted tokens only, so it is a floor, not a proof.
 
 Rules that are invalid or refer to deleted components or categories are skipped and named, never
 applied with a changed meaning.

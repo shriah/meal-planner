@@ -87,7 +87,7 @@ describe('RuleEditor', () => {
   it('offers part and category conditions by name, and saves them as part and category leaves', async () => {
     const { parts } = await ensurePartsAndTagGroups();
     const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
-    const rice = (await db.categories.add({ kind: 'base', name: 'Rice-based', part_id: partOf('base'), created_at: '' })) as number;
+    const rice = (await db.categories.add({ name: 'Rice-based', part_id: partOf('base'), created_at: '' })) as number;
     await renderLoaded(<RuleEditor onSaved={vi.fn()} />);
 
     await userEvent.click(screen.getByRole('button', { name: /Add condition/ }));
@@ -288,8 +288,8 @@ describe('RuleEditor', () => {
       const { parts } = await ensurePartsAndTagGroups();
       const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
       await db.categories.bulkAdd([
-        { kind: 'base', name: 'Rice-based', part_id: partOf('base'), created_at: '' },
-        { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
+        { name: 'Rice-based', part_id: partOf('base'), created_at: '' },
+        { name: 'Liquid', part_id: partOf('extra'), created_at: '' },
       ]);
       const pairing: RuleSpecInput = { template: 'pairs_with', params: { match: is('id', 1), categories: [], strength: 'must' } };
       await renderLoaded(<RuleEditor initial={{ name: 'P', spec: pairing }} onSaved={vi.fn()} />);
@@ -309,9 +309,9 @@ describe('RuleEditor', () => {
         { name: 'Dessert', position: 3, varied: false, created_at: '' },
       ] as never, { allKeys: true })) as number[];
       await db.categories.bulkAdd([
-        { kind: 'base', name: 'Rice-based', part_id: ids[0], created_at: '' },
-        { kind: 'extra', name: 'Crunchy', part_id: ids[1], created_at: '' },
-        { kind: 'extra', name: 'Sweet', part_id: ids[2], created_at: '' },
+        { name: 'Rice-based', part_id: ids[0], created_at: '' },
+        { name: 'Crunchy', part_id: ids[1], created_at: '' },
+        { name: 'Sweet', part_id: ids[2], created_at: '' },
       ]);
       const pairing: RuleSpecInput = { template: 'pairs_with', params: { match: is('id', 1), categories: [], strength: 'must' } };
       await renderLoaded(<RuleEditor initial={{ name: 'P', spec: pairing }} onSaved={vi.fn()} />);
@@ -327,8 +327,8 @@ describe('RuleEditor', () => {
       const { parts } = await ensurePartsAndTagGroups();
       const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
       await db.categories.bulkAdd([
-        { kind: 'curry', name: 'Gravy', part_id: partOf('curry'), created_at: '' },
-        { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
+        { name: 'Gravy', part_id: partOf('curry'), created_at: '' },
+        { name: 'Liquid', part_id: partOf('extra'), created_at: '' },
       ] as never);
       await db.rules.clear();
       for (const cap of capRules(parts)) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
@@ -345,8 +345,8 @@ describe('RuleEditor', () => {
       const { parts } = await ensurePartsAndTagGroups();
       const partOf = (legacy: string) => parts.find((p) => p.legacy === legacy)!.id;
       await db.categories.bulkAdd([
-        { kind: 'curry', name: 'Gravy', part_id: partOf('curry'), created_at: '' },
-        { kind: 'extra', name: 'Liquid', part_id: partOf('extra'), created_at: '' },
+        { name: 'Gravy', part_id: partOf('curry'), created_at: '' },
+        { name: 'Liquid', part_id: partOf('extra'), created_at: '' },
       ] as never);
       await db.rules.clear();
       for (const cap of capRules(parts)) await db.rules.add({ ...cap, enabled: true, created_at: '' } as RuleRecord);
@@ -372,7 +372,7 @@ describe('RuleEditor', () => {
 
     it('saves a stored requirement unchanged when nothing was edited', async () => {
       const { parts } = await ensurePartsAndTagGroups();
-      const cat = (await db.categories.add({ kind: 'extra', name: 'Liquid', part_id: parts.find((p) => p.legacy === 'extra')!.id, created_at: '' })) as number;
+      const cat = (await db.categories.add({ name: 'Liquid', part_id: parts.find((p) => p.legacy === 'extra')!.id, created_at: '' })) as number;
       const spec: RuleSpecInput = { template: 'require_with', params: { when: is('id', 1), components: [], categories: [cat], strength: 'must' } };
       const id = (await db.rules.add({ name: 'Rasam', enabled: true, created_at: '', spec })) as number;
       await renderLoaded(<RuleEditor ruleId={id} initial={{ name: 'Rasam', spec }} onSaved={vi.fn()} />);

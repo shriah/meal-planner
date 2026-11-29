@@ -4,11 +4,12 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID, upgradeSavedMealsV26 } from '@/db/client';
 import { all, compileMatcher, is, matcherFields, not, oneOf, type ComponentLike, type Matcher } from '@/planner';
 import {
-  CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, convertedValueIds, legacyPartIds, offListDishNames, tagValueIds, withoutOldFields, withTagValues, type ConvertLookup,
+  CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, convertedValueIds, legacyPartIds, offListDishNames, tagValueIds, withoutCategoryKind, withoutOldFields, withTagValues, type ConvertLookup,
 } from '@/db/parts';
 import { convertTagFields, offListRuleNames } from '@/db/rules-over-parts';
 import type { TagGroupRecord } from '@/types/tags';
 import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
+import type { OldCategory } from '@/db/old-category';
 import { runSeed } from '@/db/seed';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
@@ -117,7 +118,7 @@ describe('v14 rule migration', () => {
 
     const rules = (await db.rules.toArray()).filter((r) => r.owner_component_id !== undefined);
     // No curry had a type, so v24 gives "soup" its Curry category.
-    const soupId = (await db.categories.toArray()).find((c) => c.kind === 'curry' && c.name === 'soup')?.id;
+    const soupId = (await db.categories.toArray()).find((c) => c.part_id === PART.curry && c.name === 'soup')?.id;
     expect(rules.map((r) => [r.name, r.owner_component_id, r.spec])).toEqual([
       ['Sambar: base pairing', sambarId, { template: 'pairs_with', params: { match: is('id', sambarId), categories: [riceId], strength: 'must' } }],
       // An empty subzi list was never enforced, so Beans stays unrestricted.
@@ -482,7 +483,7 @@ describe('v21 parts and tag groups', () => {
 
     const categories = await db.categories.toArray();
     expect(categories.filter((c) => c.id <= 5).map((c) => c.part_id)).toEqual([base, base, base, extras, extras]);
-    const curryCategories = categories.filter((c) => c.kind === 'curry');
+    const curryCategories = categories.filter((c) => c.part_id === curry);
     expect(curryCategories.map((c) => [c.name, c.part_id])).toEqual([['lentil', curry], ['paneer', curry]]);
 
     const dishes = await db.components.orderBy('id').toArray();
@@ -774,7 +775,8 @@ describe('v24 stored rules and links name parts', () => {
     await openV23(ROWS.map(([row]) => row));
     await db.open();
 
-    expect((await db.categories.toArray()).filter((c) => c.id > 4)).toEqual([{ id: 5, kind: 'curry', name: 'egg', part_id: 2, created_at: expect.any(String) }]);
+    // v24 adds it with the curry kind, which v29 strips (the part says the same).
+    expect((await db.categories.toArray()).filter((c) => c.id > 4)).toEqual([{ id: 5, name: 'egg', part_id: 2, created_at: expect.any(String) }]);
   });
 
   it('a link to a deleted dish is still skipped and named by compileRules', async () => {
@@ -1769,5 +1771,63 @@ describe('v29 saved meals are dropped', () => {
     expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
     expect(db.tables.map((t) => t.name)).not.toContain('meals');
     expect(await snapshot(db)).toBe(before);
+  });
+});
+
+describe('v29 categories lose their stored kind', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+    { id: 5, name: 'Dessert', position: 4, varied: true, created_at: now },
+  ];
+  const CATEGORIES = [
+    { id: 1, kind: 'base', name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, kind: 'extra', name: 'liquid', part_id: 4, created_at: '2026-02-02T00:00:00.000Z' },
+    { id: 3, kind: 'curry', name: 'lentil', part_id: 2, created_at: now },
+    // A category of the user's own part never had a kind.
+    { id: 4, name: 'Halwa', part_id: 5, created_at: now },
+    // No part: its kind is all that says where it belongs, so it is kept, and the row left as it was.
+    { id: 5, kind: 'base', name: 'Orphan', created_at: now },
+  ];
+  const EXPECTED = [
+    { id: 1, name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, name: 'liquid', part_id: 4, created_at: '2026-02-02T00:00:00.000Z' },
+    { id: 3, name: 'lentil', part_id: 2, created_at: now },
+    CATEGORIES[3],
+    CATEGORIES[4],
+  ];
+
+  async function openV28() {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v28 = new Dexie('FoodPlannerDB');
+    v28.version(28).stores(V28_STORES);
+    await v28.open();
+    await v28.table('parts').bulkAdd(PARTS);
+    await v28.table('categories').bulkAdd(CATEGORIES);
+    v28.close();
+    await db.open();
+  }
+
+  it('strips kind from every category that has a part, leaving name, part and created_at, and a category without a part as it was', async () => {
+    await openV28();
+
+    expect(await db.categories.orderBy('id').toArray()).toEqual(EXPECTED);
+  });
+
+  it('drops the kind index', async () => {
+    await openV28();
+
+    expect(db.categories.schema.indexes.map((i) => i.name).sort()).toEqual(['name', 'part_id']);
+  });
+
+  it('gives the same rows as its pure row step, which finds nothing to change in its own output', async () => {
+    await openV28();
+
+    expect(withoutCategoryKind(CATEGORIES as OldCategory[])).toEqual(EXPECTED.slice(0, 3));
+    expect(withoutCategoryKind(await db.categories.toArray())).toEqual([]);
   });
 });

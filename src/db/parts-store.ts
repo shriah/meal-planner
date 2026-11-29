@@ -53,7 +53,8 @@ export async function loadConvertLookup(): Promise<ConvertLookup | undefined> {
   const categories = await db.categories.toArray();
   return {
     parts: partIds,
-    curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as CurryCategory, c.id])),
+    // The Curry part's categories, by name (v29 stripped the curry kind they carried).
+    curryCategory: new Map(categories.filter((c) => c.part_id === partIds.curry).map((c) => [c.name as CurryCategory, c.id])),
     knownCategories: new Set(categories.map((c) => c.id)),
     tagGroups: Object.fromEntries(
       CONVERTED_TAG_GROUP_KEYS.map((k, i) => [k, { id: groups[i]!.id, valueId: tagValueIds(k, groups[i]!.values) }]),

@@ -1,4 +1,4 @@
-import type { CategoryRecord } from '@/types/category';
+import type { OldCategory } from './old-category';
 import {
   CURRY_CATEGORIES,
   DIETARY_TAGS,
@@ -34,9 +34,12 @@ export function legacyPartIds(parts: readonly Pick<PartRecord, 'id' | 'legacy'>[
   throw new Error(`no "${CONVERTED_PARTS[missing].name}" part`);
 }
 
-/** Whether a part's categories are curry types: some, and all of the curry kind (what a converted Curry part holds). */
-export function areCurryTypes(categories: readonly Pick<CategoryRecord, 'kind'>[]): boolean {
-  return categories.length > 0 && categories.every((c) => c.kind === 'curry');
+/**
+ * Whether a part's categories are curry types: the part is the starting Curry part (by its stored `legacy` marker) and
+ * has some. Until v29 this read the categories' stored kind, which `addCategory` gave every Curry-part category.
+ */
+export function areCurryTypes(part: Pick<PartRecord, 'legacy'> | undefined, categories: readonly unknown[]): boolean {
+  return part?.legacy === 'curry' && categories.length > 0;
 }
 
 /** An old dish with the part, category and tags `convertDish` gave it. */
@@ -191,9 +194,9 @@ export function convertDish(c: OldDish, lookup: ConvertLookup): ConvertedDish {
  * categories have ids.
  */
 export function convertLibrary(
-  input: { categories: CategoryRecord[]; components: OldDish[] },
+  input: { categories: OldCategory[]; components: OldDish[] },
   ids: ConvertIds,
-): { newCategories: Omit<CategoryRecord, 'id'>[]; categories: CategoryRecord[]; components: ConvertedDish[] } {
+): { newCategories: Omit<OldCategory, 'id'>[]; categories: OldCategory[]; components: ConvertedDish[] } {
   const partOfKind = { base: ids.parts.base, extra: ids.parts.extra, curry: ids.parts.curry };
   const categories = input.categories.map((c) => ({ ...c, part_id: c.kind ? partOfKind[c.kind] : c.part_id }));
   const used = new Set(input.components.flatMap((c) => (c.componentType === 'curry' && c.curry_category ? [c.curry_category] : [])));
@@ -280,6 +283,20 @@ export function withoutOldFields(
       ? { category_id: converted.category_id } : {};
     const kept: Record<string, unknown> = { ...c, part_id, ...category, tags };
     for (const k of OLD_DISH_KEYS) delete kept[k];
+    return [kept];
+  });
+}
+
+/**
+ * The v29 row step: each category that still carries the `kind` of a starting part loses it, as the part it belongs to
+ * (`part_id`) says the same. A category without a part keeps its kind (it is all that says where it belongs) and, like
+ * one with no kind, is not returned. Pure and idempotent: its own output gives nothing.
+ */
+export function withoutCategoryKind(rows: readonly OldCategory[]): Record<string, unknown>[] {
+  return rows.flatMap((c) => {
+    if (!('kind' in c) || c.part_id == null) return [];
+    const kept: Record<string, unknown> = { ...c };
+    delete kept.kind;
     return [kept];
   });
 }

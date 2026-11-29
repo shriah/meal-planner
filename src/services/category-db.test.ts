@@ -11,14 +11,12 @@ beforeEach(async () => {
 });
 
 describe('addCategory', () => {
-  it('gives a category of a converted part the kind of its part', async () => {
+  it('stores a category of a starting part with its part only, and no kind', async () => {
     const P = legacyPartIds(await db.parts.toArray());
-    const base = await db.categories.get(await addCategory({ part_id: P.base, name: 'millet' }));
-    const extra = await db.categories.get(await addCategory({ part_id: P.extra, name: 'pickle' }));
-    const curry = await db.categories.get(await addCategory({ part_id: P.curry, name: 'lentil' }));
-    expect([base?.kind, base?.part_id]).toEqual(['base', P.base]);
-    expect([extra?.kind, extra?.part_id]).toEqual(['extra', P.extra]);
-    expect([curry?.kind, curry?.part_id]).toEqual(['curry', P.curry]);
+    for (const part_id of [P.base, P.extra, P.curry]) {
+      const stored = await db.categories.get(await addCategory({ part_id, name: `c${part_id}` }));
+      expect(stored).toEqual({ id: stored!.id, name: `c${part_id}`, part_id, created_at: stored!.created_at });
+    }
   });
 
   it('stores no kind on a category of a part with no legacy', async () => {

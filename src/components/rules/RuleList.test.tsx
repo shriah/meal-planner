@@ -116,7 +116,7 @@ describe('RuleList', () => {
   it('reads rules over parts by part and category name, and flags one naming a deleted category', async () => {
     const { parts } = await ensurePartsAndTagGroups();
     const curry = parts.find((p) => p.legacy === 'curry')!.id;
-    const gravy = (await db.categories.add({ kind: 'curry', name: 'gravy', part_id: curry, created_at: '' })) as number;
+    const gravy = (await db.categories.add({ name: 'gravy', part_id: curry, created_at: '' })) as number;
     await db.rules.bulkAdd([
       stored({ name: 'Gravy at lunch', spec: { template: 'limit', params: { match: all(is('part', curry), is('category', gravy)), per: 'meal', max: 1, strength: 'must' } } }),
       stored({ name: 'Gone category', spec: { template: 'exclude', params: { match: is('category', 9999), strength: 'must' } } }),

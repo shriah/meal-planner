@@ -32,7 +32,7 @@ export function targetLabel(lookup: Lookup, target: LinkTarget): string {
   if (target.kind === 'dish') return `specific ${pluralNoun(name)}`
   const categories = lookup.categories.filter((c) => c.part_id === target.part)
   // The Curry part's categories are curry types, as `Names.categoryIsType` reads them.
-  const types = areCurryTypes(categories)
+  const types = areCurryTypes(part, categories)
   return `${singularNoun(name)} ${types ? 'types' : 'categories'}`
 }
 

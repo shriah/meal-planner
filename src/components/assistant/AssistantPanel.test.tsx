@@ -237,8 +237,8 @@ describe('AssistantPanel: drafts and comparisons', () => {
   });
 
   it('opens a proposed dish in the library form, prefilled from its part, category and tags, without saving it', async () => {
-    const baseCategory = (await db.categories.toArray()).find((c) => c.kind === 'base')!;
-    const basePart = (await db.parts.toArray()).find((p) => p.id === baseCategory.part_id)!;
+    const basePart = (await db.parts.toArray()).sort((a, b) => a.position - b.position)[0];
+    const baseCategory = (await db.categories.toArray()).find((c) => c.part_id === basePart.id)!;
     const componentsBefore = await db.components.count();
     const { gemini } = fakeGemini([
       callTool('propose_dish', { name: 'Brand New Dosa Thing', part: basePart.name, category: baseCategory.name, tags: JSON.stringify({ Dietary: ['vegan'] }), frequency: 'rare' }),

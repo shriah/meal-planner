@@ -41,14 +41,14 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const contains = (text: string, phrase: string) =>
   phrase !== '' && new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${escape(phrase)}($|[^\\p{L}\\p{M}\\p{N}])`, 'u').test(text);
 
-/** Base and extra categories only: curry types are stored as categories too, but are not categories to the user. */
-const userCategories = (data: AssistantData) => data.categories.filter((c) => c.kind !== 'curry');
 
 function matchLibrary(message: string, data: AssistantData) {
   const text = norm(message);
   const messageWords = new Set(words(message).filter((w) => w.length >= MIN_WORD && !STOP_WORDS.has(w)));
 
-  const categoryIds = new Set(userCategories(data).filter((c) => contains(text, norm(c.name))).map((c) => c.id));
+  // Every part's categories, the Curry part's curry types too (user ruling, v29): with the stored kind gone they are
+  // ordinary categories, matched by name like any other. Until v29 curry-kind categories were skipped.
+  const categoryIds = new Set(data.categories.filter((c) => contains(text, norm(c.name))).map((c) => c.id));
   // Tag values by group: a dish's own tags are looked up by value name, so values the user made are found too.
   const namedInText = new Set(data.tagGroups.flatMap((g) => g.values.filter((v) => !isNone(v.name) && contains(text, norm(v.name))).map((v) => `${g.id}:${v.id}`)));
 
@@ -130,7 +130,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     dishes,
     rules,
     summary: {
-      categories: userCategories(data).map((c) => c.name),
+      categories: data.categories.map((c) => c.name),
       parts: partsSummary(data),
       tagGroups: [...data.tagGroups].sort((a, b) => a.position - b.position).map((g) => ({ id: g.id, name: g.name, multiple: g.multiple, values: g.values.map((v) => ({ id: v.id, name: v.name })) })),
       dishCount: data.library.length,

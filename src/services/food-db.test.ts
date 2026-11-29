@@ -14,7 +14,7 @@ import { buildCategoryMap, getBaseCategoryLabel, getExtraCategoryLabel } from '@
 import {
   addCategory,
   deleteCategory,
-  getCategoriesByKind,
+  getCategoriesByPart,
   renameCategory,
 } from '@/services/category-db';
 import {
@@ -68,8 +68,8 @@ describe('Phase 14 category services', () => {
       created_at: '',
     });
 
-    const bases = await getCategoriesByKind('base');
-    const extras = await getCategoriesByKind('extra');
+    const bases = await getCategoriesByPart(P.base);
+    const extras = await getCategoriesByPart(P.extra);
     const storedExtras = await getComponentsByPart(P.extra);
 
     expect(bases.map((category) => category.id)).toContain(riceId);
@@ -85,7 +85,7 @@ describe('Phase 14 category services', () => {
 
     await renameCategory(liquidId, renamed);
 
-    const categories = await getCategoriesByKind('extra');
+    const categories = await getCategoriesByPart(P.extra);
     const categoriesById = buildCategoryMap(categories);
 
     expect(getExtraCategoryLabel(categoriesById, liquidId)).toBe(renamed);
@@ -512,7 +512,7 @@ describe('saving a dish writes only what it is given', () => {
     }
   });
 
-  it('addCategory sets part_id from its kind', async () => {
+  it('addCategory stores the part it is given', async () => {
     const extra = await db.categories.get(await addCategory({ part_id: P.extra, name: 'pickle' }));
     const base = await db.categories.get(await addCategory({ part_id: P.base, name: 'millet' }));
     expect(extra?.part_id).toBe(await partId('Extras'));

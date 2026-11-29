@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable, type Transaction } from 'dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
-import type { CategoryKind, CategoryRecord } from '@/types/category';
+import type { CategoryRecord } from '@/types/category';
+import type { CategoryKind, OldCategory } from './old-category';
 import { CURRY_CATEGORIES, type ComponentRecord, type CurryCategory } from '@/types/component';
 import { OLD_DISH_KEYS, type BaseType, type OldDish } from './old-dish';
 import type { ConvertedPartKey } from '@/types/part';
@@ -10,7 +11,7 @@ import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 import {
-  CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, offListDishNames, tagValueIds, withoutOldFields,
+  CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, offListDishNames, tagValueIds, withoutCategoryKind, withoutOldFields,
   withTagValues, type ConvertLookup, type TagValueGroups,
 } from './parts';
 import { duplicateIds, remapSlots } from './dedupe';
@@ -400,7 +401,7 @@ export function stripLegacyExcludeExtra(cf: unknown): unknown {
   };
 }
 
-function buildCategoryLookup(categories: CategoryRecord[]): CategoryLookup {
+function buildCategoryLookup(categories: OldCategory[]): CategoryLookup {
   return {
     base: new Map(
       categories
@@ -488,7 +489,7 @@ function backfillLegacyCurryCompatibility(
 
 function normalizeComponentCategoryRefs(
   component: LegacyComponent,
-  category: CategoryRecord & { id: number },
+  category: OldCategory & { id: number },
 ): LegacyComponent {
   const nextComponent: LegacyComponent = { ...component };
 
@@ -531,7 +532,7 @@ function normalizeComponentCategoryRefs(
   return nextComponent;
 }
 
-function seedBuiltInCategories(now: string): CategoryRecord[] {
+function seedBuiltInCategories(now: string): OldCategory[] {
   return BUILT_IN_CATEGORY_SEEDS.map((seed, index) => ({
     id: index + 1,
     kind: seed.kind,
@@ -577,7 +578,7 @@ export function migrateLegacyCategoryData(fixture: LegacyCategoryMigrationFixtur
       if (!category?.id) {
         return { categories, components };
       }
-      const deletedCategory = category as CategoryRecord & { id: number };
+      const deletedCategory = category as OldCategory & { id: number };
 
       return {
         categories: categories.filter((candidate) => candidate.id !== deletedCategoryId),
@@ -773,7 +774,7 @@ db.version(14).stores({
   active_plan: 'id',
   notices: 'id',
 }).upgrade(async (tx) => {
-  const categories: CategoryRecord[] = await tx.table('categories').toArray();
+  const categories: OldCategory[] = await tx.table('categories').toArray();
   const components: OldDish[] = await tx.table('components').toArray();
   const oldRules: { id: number; name: string; enabled: boolean; compiled_filter: unknown; created_at: string }[] =
     await tx.table('rules').toArray();
@@ -825,7 +826,7 @@ db.version(15).stores({
   notices: 'id',
 }).upgrade(async (tx) => {
   const baseCategories = new Set(
-    (await tx.table('categories').toArray() as CategoryRecord[]).filter((c) => c.kind === 'base').map((c) => c.id),
+    (await tx.table('categories').toArray() as OldCategory[]).filter((c) => c.kind === 'base').map((c) => c.id),
   );
   const now = new Date().toISOString();
   const pairings: Omit<LegacyRuleRecord, 'id'>[] = [];
@@ -989,7 +990,7 @@ db.version(19).stores({
   const rules = (await rulesTable.toArray() as LegacyRuleRecord[]).sort((a, b) => a.id - b.id);
   const components = new Map((await tx.table('components').toArray() as OldDish[]).map((c) => [c.id, c]));
   const baseCategories = new Set(
-    (await tx.table('categories').toArray() as CategoryRecord[]).filter((c) => c.kind === 'base').map((c) => c.id),
+    (await tx.table('categories').toArray() as OldCategory[]).filter((c) => c.kind === 'base').map((c) => c.id),
   );
   const removed = new Set<number>();
   const changed = new Map<number, LegacyRuleRecord>();
@@ -1085,7 +1086,7 @@ db.version(20).stores({
   notices: 'id',
 }).upgrade(async (tx) => {
   const norm = (s: string) => s.trim().toLowerCase();
-  const categories = await tx.table('categories').toArray() as CategoryRecord[];
+  const categories = await tx.table('categories').toArray() as OldCategory[];
   const categoryMap = duplicateIds(categories, (c) => `${c.kind}|${norm(c.name)}`);
   const kindOf = new Map(categories.map((c) => [c.id, c.kind]));
   const byKind = (kind: CategoryKind) => new Map([...categoryMap].filter(([id]) => kindOf.get(id) === kind));
@@ -1180,7 +1181,7 @@ db.version(21).stores({
 
   const converted = convertLibrary(
     {
-      categories: await tx.table('categories').toArray() as CategoryRecord[],
+      categories: await tx.table('categories').toArray() as OldCategory[],
       components: await tx.table('components').toArray() as OldDish[],
     },
     { parts, tagGroups },
@@ -1276,7 +1277,7 @@ db.version(24).stores({
   const legacy = { base, curry, subzi, extra };
 
   const components = await tx.table('components').toArray() as OldDish[];
-  const categories = await tx.table('categories').toArray() as CategoryRecord[];
+  const categories = await tx.table('categories').toArray() as OldCategory[];
   const curryCategories = new Map(categories.filter((c) => c.part_id === curry).map((c) => [c.id, c]));
   // A curry type's category: the one its curries were given (it may since have been renamed), else the one of its name.
   const curryCategory = new Map<CurryCategory, number>();
@@ -1336,7 +1337,7 @@ db.version(25).stores({
   const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => groups.find((g) => g.legacy === k);
   const partless = (await tx.table('components').toArray() as OldDish[]).filter((c) => c.part_id == null && c.componentType !== undefined && c.componentType in legacy);
   if (partless.length && CONVERTED_TAG_GROUP_KEYS.every((k) => groupOf(k))) {
-    const categories = await tx.table('categories').toArray() as CategoryRecord[];
+    const categories = await tx.table('categories').toArray() as OldCategory[];
     const lookup: ConvertLookup = {
       parts: legacy,
       curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as CurryCategory, c.id])),
@@ -1505,7 +1506,7 @@ db.version(28).stores({
   const [base, curry, subzi, extra] = (['base', 'curry', 'subzi', 'extra'] as const).map(partOf);
   let lookup: ConvertLookup | undefined;
   if (base !== undefined && curry !== undefined && subzi !== undefined && extra !== undefined && CONVERTED_TAG_GROUP_KEYS.every((k) => groupOf(k))) {
-    const categories = await tx.table('categories').toArray() as CategoryRecord[];
+    const categories = await tx.table('categories').toArray() as OldCategory[];
     lookup = {
       parts: { base, curry, subzi, extra },
       curryCategory: new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name as CurryCategory, c.id])),
@@ -1520,9 +1521,11 @@ db.version(28).stores({
 });
 
 // v29: saved meals are deleted (user decision, 2026-11-29): the feature had no UI, so the `meals` table and any rows in
-// it are dropped. Every other table is left as it was.
+// it are dropped. Categories belong to a part through `part_id`, so the `kind` a starting part's category carried is
+// stripped, and its index dropped (`withoutCategoryKind`); a category without a part keeps its kind and is left as it
+// was. Only those category rows are written; every other table is left as it was.
 db.version(29).stores({
-  categories: '++id, kind, name, part_id',
+  categories: '++id, name, part_id',
   components: '++id, part_id, category_id',
   meals: null,
   rules: '++id, owner_component_id',
@@ -1532,6 +1535,8 @@ db.version(29).stores({
   notices: 'id',
   parts: '++id',
   tag_groups: '++id',
+}).upgrade(async (tx) => {
+  await tx.table('categories').bulkPut(withoutCategoryKind(await tx.table('categories').toArray() as OldCategory[]));
 });
 
 export { db };

@@ -29,7 +29,7 @@ describe('buildSlice', () => {
 
   it('matches case-insensitively, and by tag or category name', () => {
     const library = [dish(1, 'Palak', { tags: { 2: [5] } }), dish(2, 'Dal'), dish(3, 'Poori', { part_id: 1, category_id: 5 })];
-    const categories: CategoryRecord[] = [{ id: 5, kind: 'base', name: 'Bread-based', created_at: '' }];
+    const categories: CategoryRecord[] = [{ id: 5, name: 'Bread-based', created_at: '' }];
     expect(buildSlice('ANY PANEER dishes?', data({ library })).dishes.map((d) => d.id)).toEqual([1]);
     expect(buildSlice('too much bread-based', data({ library, categories })).dishes.map((d) => d.id)).toEqual([3]);
   });
@@ -47,17 +47,18 @@ describe('buildSlice', () => {
     expect(buildSlice('none of these', data({ library })).dishes).toEqual([]);
   });
 
-  it('does not offer curry types as categories', () => {
+  // User ruling (v29): with the stored kind gone, the Curry part's categories are ordinary categories, offered and
+  // searched by name like any part's (until v29, curry-kind categories were skipped).
+  it('offers the Curry part\'s categories like any other, and finds a dish through one by name', () => {
     const categories: CategoryRecord[] = [
-      { id: 5, kind: 'base', name: 'bread-based', created_at: '' },
-      { id: 6, kind: 'extra', name: 'liquid', created_at: '' },
-      { id: 7, kind: 'curry', name: 'lentil', created_at: '' },
+      { id: 5, name: 'bread-based', part_id: 1, created_at: '' },
+      { id: 6, name: 'liquid', part_id: 4, created_at: '' },
+      { id: 7, name: 'lentil', part_id: 2, created_at: '' },
     ];
     const library = [dish(1, 'Sambar', { category_id: 7 })];
-    expect(buildSlice('anything', data({ library, categories })).summary.categories).toEqual(['bread-based', 'liquid']);
-    // Nor is a dish matched through a curry category's name.
+    expect(buildSlice('anything', data({ library, categories })).summary.categories).toEqual(['bread-based', 'liquid', 'lentil']);
     const named = [dish(2, 'Rasam', { category_id: 7 })];
-    expect(buildSlice('too much lentil', data({ library: named, categories })).dishes).toEqual([]);
+    expect(buildSlice('too much lentil', data({ library: named, categories })).dishes.map((d) => d.id)).toEqual([2]);
   });
 
   it('matches one word of a Devanagari dish name', () => {
@@ -124,7 +125,7 @@ describe('buildSlice', () => {
   it('summarises categories and counts without listing every dish', () => {
     const slice = buildSlice('hello', data({
       library: [dish(1, 'Dal'), dish(2, 'Rice')],
-      categories: [{ id: 5, kind: 'base', name: 'rice-based', created_at: '' }],
+      categories: [{ id: 5, name: 'rice-based', created_at: '' }],
       rules: [rule(1, exclude(1))],
     }));
     expect(slice.dishes).toEqual([]);
@@ -134,9 +135,9 @@ describe('buildSlice', () => {
 
   it('lists the converted parts in order, with their categories and the curry types', () => {
     const categories: CategoryRecord[] = [
-      { id: 5, kind: 'base', name: 'rice-based', part_id: 1, created_at: '' },
-      { id: 6, kind: 'extra', name: 'liquid', part_id: 4, created_at: '' },
-      { id: 7, kind: 'curry', name: 'lentil', part_id: 2, created_at: '' },
+      { id: 5, name: 'rice-based', part_id: 1, created_at: '' },
+      { id: 6, name: 'liquid', part_id: 4, created_at: '' },
+      { id: 7, name: 'lentil', part_id: 2, created_at: '' },
     ];
     const reordered = { ...data({ categories }) };
     reordered.parts = [...reordered.parts].reverse();
@@ -162,8 +163,8 @@ describe('buildSlice', () => {
       { id: 11, name: 'Side', position: 1, varied: true, created_at: '' },
     ];
     const categories: CategoryRecord[] = [
-      { id: 20, kind: 'base', name: 'grains', part_id: 10, created_at: '' },
-      { id: 21, kind: 'extra', name: 'frozen', part_id: 12, created_at: '' },
+      { id: 20, name: 'grains', part_id: 10, created_at: '' },
+      { id: 21, name: 'frozen', part_id: 12, created_at: '' },
     ];
     const library = [dish(1, 'Kulfi', { part_id: 12, category_id: 21 })];
     const slice = buildSlice('any frozen dishes', { library, categories, rules: [], parts, tagGroups: [] });

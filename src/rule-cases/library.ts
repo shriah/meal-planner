@@ -11,7 +11,7 @@ import type { CaseLibrary, CaseRule } from './types';
 
 const CREATED = '2026-01-01T00:00:00.000Z';
 
-const cat = (id: number, kind: CategoryRecord['kind'], name: string): CategoryRecord => ({ id, kind, name, created_at: CREATED });
+const cat = (id: number, part_id: number, name: string): CategoryRecord => ({ id, name, part_id, created_at: CREATED });
 
 // The converted parts, ids 1 to 4 in meal order, and the lookup the Stage 1 converter would build for this library.
 const PART_KEYS = ['base', 'curry', 'subzi', 'extra'] as const;
@@ -57,9 +57,9 @@ export function caseLookup(categories: readonly CategoryRecord[]): ConvertLookup
 }
 
 const CATEGORIES: CategoryRecord[] = [
-  { ...cat(1, 'base', 'Rice-based'), part_id: 1 }, { ...cat(2, 'base', 'Tiffin'), part_id: 1 }, { ...cat(3, 'base', 'Breads'), part_id: 1 },
-  { ...cat(11, 'extra', 'Condiments'), part_id: 4 }, { ...cat(12, 'extra', 'Crunchy'), part_id: 4 }, { ...cat(13, 'extra', 'Dairy'), part_id: 4 },
-  ...CURRY_CATEGORIES.map((name) => ({ ...cat(CURRY_CATEGORY_IDS.get(name)!, 'curry', name), part_id: 2 })),
+  cat(1, 1, 'Rice-based'), cat(2, 1, 'Tiffin'), cat(3, 1, 'Breads'),
+  cat(11, 4, 'Condiments'), cat(12, 4, 'Crunchy'), cat(13, 4, 'Dairy'),
+  ...CURRY_CATEGORIES.map((name) => cat(CURRY_CATEGORY_IDS.get(name)!, 2, name)),
 ];
 
 /** Every test dish is veg: tag group 1 (Dietary) value 1, nothing in the Protein, Region or Occasion groups. */

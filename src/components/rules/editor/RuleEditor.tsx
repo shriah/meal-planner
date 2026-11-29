@@ -54,8 +54,6 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       components,
       parts,
       categories,
-      baseCategories: categories.filter((c) => c.kind === 'base'),
-      extraCategories: categories.filter((c) => c.kind === 'extra'),
       tagGroups: tagGroups ?? [],
       names: libraryNames({ dishes: components, categories, parts, tagGroups: tagGroups ?? [] }),
     }
