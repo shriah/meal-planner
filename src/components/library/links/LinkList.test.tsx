@@ -10,7 +10,6 @@ import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { addCategory } from '@/services/category-db';
 import { capRules, type DishLink, type LinkKind, type RuleRecord } from '@/rules';
-import type { ComponentType } from '@/types/component';
 import { LinkList } from './LinkList';
 import { LibraryLookupProvider, useLibraryLookup } from '../LibraryLookup';
 import { sameLink } from '@/rules';
@@ -19,6 +18,8 @@ afterEach(() => cleanup());
 
 // The converted part of each type, as stored; a target names a part and whether it lists dishes or categories.
 let P: LegacyParts;
+/** A converted part, by the name of its old type. */
+type ComponentType = keyof LegacyParts;
 const to = (type: ComponentType, kind: LinkKind) => ({ part: P[type], kind });
 /** The "Link to" value of a target. */
 const targetValue = (type: ComponentType, kind: LinkKind) => `${P[type]}:${kind}`;
@@ -44,8 +45,8 @@ async function readyButton(name: string, container: HTMLElement = document.body)
   return button;
 }
 
-const dish = (name: string, componentType: ComponentType) =>
-  db.components.add({ name, componentType, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' }) as Promise<number>;
+const dish = (name: string, type: ComponentType) =>
+  db.components.add({ name, part_id: P[type], tags: {}, created_at: '' }) as Promise<number>;
 
 function Harness({ initial, componentType = 'curry', selfId, offRuleIds, onChange }: {
   initial: DishLink[]; componentType?: ComponentType; selfId?: number; offRuleIds?: number[]; onChange?: (links: DishLink[]) => void

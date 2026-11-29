@@ -2,7 +2,6 @@
 // `blocking` one (a meal that would need two dishes of a part a rule caps at one) also stops saving.
 import type { ComponentRecord } from '@/types/component';
 import type { PlannerPart } from '@/planner';
-import { convertedPartIds, type LegacyParts } from './legacy-parts';
 import type { Names } from './describe';
 import { listValues, scopeText } from './link-text';
 import { readLink, ruleDays, ruleMeals, sameTarget, type DishLink } from './owned';
@@ -20,10 +19,9 @@ interface Roles {
   parts: readonly PlannerPart[];
   first: number;
   capped: ReadonlySet<number>;
-  legacy?: LegacyParts;
   /** The lower-cased part name, as messages say it ("a meal holds one curry"). */
   name: (part: number) => string;
-  /** A dish's part: its own, or its type's converted part for a dish saved without one. */
+  /** A dish's part. */
   partOf: (d: ComponentRecord) => number | undefined;
   /** A part's place in the meal; a lower number is higher up. */
   place: (part: number) => number;
@@ -32,21 +30,20 @@ interface Roles {
  * The parts after the first that a meal holds one dish of: those a stored cap rule caps (`cappedParts`). `parts` are in meal order.
  */
 export function singleParts(parts: readonly PlannerPart[], rules: readonly RuleRecord[]): Set<number> {
-  const legacy = convertedPartIds(parts);
-  const capped = cappedParts(rules, { list: parts, ...(legacy && { legacy }) });
+  // Every stored cap names its part (v24 rewrote the ones that named a type).
+  const capped = cappedParts(rules, { list: parts });
   if (parts.length > 0) capped.delete(parts[0].id);
   return capped;
 }
 
 function rolesOf(parts: readonly PlannerPart[], rules: readonly RuleRecord[]): Roles | undefined {
   if (parts.length === 0) return undefined;
-  const legacy = convertedPartIds(parts);
   const first = parts[0].id;
   const capped = singleParts(parts, rules);
   return {
-    parts, first, capped, legacy,
+    parts, first, capped,
     name: (part) => (parts.find((p) => p.id === part)?.name ?? `part ${part}`).toLowerCase(),
-    partOf: (d) => d.part_id ?? (d.componentType && legacy?.[d.componentType]),
+    partOf: (d) => d.part_id,
     place: (part) => parts.findIndex((p) => p.id === part),
   };
 }

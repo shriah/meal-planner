@@ -12,11 +12,10 @@ import { addCategory, deleteCategory, renameCategory } from '@/services/category
 import { capRules, readLink as readLinkOver, linkRule as buildLink, pairingCategories, pairingRule as buildPairing, ruleDays, ruleMeals, type DishLink, type LinkKind, type RuleRecord } from '@/rules';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import type { ComponentType } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import * as foodDb from '@/services/food-db';
 import { movePart } from '@/services/parts-edit';
-import { getComponentsByType, getOwnedRule, saveComponent } from '@/services/food-db';
+import { getComponentsByPart, getOwnedRule, saveComponent } from '@/services/food-db';
 import { ComponentForm } from './ComponentForm';
 import { ComponentRow } from './ComponentRow';
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup';
@@ -25,6 +24,8 @@ import { dayRule, mealRule } from '@/rules';
 // The stored parts and the converted part of each type; a link target names a part and its dishes or categories.
 let PARTS: PartRecord[] = [];
 let P: LegacyParts;
+/** A converted part, by the old type it was made from. */
+type ComponentType = keyof LegacyParts;
 const to = (type: ComponentType, kind: LinkKind) => ({ part: P[type], kind });
 const readLink = (rule: Pick<RuleRecord, 'spec'>) => readLinkOver(rule, PARTS);
 const linkRule = (owner: { id: number; name: string }, link: Parameters<typeof buildLink>[1]) => buildLink(owner, link, PARTS);
@@ -96,7 +97,7 @@ function LiveEditForm({ componentId, draftLinks }: { componentId: number; draftL
   return (
     <ComponentForm
       component={component}
-      partId={component.part_id ?? P[component.componentType!]}
+      partId={component.part_id!}
       mode="edit"
       draftLinks={draftLinks}
       onSave={() => {}}
@@ -130,7 +131,7 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [beans] = await getComponentsByType('base');
+      const [beans] = await getComponentsByPart(P.base);
       const rule = await getOwnedRule(beans.id, 'allowed_days');
       expect(rule && ruleDays(rule)).toEqual(days);
     });
@@ -149,13 +150,13 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [beans] = await getComponentsByType('base');
+      const [beans] = await getComponentsByPart(P.base);
       const rule = await getOwnedRule(beans.id, 'allowed_meals');
       expect(rule && ruleMeals(rule)).toEqual(['breakfast']);
     });
 
     cleanup();
-    const [beans] = await getComponentsByType('base');
+    const [beans] = await getComponentsByPart(P.base);
     render(<LiveEditForm componentId={beans.id} />);
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'breakfast' })).toBeChecked());
     expect(screen.getByRole('checkbox', { name: 'lunch' })).not.toBeChecked();
@@ -186,15 +187,15 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const bases = await getComponentsByType('base');
+      const bases = await getComponentsByPart(P.base);
       expect(bases).toHaveLength(1);
-      expect(bases[0].occasion_tags).toEqual([]);
+      expect(bases[0]).not.toHaveProperty('occasion_tags');
       const rule = await getOwnedRule(bases[0].id, 'allowed_days');
       expect(rule && ruleDays(rule)).toEqual(['monday']);
     });
 
     cleanup();
-    const [beans] = await getComponentsByType('base');
+    const [beans] = await getComponentsByPart(P.base);
     render(<LiveEditForm componentId={beans.id} />);
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Days' })).toHaveTextContent('Specific days'));
     expect(screen.getByRole('checkbox', { name: 'monday' })).toBeChecked();
@@ -229,9 +230,9 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const bases = await getComponentsByType('base');
+      const bases = await getComponentsByPart(P.base);
       expect(bases).toHaveLength(1);
-      expect(bases[0].base_category_id).toBe(steamedId);
+      expect(bases[0].category_id).toBe(steamedId);
     });
   });
 
@@ -256,9 +257,9 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const extras = await getComponentsByType('extra');
+      const extras = await getComponentsByPart(P.extra);
       expect(extras).toHaveLength(1);
-      expect(extras[0].extra_category_id).toBe(liquidId);
+      expect(extras[0].category_id).toBe(liquidId);
       expect(extras[0]).not.toHaveProperty('compatible_base_category_ids');
       expect(extras[0]).not.toHaveProperty('compatible_base_types');
     });
@@ -275,7 +276,7 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const curries = await getComponentsByType('curry');
+      const curries = await getComponentsByPart(P.curry);
       expect(curries).toHaveLength(1);
       expect(await pairedBases(curries[0].id)).toBeUndefined();
     });
@@ -290,7 +291,7 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const curries = await getComponentsByType('curry');
+      const curries = await getComponentsByPart(P.curry);
       expect(curries).toHaveLength(1);
       expect(await pairedBases(curries[0].id)).toBeUndefined();
       expect(await getOwnedRule(curries[0].id, 'exclude')).toBeDefined();
@@ -302,13 +303,8 @@ describe('ComponentForm dynamic category wiring', () => {
     const liquidId = await addCategory({ part_id: P.extra, name: 'Liquid' });
     const extraId = await db.components.add({
       name: 'Rasam',
-      componentType: 'extra',
-      extra_category_id: liquidId,
-      part_id: P.extra,
+      part_id: P.extra, tags: {},
       category_id: liquidId,
-      dietary_tags: ['veg'],
-      regional_tags: ['south-indian'],
-      occasion_tags: [],
       created_at: new Date().toISOString(),
     }) as number;
 
@@ -329,8 +325,8 @@ describe('ComponentForm dynamic category wiring', () => {
       expect(screen.getByRole('combobox', { name: 'Category' })).toHaveTextContent('Brothy');
     });
 
-    const [storedExtra] = await getComponentsByType('extra');
-    expect(storedExtra.extra_category_id).toBe(liquidId);
+    const [storedExtra] = await getComponentsByPart(P.extra);
+    expect(storedExtra.category_id).toBe(liquidId);
     expect(storedExtra).not.toHaveProperty('compatible_base_category_ids');
     expect(storedExtra).not.toHaveProperty('compatible_base_types');
   });
@@ -340,10 +336,7 @@ describe('ComponentForm dynamic category wiring', () => {
     const breadId = await addCategory({ part_id: P.base, name: 'Flatbreads' });
     const curryId = await saveComponent(undefined, {
       name: 'Sambar',
-      componentType: 'curry',
-      dietary_tags: ['veg'],
-      regional_tags: ['south-indian'],
-      occasion_tags: [],
+      part_id: P.curry, tags: {},
       created_at: new Date().toISOString(),
     }, {}, [{ kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } }]);
 
@@ -370,10 +363,7 @@ describe('ComponentForm dynamic category wiring', () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice-based' });
     const curryId = await saveComponent(undefined, {
       name: 'Sambar',
-      componentType: 'curry',
-      dietary_tags: ['veg'],
-      regional_tags: ['south-indian'],
-      occasion_tags: [],
+      part_id: P.curry, tags: {},
       created_at: new Date().toISOString(),
     }, {}, [{ kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } }]);
 
@@ -400,10 +390,21 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [curry] = await getComponentsByType('curry');
+      const [curry] = await getComponentsByPart(P.curry);
       expect(curry.category_id).toBe(legume);
-      expect(curry.curry_category).toBe('legume');
+      expect(curry).not.toHaveProperty('curry_category');
     });
+  });
+
+  it('stores a new dish given only a name with its part and empty tags, and no old field', async () => {
+    render(<ComponentForm partId={P.subzi} mode="add" onSave={() => {}} onDiscard={() => {}} />);
+    await userEvent.type(await screen.findByLabelText('Name'), 'Plain Beans');
+    await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
+
+    await waitFor(async () => expect(await getComponentsByPart(P.subzi)).toHaveLength(1));
+    const [beans] = await getComponentsByPart(P.subzi);
+    expect(beans).toMatchObject({ name: 'Plain Beans', part_id: P.subzi, tags: {} });
+    expect(beans).not.toHaveProperty('componentType');
   });
 
   it('does not give a new subzi a base pairing', async () => {
@@ -413,8 +414,8 @@ describe('ComponentForm dynamic category wiring', () => {
 
     await userEvent.type(await screen.findByLabelText('Name'), 'Beans');
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
-    await waitFor(async () => expect(await getComponentsByType('subzi')).toHaveLength(1));
-    const [beans] = await getComponentsByType('subzi');
+    await waitFor(async () => expect(await getComponentsByPart(P.subzi)).toHaveLength(1));
+    const [beans] = await getComponentsByPart(P.subzi);
     expect(await getOwnedRule(beans.id, `with:${P.base}:category`)).toBeUndefined();
   });
 
@@ -422,7 +423,7 @@ describe('ComponentForm dynamic category wiring', () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     await addCategory({ part_id: P.base, name: 'Flatbreads' });
     const curryId = await saveComponent(undefined, {
-      name: 'Sambar', componentType: 'curry', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: new Date().toISOString(),
+      name: 'Sambar', part_id: P.curry, tags: {}, created_at: new Date().toISOString(),
     }, {}, [{ kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } }]);
 
     render(<LiveEditForm componentId={curryId} />);
@@ -434,9 +435,9 @@ describe('ComponentForm dynamic category wiring', () => {
 
   it('shows no served-with section on a base, and saving it leaves the sides\' links alone', async () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const tags = { dietary_tags: ['veg' as const], regional_tags: [], occasion_tags: [], created_at: new Date().toISOString() };
-    const pongal = await saveComponent(undefined, { name: 'Pongal', componentType: 'base', base_category_id: riceId, ...tags });
-    const sambar = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const tags = { created_at: new Date().toISOString() };
+    const pongal = await saveComponent(undefined, { name: 'Pongal', part_id: P.base, tags: {}, category_id: riceId, ...tags });
+    const sambar = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'serve', target: to('base', 'dish'), values: [pongal], strength: 'moderately' } },
     ]);
     const before = await getOwnedRule(sambar, `serve:${P.base}:dish`);
@@ -450,7 +451,7 @@ describe('ComponentForm dynamic category wiring', () => {
 
   it('opens with its stored meals and days when the library is already loaded, and saving keeps them', async () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const pongal = await saveComponent(undefined, { name: 'Pongal', componentType: 'base', base_category_id: riceId, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' }, {
+    const pongal = await saveComponent(undefined, { name: 'Pongal', part_id: P.base, tags: {}, category_id: riceId, created_at: '' }, {
       allowed_meals: (c) => mealRule(c, ['breakfast']),
       allowed_days: (c) => dayRule(c, ['saturday', 'sunday']),
     });
@@ -472,7 +473,7 @@ describe('ComponentForm dynamic category wiring', () => {
 
   it('writes days, meals and never-auto only when they were changed', async () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const pongal = await saveComponent(undefined, { name: 'Pongal', componentType: 'base', base_category_id: riceId, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' }, {
+    const pongal = await saveComponent(undefined, { name: 'Pongal', part_id: P.base, tags: {}, category_id: riceId, created_at: '' }, {
       allowed_meals: (c) => mealRule(c, ['breakfast']),
       allowed_days: (c) => dayRule(c, ['saturday', 'sunday']),
     });
@@ -510,12 +511,12 @@ describe('ComponentForm dynamic category wiring', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [dal] = await getComponentsByType('curry');
+      const [dal] = await getComponentsByPart(P.curry);
       expect(dal.frequency).toBe('frequent');
     });
 
     cleanup();
-    const [dal] = await getComponentsByType('curry');
+    const [dal] = await getComponentsByPart(P.curry);
     await db.components.update(dal.id, { frequency: 'rare' });
     render(<LiveEditForm componentId={dal.id} />);
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'How often' })).toHaveTextContent('Rarely'));
@@ -538,7 +539,7 @@ describe('ComponentForm dynamic category wiring', () => {
   });
 });
 
-const tags = { dietary_tags: ['veg' as const], regional_tags: [], occasion_tags: [], created_at: new Date().toISOString() };
+const tags = { created_at: new Date().toISOString() };
 
 async function addLink(target: string, mode: 'Only with' | 'Never with' | 'Comes with', values: string[], strength?: string) {
   await userEvent.click(await readyButton('Add link'));
@@ -567,12 +568,12 @@ describe('ComponentForm links', () => {
     await userEvent.type(screen.getByLabelText('Name'), 'Sambar');
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
     await waitFor(async () => {
-      const [sambar] = await getComponentsByType('curry');
+      const [sambar] = await getComponentsByPart(P.curry);
       expect(await pairedBases(sambar.id)).toEqual([riceId]);
     });
 
     cleanup();
-    const [sambar] = await getComponentsByType('curry');
+    const [sambar] = await getComponentsByPart(P.curry);
     render(<LiveEditForm componentId={sambar.id} />);
     // Ticking Flatbreads too means every base: the rule goes.
     await userEvent.click(await readyButton('Edit'));
@@ -600,7 +601,7 @@ describe('ComponentForm links', () => {
     expect(screen.getByRole('button', { name: 'Save dish' })).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
     await waitFor(async () => {
-      const [sambar] = await getComponentsByType('curry');
+      const [sambar] = await getComponentsByPart(P.curry);
       expect(await pairedBases(sambar.id)).toEqual([riceId]);
     });
   });
@@ -636,10 +637,10 @@ describe('ComponentForm links', () => {
 
   it('saves both modes of one target', async () => {
     const baseCategory = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', base_category_id: baseCategory, ...tags });
-    const dosa = await saveComponent(undefined, { name: 'Dosa', componentType: 'base', base_category_id: baseCategory, ...tags });
-    await saveComponent(undefined, { name: 'Pongal', componentType: 'base', base_category_id: baseCategory, ...tags });
-    const sambar = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags });
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, category_id: baseCategory, ...tags });
+    const dosa = await saveComponent(undefined, { name: 'Dosa', part_id: P.base, tags: {}, category_id: baseCategory, ...tags });
+    await saveComponent(undefined, { name: 'Pongal', part_id: P.base, tags: {}, category_id: baseCategory, ...tags });
+    const sambar = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags });
 
     render(<LiveEditForm componentId={sambar} />);
     await addLink('Specific bases', 'Only with', ['Idli', 'Dosa']);
@@ -657,7 +658,7 @@ describe('ComponentForm links', () => {
 
   it('removing a link deletes its rule', async () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } },
       { kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [await curryType('soup')], strength: 'always' } },
     ]);
@@ -672,7 +673,7 @@ describe('ComponentForm links', () => {
   });
 
   it('lists rules from the Rules page that mention the dish', async () => {
-    const dishId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {});
+    const dishId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {});
     const rule = (name: string, enabled: boolean, owner?: number) => ({
       name, enabled, created_at: new Date().toISOString(), owner_component_id: owner,
       spec: { template: 'exclude', params: { match: is('id', dishId) } },
@@ -681,7 +682,7 @@ describe('ComponentForm links', () => {
     const offId = await db.rules.add(rule('Skip sambar', false));
     const ownedId = await db.rules.add(rule('Owned by dish', true, dishId));
     // Another dish's own link that names this one is part of that dish's links, not a hand-written rule.
-    const otherId = await saveComponent(undefined, { name: 'Idli', componentType: 'base', ...tags }, {});
+    const otherId = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, ...tags }, {});
     const otherOwnedId = await db.rules.add(rule('Owned by Idli', true, otherId));
 
     render(<LiveEditForm componentId={dishId} />);
@@ -715,14 +716,14 @@ describe('ComponentForm links', () => {
     expect(screen.getByRole('combobox', { name: 'Days' })).toHaveTextContent('Any day');
     await userEvent.type(screen.getByLabelText('Name'), 'Rasam');
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
-    await waitFor(async () => expect((await getComponentsByType('base')).length).toBe(1));
-    const [rasam] = await getComponentsByType('base');
+    await waitFor(async () => expect((await getComponentsByPart(P.base)).length).toBe(1));
+    const [rasam] = await getComponentsByPart(P.base);
     expect(await foodDb.getOwnedRules(rasam.id)).toEqual([]);
   });
 
   it('saving without touching links writes no link rule changes', async () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'moderately' } },
       { kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [await curryType('soup')], strength: 'always' } },
     ]);
@@ -742,7 +743,7 @@ describe('ComponentForm links', () => {
 
   it('saves only the links that changed', async () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'moderately' } },
     ]);
     const stored = (await getOwnedRule(curryId, `with:${P.base}:category`))!;
@@ -763,7 +764,7 @@ describe('ComponentForm links', () => {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     await addCategory({ part_id: P.base, name: 'Flatbreads' });
     await addCategory({ part_id: P.base, name: 'Millets' });
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [riceId], strength: 'always' } },
       { kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [await curryType('soup')], strength: 'always' } },
     ]);
@@ -799,7 +800,7 @@ describe('ComponentForm links', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [papad] = await getComponentsByType('extra');
+      const [papad] = await getComponentsByPart(P.extra);
       const clash = await getOwnedRule(papad.id, `never:${P.curry}:category`);
       expect(clash && readLink(clash)?.values).toEqual([soup]);
       expect(clash?.spec.params).toMatchObject({ strength: 'prefer', cost: 3 });
@@ -811,11 +812,11 @@ describe('ComponentForm links', () => {
 
 describe('ComponentForm links: several of one kind', () => {
   async function setup() {
-    const coconut = await saveComponent(undefined, { name: 'Coconut Chutney', componentType: 'extra', ...tags });
-    const tomato = await saveComponent(undefined, { name: 'Tomato Chutney', componentType: 'extra', ...tags });
+    const coconut = await saveComponent(undefined, { name: 'Coconut Chutney', part_id: P.extra, tags: {}, ...tags });
+    const tomato = await saveComponent(undefined, { name: 'Tomato Chutney', part_id: P.extra, tags: {}, ...tags });
     const comes = (values: number[]): DishLink => ({ mode: 'comes', target: to('extra', 'dish'), values, strength: 'always' });
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', base_category_id: riceId, ...tags }, {}, [
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, category_id: riceId, ...tags }, {}, [
       { kind: 'add', link: comes([coconut]) }, { kind: 'add', link: comes([tomato]) },
     ]);
     return { idli, before: await foodDb.getOwnedRules(idli) };
@@ -864,13 +865,13 @@ describe('ComponentForm links: comes with', () => {
 
   /** Idli comes with two chutneys, and keeps an old only-with link to specific curries and a never-with link. */
   async function setup() {
-    const coconut = await saveComponent(undefined, { name: 'Coconut Chutney', componentType: 'extra', ...tags });
-    const tomato = await saveComponent(undefined, { name: 'Tomato Chutney', componentType: 'extra', ...tags });
-    const mint = await saveComponent(undefined, { name: 'Mint Chutney', componentType: 'extra', ...tags });
-    const sambar = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags });
+    const coconut = await saveComponent(undefined, { name: 'Coconut Chutney', part_id: P.extra, tags: {}, ...tags });
+    const tomato = await saveComponent(undefined, { name: 'Tomato Chutney', part_id: P.extra, tags: {}, ...tags });
+    const mint = await saveComponent(undefined, { name: 'Mint Chutney', part_id: P.extra, tags: {}, ...tags });
+    const sambar = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags });
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     const comes = (values: number[]): DishLink => ({ mode: 'comes', target: to('extra', 'dish'), values, strength: 'always' });
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', base_category_id: riceId, ...tags }, {}, [
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, category_id: riceId, ...tags }, {}, [
       { kind: 'add', link: comes([coconut]) },
       { kind: 'add', link: comes([tomato]) },
       { kind: 'add', link: { mode: 'with', target: to('curry', 'dish'), values: [sambar], strength: 'usually' } },
@@ -990,10 +991,10 @@ describe('ComponentForm links: to a part above the dish', () => {
   async function setup() {
     // An extra is saved with an extra category.
     await addCategory({ part_id: P.extra, name: 'Crunchy' });
-    const sambar = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags });
+    const sambar = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags });
     const soup = await curryType('soup');
     const plates = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const papad = await saveComponent(undefined, { name: 'Papad', componentType: 'extra', ...tags }, {}, [
+    const papad = await saveComponent(undefined, { name: 'Papad', part_id: P.extra, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'serve', target: to('curry', 'dish'), values: [sambar], strength: 'usually' } },
       { kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [soup], strength: 'always' } },
       { kind: 'add', link: { mode: 'with', target: to('base', 'category'), values: [plates], strength: 'always' } },
@@ -1004,8 +1005,8 @@ describe('ComponentForm links: to a part above the dish', () => {
 
   it.each(loadOrders)('"comes with" a curry on an extra\'s form stores the extra as added when the curry is in the meal, opened %s', async (_, open) => {
     await addCategory({ part_id: P.extra, name: 'Crunchy' });
-    const sambar = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags });
-    const papad = await saveComponent(undefined, { name: 'Papad', componentType: 'extra', ...tags });
+    const sambar = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags });
+    const papad = await saveComponent(undefined, { name: 'Papad', part_id: P.extra, tags: {}, ...tags });
     open(papad);
     await userEvent.click(await readyButton('Add link'));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Link to' }), 'Specific curries');
@@ -1054,13 +1055,13 @@ describe('ComponentForm links: comes with when the meal has a curry', () => {
 
   /** Rice comes with Papad when the curry is Sambar or Rasam and the subzi is Beans Poriyal. */
   async function setup() {
-    const papad = await saveComponent(undefined, { name: 'Papad', componentType: 'extra', ...tags });
-    const pickle = await saveComponent(undefined, { name: 'Pickle', componentType: 'extra', ...tags });
-    const sambar = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags });
-    const rasam = await saveComponent(undefined, { name: 'Rasam', componentType: 'curry', ...tags });
-    const beans = await saveComponent(undefined, { name: 'Beans Poriyal', componentType: 'subzi', ...tags });
+    const papad = await saveComponent(undefined, { name: 'Papad', part_id: P.extra, tags: {}, ...tags });
+    const pickle = await saveComponent(undefined, { name: 'Pickle', part_id: P.extra, tags: {}, ...tags });
+    const sambar = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags });
+    const rasam = await saveComponent(undefined, { name: 'Rasam', part_id: P.curry, tags: {}, ...tags });
+    const beans = await saveComponent(undefined, { name: 'Beans Poriyal', part_id: P.subzi, tags: {}, ...tags });
     const plates = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const rice = await saveComponent(undefined, { name: 'Rice', componentType: 'base', base_category_id: plates, ...tags }, {}, [
+    const rice = await saveComponent(undefined, { name: 'Rice', part_id: P.base, tags: {}, category_id: plates, ...tags }, {}, [
       { kind: 'add', link: { mode: 'comes', target: to('extra', 'dish'), values: [papad], strength: 'always', when: { [P.curry]: [sambar, rasam], [P.subzi]: [beans] } } },
     ]);
     return { rice, papad, pickle, sambar, before: await foodDb.getOwnedRules(rice) };
@@ -1122,12 +1123,12 @@ describe('ComponentForm links: comes with when the meal has a curry', () => {
 describe('ComponentForm draft prefill', () => {
   it('saves a drafted served-with link together with the new dish', async () => {
     await addCategory({ part_id: P.extra, name: 'Condiment' });
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' });
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, created_at: '' });
     render(
       <ComponentForm
         partId={P.extra}
         mode="add"
-        draft={{ name: 'Coconut Chutney', componentType: 'extra' }}
+        draft={{ name: 'Coconut Chutney', part_id: P.extra, tags: {} }}
         draftLinks={[{ mode: 'serve', target: to('base', 'dish'), values: [idli], strength: 'usually' }]}
         onSave={() => {}}
         onDiscard={() => {}}
@@ -1138,7 +1139,7 @@ describe('ComponentForm draft prefill', () => {
     await userEvent.click(await readyButton('Save dish'));
 
     await waitFor(async () => {
-      const [chutney] = await getComponentsByType('extra');
+      const [chutney] = await getComponentsByPart(P.extra);
       const rule = await getOwnedRule(chutney.id, `serve:${P.base}:dish`);
       expect(rule && readLink(rule)).toEqual({ mode: 'serve', target: to('base', 'dish'), values: [idli], strength: 'usually' });
     });
@@ -1162,10 +1163,10 @@ describe('ComponentForm draft prefill', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
     await waitFor(async () => {
-      const curries = await getComponentsByType('curry');
+      const curries = await getComponentsByPart(P.curry);
       expect(curries).toHaveLength(1);
       expect(curries[0].name).toBe('Chole');
-      expect(curries[0].curry_category).toBe('legume');
+      expect(curries[0].category_id).toBe(legume);
     });
   });
 
@@ -1182,10 +1183,10 @@ describe('ComponentForm draft prefill', () => {
     );
     await userEvent.type(screen.getByLabelText('Name'), ' Masala');
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
-    await waitFor(async () => expect((await getComponentsByType('curry'))[0]?.name).toBe('Chole Masala'));
+    await waitFor(async () => expect((await getComponentsByPart(P.curry))[0]?.name).toBe('Chole Masala'));
   });
 
-  it('prefills tags and stores the built-in base_type for a base draft', async () => {
+  it('prefills tags and stores the category and tags of a base draft, and no old field', async () => {
     await addCategory({ part_id: P.base, name: 'rice-based' });
     const breadId = await addCategory({ part_id: P.base, name: 'bread-based' });
     const dietary = await groupOf('dietary');
@@ -1207,15 +1208,15 @@ describe('ComponentForm draft prefill', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [phulka] = await getComponentsByType('base');
-      expect(phulka.base_category_id).toBe(breadId);
-      expect(phulka.base_type).toBe('bread-based');
-      expect(phulka.dietary_tags).toEqual(['veg']);
-      expect(phulka.regional_tags).toEqual(['north-indian']);
+      const [phulka] = await getComponentsByPart(P.base);
+      expect(phulka.category_id).toBe(breadId);
+      expect(phulka.tags?.[dietary.id]).toEqual([valueOf(dietary, 'veg')]);
+      expect(phulka.tags?.[regional.id]).toEqual([valueOf(regional, 'north-indian')]);
+      for (const old of ['componentType', 'base_category_id', 'base_type', 'dietary_tags', 'regional_tags']) expect(phulka).not.toHaveProperty(old);
     });
   });
 
-  it('stores the built-in extra_category for an extra draft', async () => {
+  it('stores the category of an extra draft, and no old field', async () => {
     await addCategory({ part_id: P.extra, name: 'liquid' });
     const crunchyId = await addCategory({ part_id: P.extra, name: 'crunchy' });
 
@@ -1233,19 +1234,20 @@ describe('ComponentForm draft prefill', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
     await waitFor(async () => {
-      const [papad] = await getComponentsByType('extra');
-      expect(papad.extra_category_id).toBe(crunchyId);
-      expect(papad.extra_category).toBe('crunchy');
+      const [papad] = await getComponentsByPart(P.extra);
+      expect(papad.category_id).toBe(crunchyId);
+      expect(papad).not.toHaveProperty('extra_category_id');
+      expect(papad).not.toHaveProperty('extra_category');
     });
   });
 
   it('merges drafted links over a dish\'s stored links and saves only those', async () => {
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'never', target: to('curry', 'category'), values: [await curryType('soup')], strength: 'always' } },
     ]);
     const stored = (await getOwnedRule(curryId, `never:${P.curry}:category`))!;
     await db.rules.update(stored.id, { spec: { ...stored.spec, params: { ...stored.spec.params, cost: 5 } } as typeof stored.spec });
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', ...tags });
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, ...tags });
     const save = vi.spyOn(foodDb, 'saveComponent');
 
     render(<LiveEditForm componentId={curryId} draftLinks={[{ mode: 'serve', target: to('base', 'dish'), values: [idli], strength: 'always' }]} />);
@@ -1263,8 +1265,8 @@ describe('ComponentForm draft prefill', () => {
   });
 
   it('switches on a switched-off link that a drafted link replaces, even an identical one', async () => {
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', ...tags });
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, ...tags });
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'serve', target: to('base', 'dish'), values: [idli], strength: 'always' } },
     ]);
     await db.rules.update((await getOwnedRule(curryId, `serve:${P.base}:dish`))!.id, { enabled: false });
@@ -1277,10 +1279,10 @@ describe('ComponentForm draft prefill', () => {
   });
 
   it('merges a drafted served-with link into the enabled link of its slot, not a switched-off one', async () => {
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', ...tags });
-    const dosa = await saveComponent(undefined, { name: 'Dosa', componentType: 'base', ...tags });
-    const pongal = await saveComponent(undefined, { name: 'Pongal', componentType: 'base', ...tags });
-    const curryId = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags });
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, ...tags });
+    const dosa = await saveComponent(undefined, { name: 'Dosa', part_id: P.base, tags: {}, ...tags });
+    const pongal = await saveComponent(undefined, { name: 'Pongal', part_id: P.base, tags: {}, ...tags });
+    const curryId = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags });
     const owner = { id: curryId, name: 'Sambar' };
     // The switched-off link has the lower id, so a lowest-id pick would land on it.
     const offId = await db.rules.add({ ...linkRule(owner, { mode: 'serve', target: to('base', 'dish'), values: [pongal] }), enabled: false, owner_component_id: curryId, created_at: '' } as RuleRecord) as number;
@@ -1297,7 +1299,7 @@ describe('ComponentForm draft prefill', () => {
 
   it('ignores a draft when editing an existing dish', async () => {
     const id = await db.components.add({
-      name: 'Dal', componentType: 'curry', dietary_tags: [], regional_tags: [], occasion_tags: [],
+      name: 'Dal', part_id: P.curry, tags: {},
       created_at: new Date().toISOString(),
     }) as number;
     const component = (await db.components.get(id))!;
@@ -1311,11 +1313,11 @@ describe('ComponentForm draft prefill', () => {
 describe('ComponentForm links: one always curry per base', () => {
   async function setup() {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', base_category_id: riceId, ...tags }, {});
-    await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, category_id: riceId, ...tags }, {});
+    await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'serve', target: to('base', 'dish'), values: [idli], strength: 'always' } },
     ]);
-    return saveComponent(undefined, { name: 'Rasam', componentType: 'curry', ...tags }, {});
+    return saveComponent(undefined, { name: 'Rasam', part_id: P.curry, tags: {}, ...tags }, {});
   }
 
   async function addAlwaysServe() {
@@ -1355,7 +1357,7 @@ describe('ComponentForm links: one always curry per base', () => {
   async function setupStoredConflict() {
     const rasam = await setup();
     const idli = (await db.components.toArray()).find((c) => c.name === 'Idli')!.id!;
-    await saveComponent(rasam, { name: 'Rasam', componentType: 'curry', ...tags }, {}, [
+    await saveComponent(rasam, { name: 'Rasam', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'serve', target: to('base', 'dish'), values: [idli], strength: 'always' } },
     ]);
     return rasam;
@@ -1388,11 +1390,11 @@ describe('ComponentForm links: a base judged by the category being edited', () =
   async function setup() {
     const riceId = await addCategory({ part_id: P.base, name: 'Rice Plates' });
     const tiffinId = await addCategory({ part_id: P.base, name: 'Tiffin' });
-    const rasam = await saveComponent(undefined, { name: 'Rasam', componentType: 'curry', ...tags }, {});
-    await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', ...tags }, {}, [
+    const rasam = await saveComponent(undefined, { name: 'Rasam', part_id: P.curry, tags: {}, ...tags }, {});
+    await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, tags: {}, ...tags }, {}, [
       { kind: 'add', link: { mode: 'serve', target: to('base', 'category'), values: [tiffinId], strength: 'always' } },
     ]);
-    const idli = await saveComponent(undefined, { name: 'Idli', componentType: 'base', base_category_id: riceId, ...tags }, {}, [
+    const idli = await saveComponent(undefined, { name: 'Idli', part_id: P.base, tags: {}, category_id: riceId, ...tags }, {}, [
       { kind: 'add', link: { mode: 'comes', target: to('curry', 'dish'), values: [rasam], strength: 'always' } },
     ]);
     return { idli, before: await foodDb.getOwnedRules(idli) };
@@ -1444,8 +1446,9 @@ describe('ComponentForm part, category and tags', () => {
   /** Sambar, a curry of the soup type and tagged veg, that comes with Papad. */
   async function sambar() {
     const soup = await curryType('soup');
-    const papad = await saveComponent(undefined, { name: 'Papad', componentType: 'extra', ...tags });
-    const id = await saveComponent(undefined, { name: 'Sambar', componentType: 'curry', curry_category: 'soup', ...tags }, {}, [
+    const dietary = await groupOf('dietary');
+    const papad = await saveComponent(undefined, { name: 'Papad', part_id: P.extra, tags: {}, ...tags });
+    const id = await saveComponent(undefined, { name: 'Sambar', part_id: P.curry, category_id: soup, tags: { [dietary.id]: [valueOf(dietary, 'veg')] }, ...tags }, {}, [
       { kind: 'add', link: { mode: 'comes', target: to('extra', 'dish'), values: [papad], strength: 'always' } },
     ]);
     return { id, soup, papad };
@@ -1466,10 +1469,8 @@ describe('ComponentForm part, category and tags', () => {
 
     await waitFor(async () => expect((await db.components.get(id))?.part_id).toBe(dessert));
     const moved = (await db.components.get(id))!;
-    // A part without a type gives no old fields; the curry type went with the move.
-    expect(moved.componentType).toBeUndefined();
+    // The curry type (a Curry category) went with the move.
     expect(moved.category_id ?? null).toBeNull();
-    expect(moved.curry_category).toBeUndefined();
     // The link is kept as stored; the planner skips it while it points the wrong way.
     expect(await getOwnedRule(id, `comes:${P.extra}:dish`)).toEqual(ruleBefore);
   });
@@ -1546,7 +1547,7 @@ describe('ComponentForm part, category and tags', () => {
     await choose('Spice level', 'Hot');
     await userEvent.click(screen.getByRole('button', { name: 'Save dish' }));
 
-    await waitFor(async () => expect((await getComponentsByType('curry'))[0]?.tags?.[spice]).toEqual([2]));
+    await waitFor(async () => expect((await getComponentsByPart(P.curry))[0]?.tags?.[spice]).toEqual([2]));
   });
 
   it('keeps the other tag groups as stored when one is changed, and a group changed back writes no tags', async () => {
@@ -1567,7 +1568,6 @@ describe('ComponentForm part, category and tags', () => {
     await choose('Spice level', 'Mild');
     await userEvent.click(await readyButton('Save dish'));
     await waitFor(async () => expect((await db.components.get(id))?.tags).toEqual({ ...before.tags, [spice]: [1] }));
-    expect((await db.components.get(id))?.dietary_tags).toEqual(['veg']);
   });
 
   it('shows the meals setting for a Base dish and not for a Dessert dish; days for both', async () => {
@@ -1593,7 +1593,7 @@ describe('ComponentForm part, category and tags', () => {
 
     const kulfi = () => db.components.filter((c) => c.name === 'Kulfi').first();
     await waitFor(async () => expect(await kulfi()).toMatchObject({ part_id: dessert, category_id: cold }));
-    expect((await kulfi())?.componentType).toBeUndefined();
+    expect(await kulfi()).not.toHaveProperty('componentType');
   });
 
   const loadOrders = [
@@ -1624,7 +1624,7 @@ describe('ComponentForm part, category and tags', () => {
   });
 
   /** A Base dish limited to lunch, as stored. */
-  const lunchOnlyBase = () => saveComponent(undefined, { name: 'Lemon Rice', componentType: 'base', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' }, {
+  const lunchOnlyBase = () => saveComponent(undefined, { name: 'Lemon Rice', part_id: P.base, tags: {}, created_at: '' }, {
     allowed_meals: (c) => mealRule(c, ['lunch']),
   });
   /** Runs `body` with the parts reordered so Curry comes first, then puts the order back. */
@@ -1670,14 +1670,4 @@ describe('ComponentForm part, category and tags', () => {
     expect(await getOwnedRule(id, 'allowed_meals')).toEqual(before);
   });
 
-  it('a dish stored without a part keeps it unwritten, from a form opened before the parts load', async () => {
-    // As an old caller left it: old fields only. The form is handed the converted part of its type.
-    const id = await db.components.add({ name: 'Dal', componentType: 'curry', dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' }) as number;
-    const save = vi.spyOn(foodDb, 'saveComponent');
-    render(<LibraryLookupProvider><LiveEditForm componentId={id} /></LibraryLookupProvider>);
-    await userEvent.click(await readyButton('Save dish'));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    for (const key of ['part_id', 'category_id', 'tags']) expect(save.mock.calls[0][1]).not.toHaveProperty(key);
-    expect((await db.components.get(id))?.part_id).toBeUndefined();
-  });
 });

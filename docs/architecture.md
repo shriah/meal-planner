@@ -100,20 +100,20 @@ stays, trimmed.
 
 Design: `docs/superpowers/specs`. Meal parts (user-defined: Base, Curry, Subzi, Extras today) are being built in stages. Stage 1 only
 stores them next to today's fields; nothing reads them yet, so nothing visible changed. The old fields (`componentType`,
-`base_category_id`, `curry_category`, `extra_category_id`, the tag arrays) stayed the source of truth until Stage 4 (now derived, see Stage 4) and are removed in Stage 5.
+`base_category_id`, `curry_category`, `extra_category_id`, the tag arrays) stayed the source of truth until Stage 4 and were removed from stored dishes in Stage 5 (v28).
 
 - **Tables (v21).** `parts` (`src/types/part.ts`: name, position, `varied`) and `tag_groups` (`src/types/tags.ts`). A dish gains `part_id`,
   `category_id` and `tags` (group id to value ids). `CategoryKind` gains `'curry'`: one category of the Curry part per curry type in use,
   named by the stored type value and hidden from the category UI.
 - **Conversion.** `src/db/parts.ts` is a pure converter (`convertLibrary`, `convertDish`; `CONVERTED_PARTS`, `CONVERTED_TAG_GROUPS` fix the
   names and order: Base, Curry, Subzi, Extras; Dietary, Protein, Region, Occasion). The v21 upgrade runs it over stored rows, keeping every dish, rule and plan.
-- **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`),
-  which matches stored parts and groups by converted name and creates any that is missing.
-- **Staying in step.** `src/services/parts-db.ts` derives the new fields from the old ones when a dish is added, updated or saved (an update
-  rewrites them only when a source field changed); `addCategory` sets `part_id`; `deleteCategory` clears `category_id` with the old reference.
-- **Settled in Stage 4.** The seed and every dish save (not only the seed) match parts, tag groups, tag values and curry categories by name
-  (`loadConvertLookup` in `src/db/parts-store.ts`). Renaming a part would make the next save create a second one. A save also rewrites a
-  dish's whole `tags` map, but only when a source field changed. Stage 4 made the new fields the source of truth: saves write them directly, and the old fields are derived by `legacyFields`.
+- **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
+  Since Stage 5 it creates the four starting parts only for a library with no parts and no dishes, and the four starting tag groups
+  only then and when there are no groups; a starting part or group the user deleted is never recreated. The seed itself runs only on a
+  library with no dishes that still holds all four starting parts and groups (it is written over them); otherwise it is skipped.
+- **Reading and writing dishes.** A dish is stored as `part_id`, `category_id` and `tags` only; a save writes exactly the fields it is given
+  (`saveComponent`/`updateComponent` in `src/services/food-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,
+  so renaming is always safe.
 
 ### Meal parts (Stage 2)
 
@@ -121,8 +121,8 @@ Design: `docs/superpowers/specs`. The planner now works over parts. Storage, loc
 visible changed except the two cap rules on the Rules page, and a converted library plans the same weeks as before (`repair.snapshot.test.ts`).
 
 - **Input.** `ModelInput.parts` (`PlannerPart`: id, name, `varied`) lists the meal's parts in order; the first holds exactly one dish. A solver slot
-  is one dish list per part (`SlotState.parts`), `PartSlot` and `PartPins` are the same by part id. Each dish carries its derived `part_id`, and an
-  assignment names the part it is placed in (`part`); the dish's own part is `c.part_id`. `loadPlanningInput` fills a missing `part_id` from `componentType`.
+  is one dish list per part (`SlotState.parts`), `PartSlot` and `PartPins` are the same by part id. Each dish carries its `part_id`, and an
+  assignment names the part it is placed in (`part`); the dish's own part is `c.part_id`.
 - **Single and many.** A part is single (one dish) when the first part, or when a hard per-meal cap of 1 selects it (`cappedPart`, `capped` in
   `builtinConstraints`); otherwise it holds many. Only many parts get the "no dish twice" built-in, and the pick, swap and descent moves change
   single parts while add/remove moves change many parts.
@@ -146,7 +146,11 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
 
 - **Part identity.** A part and a tag group carry `legacy` (the converted name it began as: Base, Curry, Subzi, Extras; Dietary, Protein, Region,
   Occasion), written by v23 and by the seed (`ensurePartsAndTagGroups`). Renaming a part keeps `legacy`. Code that needs "the curry part" (presets, caps,
-  the conversion) finds it by `legacy` through `legacyPartIds`, never by name.
+  the conversion) reads the stored marker, never the name. Any part or group can be deleted (Stage 5), so live code never requires all four:
+  `typePartIds` (`src/rules/legacy-parts.ts`) gives the type-to-part ids only while all four parts remain, and `rulePartsOf` uses it to
+  rewrite rules still naming `role`/`componentType` (otherwise such a rule is named as not planned). The strict `legacyPartIds` (throws on a
+  missing part) is for the seed, the rule-case library and tests only. A library with no parts plans an empty week with one problem
+  (`NO_PARTS_MESSAGE`, `plan-generation.ts`).
 - **Rule shapes.** Leaves are `part` and `category` (a category id), not `role`, `componentType`, `base_category_id`, `extra_category_id` or
   `curry_category`. `only_allow`, `skip_when` and `no_repeat` take part ids (`no_repeat` without parts means every part; v24 writes them explicitly).
   Descriptions and the editor read part names from the stored parts. A rule naming a deleted category reads "category #n".
@@ -178,10 +182,8 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
   are built over the parts the library has, but a custom library gets no default cap rules (they exist only for the converted Curry and Subzi), so a case that
   needs a cap writes it as a rule. A case may declare `issues` it expects (rule issues such as a wrong-way link); unexpected issues still fail it. Helpers that read the
   legacy weeks throw on a custom library.
-- **Files that still name base, curry, subzi or extras** (the legacy list): `src/db/parts.ts`, `src/db/seed.tsx`, `src/db/seed-data.ts`,
-  `src/db/legacy-rules.ts`, `src/db/legacy-v14.ts`, `src/db/rules-over-parts.ts`, `src/rules/legacy-parts.ts`, `src/rules/defaults.ts`, `src/rule-cases/run.ts`,
-  `src/components/rules/presets.ts` (finds Subzi and Curry by `legacy`), `src/services/legacy-slots.ts`, `src/services/pins.ts`, `src/services/plan-generation.ts` (until Stage 5), `src/assistant` (`PART_OF`, `resolveCategory('base'|'extra')`, the `legacy === componentType` lookup, and prompt wording), the upgrades,
-  `src/rules/legacy-parts.ts` also holds `convertedPartIds` (until Stage 5; `appSingleParts` went in Stage 4). The assistant's rule and link drafts work over parts.
+- **Files that still name base, curry, subzi or extras.** Only conversion, seed, upgrade and stored-rule code does; `src/rule-cases/source-check.test.ts` lists each such file with its
+  reason, and a new file naming a part or a removed dish field fails it (Stage 5).
 - **Stage 3b** closed the list that Stage 3a left open (next section). Removal does not cascade to an orphaned side until polish, as before.
 
 ### Meal parts (Stage 3b)
@@ -228,21 +230,18 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
   `[]` when empty. Locks are `DishLocks = Partial<Record<MealKey, dishId[]>>`: one lock per dish, not per role. `upgradeSlot` and `upgradeLocks` convert stored
   active and saved plans in one transaction. A lock on an empty curry or subzi is dropped; a locked extras list becomes one lock per extra. v25 also gives
   every dish a `part_id` (and `category_id`/`tags` where it lacked them) and adds the `components.part_id` index. `LegacyPlanSlot` (the old shape) remains for the upgrade
-  and the rule-case harness, with `fromLegacySlot`/`toLegacySlot` in `src/services/legacy-slots.ts`.
+  (the rule-case harness and `legacy-slots.ts` converters were removed in Stage 5).
 - **Locks.** A part with any locked dish is pinned to exactly its locked dishes (unlocked ones are dropped, none are added). A lock follows its dish: `pinsFromLocks`
   pins each locked dish in its current `part_id`. It is dropped (and counted in `droppedLocks`; the board says "N locks no longer fit and were removed" once) when its
   dish was deleted or when it would put a second dish in the first part. A locked empty part no longer holds on Regenerate (an empty part cannot be locked).
-- **Source of truth.** `part_id`, `category_id` and `tags` (group id to value ids) are stored and read. The old fields are derived: `legacyFields(dish, ctx)` in
-  `src/db/parts.ts` (`componentType` from the part's `legacy`; `base_category_id`, `extra_category_id`, `curry_category` from `category_id`; the four tag arrays
-  from converted groups by value id, k-th value to k-th old entry). Code not yet converted reads those; converted code must not. A dish in a part without `legacy` has
-  no `componentType`. `CategoryRecord.kind` is optional: only categories of a converted part have one. Dish writes (`dishWrite`, `src/services/parts-db.ts`) never
-  rewrite a field the edit did not change.
+- **Source of truth.** `part_id`, `category_id` and `tags` (group id to value ids) are stored and read. Stage 4 derived the old dish fields from them; Stage 5 removed
+  them (v28). `CategoryRecord.kind` is optional: only categories of a starting part have one. Dish writes never touch a field the edit did not change.
 - **Editing parts, categories and tag groups.** `src/services/parts-edit.ts` (`addPart`, `renamePart`, `movePart`, `setPartVaried`, `deletePart`),
   `category-db.ts` (`addCategory({ part_id, name })`, rename, delete) and `tag-groups-db.ts` (groups and values; `multiple` toggle). UI: `PartsManager`,
   `CategoryManager`, `TagGroupsManager` and the dish form (`ComponentForm`: part, category from that part, tags by group, move to another part). Each form keeps a baseline, so a
-  save with no edits writes nothing. Renaming is always safe (converted parts and groups are found by `legacy`). A user-made part can be deleted only when
-  no dish is in it (its categories go with it); the four converted parts and four converted groups cannot be deleted until Stage 5. Deleting a tag value or user group
-  removes it from every dish's `tags`; value ids are never reused (`TagGroupRecord.next_value_id`, optional, defaulted on read). A dish form offers Meals only for first-part dishes and Days for every dish.
+  save with no edits writes nothing. Renaming is always safe. Any part, starting ones included, can be deleted
+  only when no dish is in it (its categories go with it); any tag group can be deleted. Deleting a tag value or a group
+  removes it from every dish's `tags` (a group's key goes even where it held no value); value ids are never reused (`TagGroupRecord.next_value_id`, optional, defaulted on read). A dish form offers Meals only for first-part dishes and Days for every dish.
 - **Stock defaults follow parts.** `syncStockDefaults(before, after)` (`parts-edit.ts`) rewrites never-edited stock defaults (those deep-equal to `defaultRules(before)`) to
   `defaultRules(after)` whenever a part is added, deleted, moved or has `varied` toggled. An edited default is left alone.
 - **Storage caps removed; cap restore.** `legacySlotCaps` and `appSingleParts` are gone: a part holds one dish only when the first part or a hard per-meal cap of 1 says so.
@@ -254,10 +253,28 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
 - **Plan board and meals.** The store and board hold plans by part. Each dish has its own lock and swap, each part row an "Add" (hidden on the first part while it holds a dish). A
   dish under a deleted part shows in an "Other" row. A hand pick replaces one dish of its part, or joins it from "Add". Meals list dishes in part order (`src/services/meal-order.ts`).
 - **Assistant.** `propose_dish` takes a part, category and tags by name or id and stores them; the old dish fields are gone from drafts. It cannot yet write `tags` leaves in rules.
-- **Still legacy.** `src/services/legacy-slots.ts` converters, `LegacyPlanSlot`/`LegacyPins` and the rule-case harness's legacy-shaped weeks and pins; the saved-meals table
-  (`meals`, `src/types/meal.ts`); the old dish fields (derived); `retrieve`, the picker and the tab filters, which still read the old tag fields; `convertedPartIds`.
-- **Known solver gap.** With no cap, a part has no replace move, so an avoided dish stays when a cheaper one exists. Tracked as the known rule case
-  `avoided-dish-in-an-uncapped-part-at-sometimes`; its passing sibling `avoided-dish-in-an-uncapped-required-part` shows the gap appears only at Sometimes (a solver change would move converted weeks).
+
+### Meal parts (Stage 5)
+
+Design: `docs/superpowers/specs/2026-11-28-meal-parts-stage-5-design.md`, plan `docs/superpowers/plans/2026-11-28-meal-parts-stage-5.md`. Stage 5 removes the old dish
+shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` untouched); the acceptance test is `src/rule-cases/acceptance.test.ts`.
+
+- **Saved meals (v26).** A saved meal is stored by part like a plan slot, with its extras folded into their part; `meal_extras` is dropped. Each dish is grouped under its own `part_id`.
+- **Stored rules (v27, `src/db/rules-over-parts.ts`).** A rule matching the old tag fields (`dietary_tags`, `protein_tag`, `regional_tags`, `occasion_tags`) is rewritten to match
+  `tags`. A rule that cannot be mapped is left untouched and a notice row (`rule-migration-v27`) is written; at planning it is skipped and named as a rule issue.
+- **Dishes (v28).** A dish keeps only `part_id`, `category_id` and `tags` (v28 fills in a missing category or tags from the old fields first). The code that derived the old
+  fields is gone; `convertDish` remains only for the seed and the upgrades. A rule still on an old dish field is skipped and named, never planned.
+- **Deletable starting parts and groups.** Any part with no dish, and any tag group, can be deleted. `ensurePartsAndTagGroups` creates the starting parts only for a library with no
+  parts and no dishes (a library with no parts cannot plan; `NO_PARTS_MESSAGE` says so).
+- **Lock pull.** A locked side pulls the meal toward a base that brings it. The pull is search-only: reported scores and justifications do not change.
+- **Replace move.** A part with no cap (not capped to one dish) had no replace move, so an avoided dish stayed when a cheaper one existed (rule case
+  `avoided-dish-in-an-uncapped-part-at-sometimes`). The repair loop's replace move now swaps such a dish (see the planner section).
+- **Old vocabulary kept only for stored rules.** The words base, curry, subzi, extra and the old dish fields stay only where stored data or stored rules speak them: upgrades v14 to
+  v28, the seed, the rule schemas and describers that read rules saved before parts (`planner/matcher.ts`, `rules/conditions.ts`, `rules/record.ts`, `rules/describe.ts`), the
+  assistant's refusal lists and the rule-case library. Two live uses are not stored-rule vocabulary and the source-check allowlist carries them: `CategoryKind`
+  (`'base' | 'extra' | 'curry'`, the stored kind of a category) in `category-db.ts`, `LibraryLookup.tsx`, `RuleEditor.tsx` and `assistant/retrieve.ts`, and the part `legacy` key in
+  `rules/defaults.ts` and `components/rules/presets.ts`. `src/rule-cases/source-check.test.ts` allows each file by name with a reason; its part-name pattern matches quoted
+  tokens only, so it is a floor, not a proof.
 
 Rules that are invalid or refer to deleted components or categories are skipped and named, never
 applied with a changed meaning.
@@ -334,7 +351,7 @@ flowchart TD
     C --> D["Local search (late acceptance): change, swap, first part + joint part, add/remove a dish of a many-dish part"]
     D --> E{"No hard violations and no improvement for N iterations, or the step budget (or time cap) reached?"}
     E -->|no| D
-    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, re-pick, polish; sweep and retry only with a conditional link"]
+    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, replace, re-pick, polish; sweep and retry only with a conditional link"]
     H --> F["Best plan found"]
     F --> G["Best plan + score (hard, soft) + justification per violated group"]
 ```
@@ -352,12 +369,25 @@ Every step that places a dish brings its pairings with it (see below), so a base
 - **Pair** constraint: when a meal holds a dish matching `when`, it should also hold a dish matching `of` (a set of candidates);
   missing it is a hard violation (`must`) or costs `cost` (`prefer`).
 - Locked parts of the plan are **pins** the search never moves; rules they break are reported.
+- A **locked side pulls its meal** toward a base that brings it (`lockNudge`, added to the search's score only, never
+  to the reported score or its justifications). For a locked dish of a part after the first (not the joint part: a
+  locked curry does not pull) that some base brings by a link, plain or conditional, a meal whose free base does not
+  bring it pays the cheapest way to get there: the link's cost for the base, and the cost again when the link waits for
+  a curry or subzi. That charge does not depend on the meal's curry, so a meal whose base cannot bring the dish (the base
+  that brings it is not allowed there) is not pulled toward a curry (`locked-side-base-not-allowed-at-the-meal`). A base
+  that brings it pays nothing for the base; when its link waits for a
+  curry or subzi the meal lacks, it pays that link's cost once, which pulls toward the curry (rule case
+  `when-curry-lock-nudge`). A locked dish no base brings pulls nowhere. Rule cases: `locked-side-pulls-to-*`,
+  `locked-side-no-link-brings-it`, `locked-side-base-already-brings-it`.
 - The **repair loop** runs after the random search: a round runs the move kinds in a fixed order, each over the whole week
-  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; re-pick of a link's dish;
+  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; replace: in a free part with
+  no cap (on a converted library, the extras), every swap of one held dish for a candidate of its part the meal does not
+  hold, kept if it strictly improves, so an avoided dish in a part a rule requires gives way to a cheaper one (unit
+  members and sides only a conditional link brought stay); re-pick of a link's dish;
   sweep of conditional sides that break a hard rule; polish: drop a side whose removal improves; retry of a refused
   conditional side). Polish keeps its own part-major order over the week: part by part, in order (on a converted library: curry, subzi, then
   extras, the extras last dish to first). Sweep and retry run only when a link waits for a curry or subzi (a
-  conditional link); without one the kinds are descent, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
+  conditional link); without one the kinds are descent, replace, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
   not-worse changes, so each remembers across rounds what it already tried. The safety cap does not cut it short.
 - **Search budget** (`src/planner/budget.ts`): the random search runs `searchBudget` iterations, where
   `clamp(36000 + 150 * dishes + 400 * pairs, 36000, 200000)`, and stops earlier on a plateau (3000 iterations with no

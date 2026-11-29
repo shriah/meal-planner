@@ -3,7 +3,7 @@
 // rule asks for a curry, subzi or extra. They are ordinary stored rules, so they can be edited,
 // disabled or deleted like any other.
 import { DAYS, MEALS, is, oneOf, type Day, type Meal, type PlannerPart } from '@/planner';
-import type { ComponentType } from '@/types/component';
+type ComponentType = NonNullable<PlannerPart['legacy']>;
 import type { RuleRecord } from './record';
 
 export type DefaultRule = Omit<RuleRecord, 'id' | 'enabled' | 'created_at'> & { default_key: string };

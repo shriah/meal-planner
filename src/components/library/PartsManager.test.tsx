@@ -35,20 +35,40 @@ async function open() {
 const row = (sheet: ReturnType<typeof within>, name: string) => sheet.getByRole('listitem', { name });
 
 describe('PartsManager', () => {
-  it('lists the parts in order, and built-in parts cannot be deleted, giving the reason', async () => {
-    render(<PartsManager />);
-    const sheet = await open();
+  // Under the shared lookup, opened before it has loaded and after (as the library page opens it).
+  function OpenWhenLoaded() {
+    return useLibraryLookup().loaded ? <PartsManager /> : null;
+  }
+  const loadOrders = [
+    ['before the library lookup has loaded', () => <LibraryLookupProvider><PartsManager /></LibraryLookupProvider>],
+    ['after the library lookup has loaded', () => <LibraryLookupProvider><OpenWhenLoaded /></LibraryLookupProvider>],
+  ] as const;
 
-    expect(sheet.getAllByRole('listitem').map((r) => r.getAttribute('aria-label'))).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
-    const remove = within(row(sheet, 'Curry')).getByRole('button', { name: 'Delete Curry' });
-    expect(remove).toBeDisabled();
-    expect(remove).toHaveAttribute('title', "Curry is built in and can't be deleted yet");
-  });
+  for (const [order, ui] of loadOrders) {
+    it(`deletes an empty starting part like any other and gives the dish count for one with dishes, opened ${order}`, async () => {
+      await db.components.add({ name: 'Rice', part_id: P.base, tags: {}, created_at: '' });
+      render(ui());
+      await screen.findByRole('button', { name: 'Manage Parts' });
+      const sheet = await open();
+
+      expect(sheet.getAllByRole('listitem').map((r) => r.getAttribute('aria-label'))).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
+      const base = within(row(sheet, 'Base')).getByRole('button', { name: 'Delete Base' });
+      expect(base).toBeDisabled();
+      expect(base).toHaveAttribute('title', 'Move or delete its 1 dish first');
+      const curry = within(row(sheet, 'Curry')).getByRole('button', { name: 'Delete Curry' });
+      expect(curry).toBeEnabled();
+      expect(curry).not.toHaveAttribute('title');
+
+      await userEvent.click(curry);
+      await userEvent.click(sheet.getByRole('button', { name: 'Delete part Curry' }));
+      await waitFor(async () => expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Subzi', 'Extras']));
+    });
+  }
 
   it('gives the dish count as the reason a part with dishes cannot be deleted, and deletes an empty one', async () => {
     const dessert = await addPart('Dessert');
     await addPart('Drinks');
-    await db.components.add({ name: 'Kulfi', part_id: dessert, dietary_tags: [], regional_tags: [], occasion_tags: [], created_at: '' });
+    await db.components.add({ name: 'Kulfi', part_id: dessert, tags: {}, created_at: '' });
     render(<PartsManager />);
     const sheet = await open();
 

@@ -5,7 +5,7 @@ import { buildModel as buildBare, type ModelInput } from './plan';
 import { compareScore, compileModel as compileBare, lockNudge, score, type CompiledModel, type Score } from './scorer';
 import { searchBudget } from './budget';
 import { SAFETY_CAP_MS, broughtScore, chooseCandidate, compareBrought, type BroughtScore, clonePlan, solve as solveParts, type SolveOptions } from './solver';
-import { capConstraints, component, legacyOf, partPinsOf, placedIn, planOf, slotOf, TEST_PARTS, type LegacyMeal, type LegacyPins } from './test-utils';
+import { capConstraints, component, hasTag, legacyOf, PART_OF_TYPE, tagsOf, partPinsOf, placedIn, planOf, slotOf, TEST_PARTS, type LegacyMeal, type LegacyPins } from './test-utils';
 import { DAYS, MEALS, SLOT_COUNT, slotIndex, type ComponentLike, type PlanState } from './types';
 
 // Every model here is built as a converted library's is: over TEST_PARTS, with the stored curry and subzi caps
@@ -21,8 +21,8 @@ const solve = (m: CompiledModel, opts: Omit<SolveOptions, 'pins'> & { pins?: Leg
 };
 
 const library: ComponentLike[] = [
-  ...[1, 2, 3, 4].map((id) => component('base', { id, base_category_id: 10 })),
-  ...[11, 12, 13, 14, 15].map((id) => component('curry', { id, protein_tag: id === 15 ? 'fish' : 'dal', dietary_tags: id === 15 ? ['non-veg'] : ['veg'] })),
+  ...[1, 2, 3, 4].map((id) => component('base', { id, category_id: 10 })),
+  ...[11, 12, 13, 14, 15].map((id) => component('curry', { id, tags: tagsOf({ protein: [id === 15 ? 'fish' : 'dal'], dietary: [id === 15 ? 'non-veg' : 'veg'] }) })),
   ...[21, 22, 23, 24].map((id) => component('subzi', { id })),
   ...[31, 32].map((id) => component('extra', { id })),
 ];
@@ -59,15 +59,15 @@ describe('solver', () => {
     const r = solve(buildModel({ library }), { ...quick, seed: 3 });
     expect(r.score.hard).toBe(0);
     for (const s of r.plan) {
-      expect(library.find((c) => c.id === s.base)?.componentType).toBe('base');
-      if (s.curry !== undefined) expect(library.find((c) => c.id === s.curry)?.componentType).toBe('curry');
-      if (s.subzi !== undefined) expect(library.find((c) => c.id === s.subzi)?.componentType).toBe('subzi');
+      expect(library.find((c) => c.id === s.base)?.part_id).toBe(PART_OF_TYPE.base);
+      if (s.curry !== undefined) expect(library.find((c) => c.id === s.curry)?.part_id).toBe(PART_OF_TYPE.curry);
+      if (s.subzi !== undefined) expect(library.find((c) => c.id === s.subzi)?.part_id).toBe(PART_OF_TYPE.subzi);
       expect(new Set(s.extras).size).toBe(s.extras.length);
     }
   });
 
   it('never moves pinned values, even when they break a rule, and explains the break', () => {
-    const noFish = { kind: 'count' as const, id: 'no-fish', label: 'No fish', origin: 'rule' as const, select: is('protein_tag', 'fish'), groupBy: 'slot' as const, bounds: { hardMax: 0 } };
+    const noFish = { kind: 'count' as const, id: 'no-fish', label: 'No fish', origin: 'rule' as const, select: hasTag('protein', 'fish'), groupBy: 'slot' as const, bounds: { hardMax: 0 } };
     const r = solve(buildModel({ library, constraints: [noFish] }), {
       ...quick, seed: 1, pins: { 'friday-lunch': { base_id: 2, curry_id: 15 } },
     });
@@ -80,7 +80,7 @@ describe('solver', () => {
   });
 
   it('keeps a role pinned empty', () => {
-    const wantCurry = { kind: 'count' as const, id: 'want-curry', label: 'Want a curry', origin: 'rule' as const, select: is('componentType', 'curry'), groupBy: 'slot' as const, bounds: { hardMin: 1 } };
+    const wantCurry = { kind: 'count' as const, id: 'want-curry', label: 'Want a curry', origin: 'rule' as const, select: placedIn('curry'), groupBy: 'slot' as const, bounds: { hardMin: 1 } };
     const r = solve(buildModel({ library, constraints: [wantCurry] }), {
       ...quick, seed: 1, pins: { 'friday-lunch': { base_id: 2, curry_id: null } },
     });
@@ -91,7 +91,7 @@ describe('solver', () => {
   it('a locked meal is left alone', () => {
     // Every role of meal 0 is pinned, to a fish curry no rule allows and two extras that only cost: each
     // clean-up after the search (descent, re-pick, sweep, polish, retry) would change something if it could.
-    const noFish = { kind: 'count' as const, id: 'no-fish', label: 'No fish', origin: 'rule' as const, select: is('protein_tag', 'fish'), groupBy: 'slot' as const, bounds: { hardMax: 0 } };
+    const noFish = { kind: 'count' as const, id: 'no-fish', label: 'No fish', origin: 'rule' as const, select: hasTag('protein', 'fish'), groupBy: 'slot' as const, bounds: { hardMax: 0 } };
     const r = solve(buildModel({ library, constraints: [noFish] }), {
       ...quick, seed: 1, pins: { [`${DAYS[0]}-${MEALS[0]}`]: { base_id: 1, curry_id: 15, subzi_id: 21, extra_ids: [31, 32] } },
     });
@@ -99,7 +99,7 @@ describe('solver', () => {
   });
 
   it('satisfies a weekly minimum the greedy generator could not express', () => {
-    const fishTwice = { kind: 'count' as const, id: 'fish-2', label: 'Fish twice a week', origin: 'rule' as const, select: is('protein_tag', 'fish'), groupBy: 'plan' as const, bounds: { hardMin: 2 } };
+    const fishTwice = { kind: 'count' as const, id: 'fish-2', label: 'Fish twice a week', origin: 'rule' as const, select: hasTag('protein', 'fish'), groupBy: 'plan' as const, bounds: { hardMin: 2 } };
     const r = solve(buildModel({ library, constraints: [fishTwice] }), { ...quick, seed: 5 });
     expect(r.score.hard).toBe(0);
     expect(r.plan.filter((s) => s.curry === 15).length).toBeGreaterThanOrEqual(2);
@@ -137,7 +137,7 @@ describe('solver', () => {
   });
 
   describe('a pair naming several candidates', () => {
-    const lib: ComponentLike[] = [component('base', { id: 1 }), ...library.filter((c) => c.componentType !== 'base')];
+    const lib: ComponentLike[] = [component('base', { id: 1 }), ...library.filter((c) => c.part_id !== PART_OF_TYPE.base)];
     const want: Constraint = { kind: 'pair', id: 'pair-1', label: 'Base 1 with 11 or 12', origin: 'rule', when: is('id', 1), of: oneOf('id', [11, 12]), strength: 'must' };
 
     it('bringing places one candidate of a want', () => {
@@ -234,7 +234,7 @@ describe('solver', () => {
         // The defaults as compiled since frequency rules give way to every brought dish: all three on 'ask'.
         const askRules: Constraint[] = [
           ...frequencyRules.map((c) => ({ ...c, level: 'frequency' as const })),
-          { kind: 'prefer', id: 'sides-only-when-asked', label: 'sides', origin: 'rule', select: oneOf('componentType', ['curry', 'subzi', 'extra']), weight: 2, level: 'frequency' },
+          { kind: 'prefer', id: 'sides-only-when-asked', label: 'sides', origin: 'rule', select: oneOf('part', [2, 3, 4]), weight: 2, level: 'frequency' },
         ];
         const { frequent, rare } = curryCounts([want, ...askRules]);
         expect(rare).toBeGreaterThan(0);
@@ -251,7 +251,7 @@ describe('solver', () => {
         const constraints: Constraint[] = [
           want,
           ...frequencyRules,
-          { kind: 'prefer', id: 'sides-only-when-asked', label: 'sides', origin: 'rule', select: oneOf('componentType', ['curry', 'subzi', 'extra']), weight: 20, level: 'frequency' },
+          { kind: 'prefer', id: 'sides-only-when-asked', label: 'sides', origin: 'rule', select: oneOf('part', [2, 3, 4]), weight: 20, level: 'frequency' },
           notElsewhere('base-1-days', { days: DAYS.filter((d) => d !== 'tuesday' && d !== 'thursday') }),
           notElsewhere('base-1-meals', { meals: ['breakfast', 'dinner'] }),
         ];
@@ -309,8 +309,8 @@ describe('solver', () => {
     });
     const given: Constraint[] = [
       comes(31), comes(32),
-      { kind: 'count', id: 'cap', label: 'At most 2 extras', origin: 'rule', select: is('componentType', 'extra'), groupBy: 'slot', bounds: { hardMax: 2 } },
-      { kind: 'count', id: 'curry', label: 'A curry at every meal', origin: 'rule', select: is('componentType', 'curry'), groupBy: 'slot', bounds: { hardMin: 1 } },
+      { kind: 'count', id: 'cap', label: 'At most 2 extras', origin: 'rule', select: placedIn('extra'), groupBy: 'slot', bounds: { hardMax: 2 } },
+      { kind: 'count', id: 'curry', label: 'A curry at every meal', origin: 'rule', select: placedIn('curry'), groupBy: 'slot', bounds: { hardMin: 1 } },
     ];
     const papad = comes(33, [all(placedIn('curry'), is('id', 11))]);
 
@@ -341,9 +341,9 @@ describe('solver', () => {
       { kind: 'pair', id: 'pair-33', label: 'Base 1 with 33 when 11', origin: 'rule', when: is('id', 1), of: is('id', 33), strength: 'must', inMeal: [all(placedIn('curry'), is('id', 11))] },
       { kind: 'pair', id: 'pair-34', label: 'Base 2 with 34', origin: 'rule', when: is('id', 2), of: is('id', 34), strength: 'must' },
       { kind: 'count', id: 'apart', label: '33 never on a day with 34', origin: 'rule', select: is('id', 33), when: { exists: is('id', 34) }, groupBy: 'day', bounds: { hardMax: 0 } },
-      { kind: 'count', id: 'curry', label: 'A curry at every meal', origin: 'rule', select: is('componentType', 'curry'), groupBy: 'slot', bounds: { hardMin: 1 } },
+      { kind: 'count', id: 'curry', label: 'A curry at every meal', origin: 'rule', select: placedIn('curry'), groupBy: 'slot', bounds: { hardMin: 1 } },
       { kind: 'prefer', id: 'avoid-2', label: 'Avoid base 2', origin: 'rule', select: is('id', 2), weight: 1 },
-      { kind: 'prefer', id: 'sides', label: 'Extras only when asked', origin: 'rule', select: is('componentType', 'extra'), weight: 2, level: 'frequency' },
+      { kind: 'prefer', id: 'sides', label: 'Extras only when asked', origin: 'rule', select: placedIn('extra'), weight: 2, level: 'frequency' },
     ];
 
     it('is brought where it fits by the end', () => {
@@ -378,7 +378,7 @@ describe('lockNudge', () => {
   const curryIs = (id: number) => all(placedIn('curry'), is('id', id));
   const subziIs = (id: number) => all(placedIn('subzi'), is('id', id));
   const papad = (inMeal: Matcher[], p: Partial<Constraint> = {}): Constraint =>
-    ({ kind: 'pair', id: 'papad', label: 'Rice with Papad', origin: 'rule', when: is('id', 1), of: is('id', 6), strength: 'must', inMeal, ...p }) as Constraint;
+    ({ kind: 'pair', id: 'papad', label: 'Rice with Papad', origin: 'rule', when: is('id', 1), of: is('id', 6), strength: 'must', ...(inMeal.length && { inMeal }), ...p }) as Constraint;
   const slot = slotIndex('monday', 'lunch');
   const lunch = (s: Partial<LegacyMeal>): PlanState => {
     const plan = planOf();
@@ -391,9 +391,38 @@ describe('lockNudge', () => {
     expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(10);
     expect(lockNudge(m, lunch({ base: 1, extras: [6] }), slot, [6])).toBe(10);
     expect(lockNudge(m, lunch({ base: 1, curry: 2, extras: [6] }), slot, [6])).toBe(0);
-    // Only a locked candidate pulls, and only where the meal's base triggers the link.
+    // Only a locked candidate pulls.
     expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [])).toBe(0);
+  });
+
+  it('charges a base that does not bring the locked dish more than one that brings it with its condition unmet', () => {
+    const m = compileModel(lib, [papad([curryIs(2)])]);
+    // Base 7 brings nothing: one cost for the wrong base and one for the condition the right base waits for,
+    // whatever the meal's curry, so a wrong base is not pulled toward Sambar.
+    expect(lockNudge(m, lunch({ base: 7, curry: 3, extras: [6] }), slot, [6])).toBe(20);
+    expect(lockNudge(m, lunch({ base: 7, curry: 2, extras: [6] }), slot, [6])).toBe(20);
+    expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(10);
+    expect(lockNudge(m, lunch({ base: 1, curry: 2, extras: [6] }), slot, [6])).toBe(0);
+  });
+
+  it('pulls toward a base that always brings the locked dish, and charges that base nothing', () => {
+    const m = compileModel(lib, [papad([])]);
+    expect(lockNudge(m, lunch({ base: 7, curry: 3, extras: [6] }), slot, [6])).toBe(10);
+    expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(0);
+  });
+
+  it('pulls nowhere when no base brings the locked dish', () => {
+    const m = compileModel(lib, [papad([], { when: is('id', 2) })]);
     expect(lockNudge(m, lunch({ base: 7, curry: 3, extras: [6] }), slot, [6])).toBe(0);
+    expect(lockNudge(m, lunch({ base: 1, curry: 3, extras: [6] }), slot, [6])).toBe(0);
+  });
+
+  it('a locked Papad pulls a free base to Rice, which always brings it', () => {
+    const pins = { 'monday-lunch': { extra_ids: [6] } };
+    for (const seed of [1, 2, 3]) {
+      const r = solve(buildModel({ library: lib, constraints: [papad([])] }), { ...quick, seed, pins });
+      expect(r.plan[slot]).toMatchObject({ base: 1 });
+    }
   });
 
   it("charges a softer link's cost", () => {
@@ -411,13 +440,50 @@ describe('lockNudge', () => {
 
   it('a locked Papad makes Sambar win the locked meal over a softer pull away from it', () => {
     const avoidSambar: Constraint = { kind: 'prefer', id: 'avoid', label: 'Avoid Sambar', origin: 'rule', select: is('id', 2), weight: 4 };
-    const curryEveryMeal: Constraint = { kind: 'count', id: 'curry', label: 'A curry at every meal', origin: 'rule', select: is('componentType', 'curry'), groupBy: 'slot', bounds: { hardMin: 1 } };
+    const curryEveryMeal: Constraint = { kind: 'count', id: 'curry', label: 'A curry at every meal', origin: 'rule', select: placedIn('curry'), groupBy: 'slot', bounds: { hardMin: 1 } };
     const pins = { 'monday-lunch': { base_id: 1, extra_ids: [6] } };
     for (const seed of [1, 2, 3]) {
       const r = solve(buildModel({ library: lib, constraints: [papad([curryIs(2)]), avoidSambar, curryEveryMeal] }), { ...quick, seed, pins });
       expect(r.plan[slot]).toMatchObject({ base: 1, curry: 2 });
       expect(r.score.hard).toBe(0);
     }
+  });
+});
+
+describe('replace move (a part with no cap)', () => {
+  // Every meal must hold exactly one extra; extra 31 costs 3 and extra 32 nothing. Removing 31 alone breaks the
+  // must and adding 32 first breaks the one-extra limit, so only swapping 31 for 32 improves. A high temperature
+  // makes construction pick 31 in some meals; the search is skipped.
+  const lib: ComponentLike[] = [component('base', { id: 1 }), component('base', { id: 2 }), component('extra', { id: 31 }), component('extra', { id: 32 })];
+  const extras = (id: string, bounds: CountConstraint['bounds']): Constraint =>
+    ({ kind: 'count', id, label: id, origin: 'rule', select: placedIn('extra'), groupBy: 'slot', bounds, level: 'rule' });
+  const constraints: Constraint[] = [
+    extras('one-extra', { hardMin: 1, hardMax: 1 }),
+    { kind: 'prefer', id: 'avoid-31', label: 'avoid-31', origin: 'rule', select: is('id', 31), weight: 3, level: 'frequency' },
+  ];
+  const run = (seed: number, repairRounds?: number) =>
+    solve(buildModel({ library: lib, constraints }), { seed, timeLimitMs: Infinity, maxIterations: 0, temperature: 100, ...(repairRounds !== undefined && { repairRounds }) });
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+  it('construction leaves the costly extra in some meal, and with no repair round it stays', () => {
+    expect(SEEDS.some((seed) => run(seed, 0).plan.some((s) => s.extras.includes(31)))).toBe(true);
+  });
+
+  it.each(SEEDS)('swaps every costly extra for the cheaper one (seed %i)', (seed) => {
+    const r = run(seed);
+    expect(r.score.hard).toBe(0);
+    for (const s of r.plan) expect(s.extras).toEqual([32]);
+  });
+
+  it('the repair loop ends on its own below the bound, and stops at the bound', () => {
+    for (const seed of SEEDS) {
+      // A round that keeps a swap is followed by one that keeps nothing.
+      const r = run(seed);
+      expect(r.stats.repairRounds).toBeLessThanOrEqual(2);
+      // With one round allowed, the loop stops after it even though it kept something.
+      expect(run(seed, 1).stats.repairRounds).toBe(1);
+    }
+    expect(SEEDS.some((seed) => run(seed).stats.repairRounds === 2)).toBe(true);
   });
 });
 
@@ -471,18 +537,18 @@ describe('repair loop', () => {
     ...[12, 13].map((id) => component('subzi', { id, frequency: 'normal' })),
     ...[14, 15, 16, 17, 18].map((id) => component('extra', { id, frequency: 'normal' })),
   ];
-  const BASES = lib.filter((c) => c.componentType === 'base').map((c) => c.id);
-  const dishes = all(oneOf('componentType', ['base', 'curry', 'subzi']), oneOf('part', [1, 2, 3]));
+  const BASES = lib.filter((c) => c.part_id === PART_OF_TYPE.base).map((c) => c.id);
+  const dishes = oneOf('part', [1, 2, 3]);
   const rule = (c: Omit<CountConstraint, 'kind' | 'origin'>): CountConstraint => ({ kind: 'count', origin: 'rule', ...c });
   const prefer = (id: string, select: Matcher, weight: number, level: RuleLevel): Constraint => ({ kind: 'prefer', id, label: id, origin: 'rule', select, weight, level });
   const defaults: Constraint[] = [
     ...(['breakfast', 'lunch', 'dinner'] as const).map((meal, i) => rule({
-      id: `extras-${meal}`, label: `extras-${meal}`, select: is('componentType', 'extra'), groupBy: 'slot',
+      id: `extras-${meal}`, label: `extras-${meal}`, select: placedIn('extra'), groupBy: 'slot',
       scope: { meals: [meal] }, bounds: { hardMax: [2, 3, 2][i] }, level: 'dish',
     })),
     rule({ id: 'variety', label: 'variety', select: dishes, groupBy: 'component', bounds: { softMax: 1 }, costs: { min: 2, max: 2 }, level: 'dish' }),
     rule({ id: 'spacing', label: 'spacing', select: dishes, groupBy: ['component', { days: 2 }], bounds: { softMax: 1 }, costs: { min: 3, max: 3 }, level: 'dish' }),
-    prefer('sides-only-when-asked', oneOf('componentType', ['curry', 'subzi', 'extra']), 2, 'frequency'),
+    prefer('sides-only-when-asked', oneOf('part', [2, 3, 4]), 2, 'frequency'),
     prefer('prefer-frequent', is('frequency', 'frequent'), -1, 'dish'),
     prefer('avoid-rare', is('frequency', 'rare'), 1, 'dish'),
   ];
@@ -548,7 +614,8 @@ describe('repair loop', () => {
     // is locked. Extra 31 is slightly liked, base 2 is liked most, base 3 next. 31 and base 3 together cost a
     // little, 31 and base 2 together a lot. Construction adds 31 at breakfast, then takes base 3 at lunch;
     // by then 31 costs more than it gives. Round 1: descent cannot take base 2 while 31 stays; polish drops
-    // 31. Only round 2's descent can then take base 2.
+    // 31. Only round 2's descent can then take base 2. Extra 32 is avoided, so the replace move has no cheaper
+    // extra to swap 31 for and polish is what drops it.
     const lunch = slotIndex('monday', 'lunch');
     const breakfast = slotIndex('monday', 'breakfast');
     const pins: LegacyPins = {};
@@ -562,6 +629,7 @@ describe('repair loop', () => {
     });
     const constraints: Constraint[] = [
       prefer('like-31', is('id', 31), -1, 'dish'),
+      prefer('avoid-32', is('id', 32), 5, 'dish'),
       prefer('like-2', is('id', 2), -12, 'dish'),
       prefer('like-3', is('id', 3), -10, 'dish'),
       together('31-with-3', 3, 3),
@@ -593,8 +661,8 @@ describe('repair loop', () => {
     const constraints: Constraint[] = [
       { kind: 'pair', id: 'cond', label: 'Base 1 with 31 when curry 11', origin: 'rule', when: is('id', 1), of: is('id', 31), strength: 'prefer', cost: 1, inMeal: [all(placedIn('curry'), is('id', 11))] },
       { kind: 'pair', id: 'plain', label: '31 with 32', origin: 'rule', when: is('id', 31), of: is('id', 32), strength: 'prefer', cost: 1 },
-      rule({ id: 'one-extra', label: 'one-extra', select: is('componentType', 'extra'), groupBy: 'slot', bounds: { hardMax: 1 }, level: 'rule' }),
-      prefer('sides-only-when-asked', is('componentType', 'extra'), 2, 'frequency'),
+      rule({ id: 'one-extra', label: 'one-extra', select: placedIn('extra'), groupBy: 'slot', bounds: { hardMax: 1 }, level: 'rule' }),
+      prefer('sides-only-when-asked', placedIn('extra'), 2, 'frequency'),
     ];
     const r = solve(buildModel({ library, constraints }), { seed: 1, pins, timeLimitMs: Infinity, maxIterations: 0 });
     expect(r.stats.repairRounds).toBeLessThanOrEqual(3);
@@ -617,8 +685,8 @@ describe('repair loop', () => {
       { kind: 'pair', id: 'either', label: 'Base 1 with 33 or 34', origin: 'rule', when: is('id', 1), of: oneOf('id', [33, 34]), strength: 'prefer', cost: 1 },
       { kind: 'pair', id: 'cond', label: 'Base 1 with 31 when curry 11', origin: 'rule', when: is('id', 1), of: is('id', 31), strength: 'prefer', cost: 1, inMeal: [all(placedIn('curry'), is('id', 11))] },
       { kind: 'pair', id: 'plain', label: '31 with 32', origin: 'rule', when: is('id', 31), of: is('id', 32), strength: 'prefer', cost: 1 },
-      rule({ id: 'two-extras', label: 'two-extras', select: is('componentType', 'extra'), groupBy: 'slot', bounds: { hardMax: 2 }, level: 'rule' }),
-      prefer('sides-only-when-asked', is('componentType', 'extra'), 2, 'frequency'),
+      rule({ id: 'two-extras', label: 'two-extras', select: placedIn('extra'), groupBy: 'slot', bounds: { hardMax: 2 }, level: 'rule' }),
+      prefer('sides-only-when-asked', placedIn('extra'), 2, 'frequency'),
     ];
     const r = solve(buildModel({ library: lib, constraints }), { seed: 1, pins, timeLimitMs: Infinity, maxIterations: 0 });
     expect(r.stats.repairRounds).toBeLessThanOrEqual(3);
@@ -644,7 +712,7 @@ describe('repair loop', () => {
       expect(solve(m, { seed: 1 }).stats.iterations).toBeLessThanOrEqual(budget.maxIterations);
       // A hard rule no library can meet: the plateau stop never applies, so the budget is what ends the search.
       const impossible: Constraint = {
-        kind: 'count', id: 'impossible', label: 'Fifty fish a week', origin: 'rule', select: is('protein_tag', 'fish'),
+        kind: 'count', id: 'impossible', label: 'Fifty fish a week', origin: 'rule', select: hasTag('protein', 'fish'),
         groupBy: 'plan', bounds: { hardMin: 50 },
       };
       const hard = buildModel({ library, constraints: [impossible] });

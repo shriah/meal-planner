@@ -6,7 +6,7 @@
 // together with its sides; the sides it must be served with (unit members) are not moved on their own.
 import { searchBudget } from './budget';
 import { mulberry32 } from './rng';
-import { compareScore, freePickLimited, lockNudge, mealBringsAt, mealHasConditional, ownRulesOverridden, partPosition, score, yieldedPreferWeight, type Brings, type CompiledModel, type Score, type ScoreResult } from './scorer';
+import { compareScore, freePickLimited, lockNudge, lockPulls, mealBringsAt, mealHasConditional, ownRulesOverridden, partPosition, score, yieldedPreferWeight, type Brings, type CompiledModel, type Score, type ScoreResult } from './scorer';
 import { DAYS, MEALS, SLOT_COUNT, dishesIn, emptyPlan, withDish, withoutDish, type PartPins, type PlanState, type Pins, type SlotState } from './types';
 
 /** The wall-clock cap on a solve when none is given. It only guards against a stuck search; the step budget normally ends it first. */
@@ -189,7 +189,8 @@ const one = (id: number | undefined): number[] => (id === undefined ? [] : [id])
  * The pivot part: the first part after the first that holds one dish (on a converted library, the Curry), or
  * undefined when there is none. The planner treats it apart in two places, kept as they were so no week moves:
  * - the joint move changes it together with the first part, so pairings that depend on the base stay reachable;
- * - a dish the user locked in it never nudges its meal toward what a conditional link waits for (`lockNudge`).
+ * - a dish the user locked in it never pulls its meal toward a base that brings it, nor toward what a conditional
+ *   link waits for (`lockNudge`).
  * Uses no randomness.
  */
 function pivotPart(single: readonly boolean[]): number | undefined {
@@ -254,26 +255,40 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
   /** Whether the part at position `k` of meal `i` is not pinned. */
   const isFree = (i: number, k: number) => pinOf(i, k) === undefined;
   // Meals where the user locked a part after the first, other than the pivot part (`pivotPart`, the curry), with
-  // the locked dishes: there a link waiting for a curry or subzi that brings a locked dish pulls the meal toward
-  // that curry or subzi (`lockNudge`). A locked curry has never pulled; on a converted library these are the subzi and extras.
-  const locks: { slot: number; ids: readonly number[] }[] = [];
-  if (hasConditional) {
+  // the locked dishes: there a link that brings a locked dish pulls the meal toward a base that brings it (when
+  // the base is free) and toward the curry or subzi such a link waits for (`lockNudge`). A meal is listed only
+  // when some link brings one of its locked dishes. A locked curry has never pulled; on a converted library
+  // these are the subzi and extras.
+  const locks: { slot: number; ids: readonly number[]; pullBase: boolean }[] = [];
+  if (m.constraints.some((c) => c.kind === 'pair')) {
     pins.forEach((_, slot) => {
       const ids = range(P).flatMap((k) => (k === FIRST || k === jointPart ? [] : (pinOf(slot, k) ?? [])));
-      if (ids.length) locks.push({ slot, ids });
+      if (!ids.length) return;
+      const pullBase = isFree(slot, FIRST) && lockPulls(m, slot, ids).length > 0;
+      if (pullBase || hasConditional) locks.push({ slot, ids, pullBase });
     });
   }
+  const nudgeOf = (p: PlanState): number => {
+    let nudge = 0;
+    for (const l of locks) nudge += lockNudge(m, p, l.slot, l.ids, l.pullBase);
+    return nudge;
+  };
   // The search is blind to what a pair waiting for a curry or subzi brings or misses, so it never moves the
   // curry, except toward the curry or subzi a locked side waits for; `bring` keeps such a side out where it
-  // would break a hard rule, and the result is scored normally.
+  // would break a hard rule, and the result is scored normally. A lock's pull is added to the search's score only.
   const evaluate = hasConditional
     ? (p: PlanState): Score => {
       const s = score(m, p, false, { ignoreConditional: true });
-      let nudge = 0;
-      for (const l of locks) nudge += lockNudge(m, p, l.slot, l.ids);
+      const nudge = nudgeOf(p);
       return nudge ? { hard: s.hard, soft: s.soft + nudge } : s;
     }
-    : (p: PlanState): Score => score(m, p);
+    : locks.length
+      ? (p: PlanState): Score => {
+        const s = score(m, p);
+        const nudge = nudgeOf(p);
+        return nudge ? { hard: s.hard, soft: s.soft + nudge } : s;
+      }
+      : (p: PlanState): Score => score(m, p);
   const plan: PlanState = emptyPlan(P).map((s, i) => ({ parts: s.parts.map((d, k) => [...(pinOf(i, k) ?? d)]) }));
 
   // ── Pairings ──
@@ -692,7 +707,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
   // count drops. `on` is the plan the kind changes: `plan`, or `bestPlan` (polish); `repair` copies it to the
   // other after the kind kept something, so every kind starts from the same week.
   type Accept = 'better' | 'notWorse' | 'fewerHard';
-  type MoveKind = { name: 'descent' | 'repick' | 'sweep' | 'polish' | 'retry'; accept: Accept; on: 'plan' | 'best' }
+  type MoveKind = { name: 'descent' | 'replace' | 'repick' | 'sweep' | 'polish' | 'retry'; accept: Accept; on: 'plan' | 'best' }
     & ({ runMeal(i: number): boolean; runWeek?: never } | { runWeek(): boolean; runMeal?: never });
   /** One pass of `kind` over the week. Whether it kept a change. */
   const runWeek = (kind: MoveKind): boolean => {
@@ -734,6 +749,48 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
             improved = true;
           } else {
             restore(s, before);
+          }
+        }
+      }
+      return improved;
+    },
+  };
+
+  // Replace: in a part with no cap (one holding many dishes: on a converted library, the extras), the random moves
+  // only add or remove a dish and descent changes only one-dish parts, so a costly dish stays when removing it
+  // alone breaks a rule (a part a rule requires) and adding a cheaper one first costs more than the costly one
+  // saves. Meals in order, parts in order, each held dish in turn and candidates in library order: swap the dish
+  // for a candidate of its part the meal does not hold, and keep the swap if it strictly improves the score.
+  // Unit members stay while their dish does, and so does a side only a pair waiting for a curry or subzi
+  // brought (the search does not see it). A dish that brings others brings them as it comes and takes them as
+  // it goes (`bring`). One pass per round of the repair loop; further passes are further rounds.
+  const replace: MoveKind = {
+    name: 'replace', accept: 'better', on: 'plan',
+    runMeal(i) {
+      const s = plan[i];
+      let improved = false;
+      for (const k of many) {
+        if (!isFree(i, k) || pool[k].length < 2) continue;
+        for (let x = 0; x < s.parts[k].length; x++) {
+          for (const y of pool[k]) {
+            const old = s.parts[k];
+            const cur = old[x];
+            if (cur === undefined) break;
+            if (isUnit(s, i, cur) || condOnly(s, i, cur)) break;
+            if (old.includes(y)) continue;
+            const before = snapshot(s);
+            const across = bringsAcross(s, cur, k, i);
+            const prev = across ? broughtBy(s, cur, k, i) : NOTHING;
+            const gone = across ? conditionalSides(s, i) : NOTHING;
+            s.parts[k] = old.map((d, j) => (j === x ? y : d));
+            if (across || bringsAcross(s, y, k, i)) bring(i, prev, gone);
+            const next = evaluate(plan);
+            if (compareScore(next, best) < 0) {
+              best = next;
+              improved = true;
+            } else {
+              restore(s, before);
+            }
           }
         }
       }
@@ -903,7 +960,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
     }
   }
   // Sweep and retry only matter when a pair waits for a curry or subzi.
-  repair(hasConditional ? [descent, repick, sweep, polish, retry] : [descent, repick, polish], opts.repairRounds ?? REPAIR_ROUNDS);
+  repair(hasConditional ? [descent, replace, repick, sweep, polish, retry] : [descent, replace, repick, polish], opts.repairRounds ?? REPAIR_ROUNDS);
 
   return {
     plan: bestPlan,

@@ -16,8 +16,8 @@ route is `src/app/api/export-plan`. Read `docs/architecture.md` before changing 
 ## Vocabulary
 
 - A **meal** is a **base** plus optional **curry**, **subzi** and **extras**. "Dish" = any component.
-  Underneath, a meal is one dish of the first **part** plus dishes in each lower part; the converted parts Base, Curry, Subzi, Extras
-  are today's base, curry, subzi and extras. Two cap rules ("At most one Curry/Subzi per meal") replace the built-in one-curry/one-subzi.
+  Underneath, a meal is one dish of the first **part** plus dishes in each lower part; the starting parts Base, Curry, Subzi, Extras
+  (deletable like any part) are today's base, curry, subzi and extras. Two cap rules ("At most one Curry/Subzi per meal") replace the built-in one-curry/one-subzi.
 - **Served with**: a link a dish owns that adds it whenever a dish of a higher part is in the meal. Served with the first part is how a side is added to a base.
 - **Comes with**: a link a dish owns that brings a dish of a lower part into its meal. Links are always modelled top to bottom.
 - **Owned rule**: a rule belonging to a dish, edited on that dish's form, not listed on the Rules page.

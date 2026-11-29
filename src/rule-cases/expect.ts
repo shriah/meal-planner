@@ -1,48 +1,41 @@
 // Expectation helpers: each is a sentence with a check over the planned weeks.
 import type { Day, Meal, PartSlot } from '@/planner';
-import type { LegacyPlanSlot } from '@/types/plan';
 import type { CaseLibrary, CaseWeeks, PlanExpectation } from './types';
 
-export const idsOf = (s: LegacyPlanSlot): number[] =>
-  [s.base_id, s.curry_id, s.subzi_id, ...s.extra_ids].filter((x): x is number => x !== undefined);
-/** The weeks in today's shape. A case with its own library has part-keyed weeks (`w.parts`) these helpers cannot read. */
-const legacyWeeks = (w: CaseWeeks): LegacyPlanSlot[][] => {
-  if (w.parts) throw new Error('this expectation reads weeks in the converted shape; a case with its own library needs part-keyed expectations');
-  return w.weeks;
-};
-const slotsOf = (w: CaseWeeks): LegacyPlanSlot[] => legacyWeeks(w).flat();
+/** Every dish of a meal, whichever part holds it. */
+export const idsOf = (s: PartSlot): number[] => Object.values(s.parts).flat();
+const slotsOf = (w: CaseWeeks): PartSlot[] => w.parts.flat();
 const countOf = (w: CaseWeeks, dishId: number): number => slotsOf(w).filter((s) => idsOf(s).includes(dishId)).length;
 const times = (n: number) => (n === 1 ? '1 time' : `${n} times`);
 export const mealCount = (n: number) => (n === 1 ? '1 meal' : `${n} meals`);
 const list = (xs: string[], word = 'and') => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${word} ${xs[xs.length - 1]}`);
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The first week (index) in which `bad` holds, for the report's sample week. */
-const firstWeek = (w: CaseWeeks, bad: (week: LegacyPlanSlot[], i: number) => boolean): number | undefined => {
-  const i = legacyWeeks(w).findIndex(bad);
+const firstWeek = (w: CaseWeeks, bad: (week: PartSlot[], i: number) => boolean): number | undefined => {
+  const i = w.parts.findIndex(bad);
   return i < 0 ? undefined : i;
 };
 
 /** The dish ids a part-keyed meal holds in a part (none when the part is empty). */
 export const partDishes = (slot: PartSlot, partId: number): number[] => slot.parts[partId] ?? [];
 
+/** The first dish of a converted part by name (`'Base'`, `'Curry'`, `'Subzi'`, `'Extras'`), none when the part is empty. */
+export const firstInPart = (slot: PartSlot, lib: CaseLibrary, name: 'Base' | 'Curry' | 'Subzi' | 'Extras'): number | undefined =>
+  partDishes(slot, lib.partId(name))[0];
+
 /**
  * Over the meals of a library with its own parts: some meals match `where`, and every one of them also matches `then`.
- * `highlights` is left out: a part-keyed meal is not a converted slot.
  */
 export const everyPartMeal = (says: string, where: (s: PartSlot) => boolean, then: (s: PartSlot) => boolean): PlanExpectation => {
-  const weeksOf = (w: CaseWeeks): PartSlot[][] => {
-    if (!w.parts) throw new Error('everyPartMeal reads part-keyed weeks; the case needs its own library');
-    return w.parts;
-  };
   return {
     says,
     check: (w) => {
-      const meals = weeksOf(w).flat().filter(where);
+      const meals = w.parts.flat().filter(where);
       const k = meals.filter(then).length;
       return { pass: meals.length > 0 && k === meals.length, got: `${k} of ${meals.length}` };
     },
     failingSeed: (w) => {
-      const i = weeksOf(w).findIndex((wk) => wk.some((s) => where(s) && !then(s)));
+      const i = w.parts.findIndex((wk) => wk.some((s) => where(s) && !then(s)));
       return i < 0 ? undefined : i;
     },
   };
@@ -60,19 +53,15 @@ export const ruleIssueNamed = (text: string): PlanExpectation => ({
 /** Every meal of a library with its own parts holds all these dish ids in the part. */
 export const everyMealHasInPart = (partId: number, ids: number[], partName = `part ${partId}`): PlanExpectation => {
   const lacks = (s: PartSlot) => !ids.every((id) => partDishes(s, partId).includes(id));
-  const weeksOf = (w: CaseWeeks): PartSlot[][] => {
-    if (!w.parts) throw new Error('everyMealHasInPart reads part-keyed weeks; the case needs its own library');
-    return w.parts;
-  };
   return {
     says: `Every meal has ${ids.length === 1 ? 'dish' : 'dishes'} ${list(ids.map(String))} in ${partName}`,
     check: (w) => {
-      const meals = weeksOf(w).flat();
+      const meals = w.parts.flat();
       const k = meals.filter((s) => !lacks(s)).length;
       return { pass: meals.length > 0 && k === meals.length, got: `${k} of ${meals.length}` };
     },
     failingSeed: (w) => {
-      const i = weeksOf(w).findIndex((wk) => wk.some(lacks));
+      const i = w.parts.findIndex((wk) => wk.some(lacks));
       return i < 0 ? undefined : i;
     },
   };
@@ -128,13 +117,13 @@ export const someMealWith = (dish: string, alsoHas: string[], at: Meal[]): PlanE
 /** Every meal of the dish except one locked meal has the others. */
 export const everyOtherMealWith = (dish: string, alsoHas: string[], except: `${Day}-${Meal}`): PlanExpectation => {
   const [day, meal] = except.split('-');
-  const others = (w: CaseWeeks, wk: LegacyPlanSlot[]) =>
+  const others = (w: CaseWeeks, wk: PartSlot[]) =>
     wk.filter((s) => idsOf(s).includes(w.lib.dish(dish).id) && !(s.day === day && s.meal_slot === meal));
-  const lacks = (w: CaseWeeks, s: LegacyPlanSlot) => !alsoHas.every((n) => idsOf(s).includes(w.lib.dish(n).id));
+  const lacks = (w: CaseWeeks, s: PartSlot) => !alsoHas.every((n) => idsOf(s).includes(w.lib.dish(n).id));
   return {
     says: `Every other ${dish} meal (not the locked ${cap(except.replace('-', ' '))}) has ${list(alsoHas)}`,
     check: (w) => {
-      const all = legacyWeeks(w).flatMap((wk) => others(w, wk));
+      const all = w.parts.flatMap((wk) => others(w, wk));
       const k = all.filter((s) => !lacks(w, s)).length;
       return { pass: all.length > 0 && k === all.length, got: `${k} of ${all.length}` };
     },
@@ -150,8 +139,8 @@ export const yieldsTo = (dish: string, holder: string): PlanExpectation => {
   return {
     says: `${dish}'s pairing is reported as left out in favour of ${holder}'s in every week`,
     check: (w) => {
-      const k = legacyWeeks(w).filter((_, i) => left(w, i) > 0).length;
-      return { pass: k === legacyWeeks(w).length, got: `${k} of ${legacyWeeks(w).length} weeks` };
+      const k = w.parts.filter((_, i) => left(w, i) > 0).length;
+      return { pass: k === w.parts.length, got: `${k} of ${w.parts.length} weeks` };
     },
     failingSeed: (w) => firstWeek(w, (_, i) => left(w, i) === 0),
   };
@@ -172,7 +161,7 @@ export const neverWith = (dish: string, other: string): PlanExpectation => ({
 export const neverAt = (dish: string, where: { meals?: Meal[]; days?: Day[] }): PlanExpectation => {
   if (!where.meals?.length && !where.days?.length) throw new Error('neverAt needs meals or days');
   const at = [where.meals && `at ${list(where.meals, 'or')}`, where.days && `on ${list(where.days, 'or')}`].filter(Boolean).join(' ');
-  const hit = (s: LegacyPlanSlot, id: number) =>
+  const hit = (s: PartSlot, id: number) =>
     idsOf(s).includes(id) && (!where.meals || where.meals.includes(s.meal_slot)) && (!where.days || where.days.includes(s.day));
   return {
     says: `${dish} is never planned ${at}`,
@@ -201,15 +190,19 @@ export const noHardProblems = (): PlanExpectation => ({
 
 export const lockedMealKept = (key: `${Day}-${Meal}`, part: 'curry' | 'subzi' | 'base', dish: string): PlanExpectation => {
   const [day, meal] = key.split('-');
-  const field = { base: 'base_id', curry: 'curry_id', subzi: 'subzi_id' }[part] as 'base_id' | 'curry_id' | 'subzi_id';
+  const partName = { base: 'Base', curry: 'Curry', subzi: 'Subzi' }[part] as 'Base' | 'Curry' | 'Subzi';
+  const firstIn = (w: CaseWeeks, wk: PartSlot[]) => {
+    const slot = wk.find((s) => s.day === day && s.meal_slot === meal);
+    return slot && partDishes(slot, w.lib.partId(partName))[0];
+  };
   return {
     says: `The locked ${cap(key.replace('-', ' '))} keeps ${dish} as its ${part}`,
     check: (w) => {
       const id = w.lib.dish(dish).id;
-      const k = legacyWeeks(w).filter((wk) => wk.find((s) => s.day === day && s.meal_slot === meal)?.[field] === id).length;
-      return { pass: k === legacyWeeks(w).length, got: `${k} of ${legacyWeeks(w).length}` };
+      const k = w.parts.filter((wk) => firstIn(w, wk) === id).length;
+      return { pass: k === w.parts.length, got: `${k} of ${w.parts.length}` };
     },
-    failingSeed: (w) => firstWeek(w, (wk) => wk.find((s) => s.day === day && s.meal_slot === meal)?.[field] !== w.lib.dish(dish).id),
+    failingSeed: (w) => firstWeek(w, (wk) => firstIn(w, wk) !== w.lib.dish(dish).id),
   };
 };
 
@@ -238,8 +231,8 @@ export const notRarerThanNoRules = (dish: string): PlanExpectation => ({
 
 /** Every meal of the dish has at least one of these other dishes. */
 export const everyMealWithOneOf = (dish: string, oneOf: string[]): PlanExpectation => {
-  const lacks = (w: CaseWeeks, s: LegacyPlanSlot) => !oneOf.some((n) => idsOf(s).includes(w.lib.dish(n).id));
-  const mine = (w: CaseWeeks, s: LegacyPlanSlot) => idsOf(s).includes(w.lib.dish(dish).id);
+  const lacks = (w: CaseWeeks, s: PartSlot) => !oneOf.some((n) => idsOf(s).includes(w.lib.dish(n).id));
+  const mine = (w: CaseWeeks, s: PartSlot) => idsOf(s).includes(w.lib.dish(dish).id);
   return {
     says: `Every ${dish} meal has ${list(oneOf, 'or')}`,
     check: (w) => {
@@ -267,8 +260,8 @@ export const eachPlanned = (names: string[], partner: string): PlanExpectation =
 });
 
 /** Which meals an expectation looks at. */
-export type Pick = (s: LegacyPlanSlot, lib: CaseLibrary) => boolean;
-export const mealsPicked = (w: CaseWeeks, pick: Pick): LegacyPlanSlot[] => legacyWeeks(w).flat().filter((s) => pick(s, w.lib));
+export type Pick = (s: PartSlot, lib: CaseLibrary) => boolean;
+export const mealsPicked = (w: CaseWeeks, pick: Pick): PartSlot[] => w.parts.flat().filter((s) => pick(s, w.lib));
 
 /** A check over the meals `where` picks: `pass` gets the count that also satisfy `then` and the meals picked. */
 const overPicked = (says: string, where: Pick, then: Pick, pass: (k: number, n: number) => boolean): PlanExpectation => ({
@@ -301,7 +294,7 @@ export const atLeastPicked = (says: string, where: Pick, min: number): PlanExpec
 export const someWeekPicks = (says: string, where: Pick, over: number): PlanExpectation => ({
   says,
   check: (w) => {
-    const counts = legacyWeeks(w).map((wk) => wk.filter((s) => where(s, w.lib)).length);
+    const counts = w.parts.map((wk) => wk.filter((s) => where(s, w.lib)).length);
     return { pass: counts.some((c) => c > over), got: `weekly counts ${counts.join(', ')}` };
   },
   highlights: (slot, lib) => where(slot, lib),

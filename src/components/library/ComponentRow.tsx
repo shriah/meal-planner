@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/tooltip'
 import { describeDays, describeMeals, readOwned, shortLink } from '@/rules'
 import { ComponentForm } from './ComponentForm'
-import { dishPart, linkNames, useLibraryLookup } from './LibraryLookup'
+import { linkNames, useLibraryLookup } from './LibraryLookup'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip'
 import { linkKey } from './links/LinkList'
 import type { ComponentRecord } from '@/types/component'
@@ -47,7 +47,7 @@ export function ComponentRow({
       return value ? [{ key: `${group.id}-${valueId}`, text: value.name, first: i === 0 }] : []
     }))
   // The dish's part; for a dish stored without one, known once the parts have loaded.
-  const partId = dishPart(lookup, component)
+  const partId = component.part_id
   // Compatible bases (curry, subzi), clashing curry types (extra) and specific days live in rules the
   // component owns; without them it goes with anything, on any day.
   const ownedRules = useMemo(() => lookup.rules.filter((r) => r.owner_component_id === component.id), [lookup.rules, component.id])

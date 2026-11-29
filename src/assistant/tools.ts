@@ -8,7 +8,6 @@ import { FREQUENCIES, type ComponentRecord } from '@/types/component';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { ToolDeclaration } from './gemini';
 import { MAX_LIST_ITEMS } from './limits';
-import { dishesWithParts } from '@/db/parts';
 import type { PartRecord } from '@/types/part';
 import { namesFor, searchLibrary, type AssistantData } from './retrieve';
 import type { AssistantEffect, DishDraft, ToolContext } from './types';
@@ -179,6 +178,10 @@ function leafFields(value: unknown, out = new Set<string>()): Set<string> {
   return out;
 }
 
+const OLD_TAG_FIELDS = ['dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags'] as const;
+/** Fields named after a dish's type, or its old category fields: a drafted rule names parts and categories instead. */
+const OLD_TYPE_FIELDS: readonly string[] = [...TYPE_FIELDS, 'base_category_id', 'extra_category_id', 'curry_category'];
+
 /**
  * Shared by simulate_with_rule and propose_rule: the spec must satisfy the template schema, not be one only a dish
  * owns, and name parts and categories rather than dish types or the old category fields.
@@ -198,7 +201,13 @@ function checkSpec(raw: unknown): { ok: true; spec: RuleSpec } | { ok: false; er
   if (OWNED_ONLY_TEMPLATES.includes(r.data.template)) {
     return { ok: false, error: `${r.data.template} is not a rule you can draft here; use links on propose_pairing (or propose_dish) for the dish that brings the side` };
   }
-  const old = [...leafFields(r.data.params)].filter((f) => (TYPE_FIELDS as readonly string[]).includes(f));
+  const fields = leafFields(r.data.params);
+  // Dishes no longer have the old tag fields; tags is what a drafted rule matches.
+  const oldTags = [...fields].filter((f) => (OLD_TAG_FIELDS as readonly string[]).includes(f));
+  if (oldTags.length) {
+    return { ok: false, error: `${oldTags.join(', ')} cannot be drafted; use the tags field instead: { field: "tags", op: "has", value: "<group id>:<value id>" } with ids from summary.tagGroups in the context` };
+  }
+  const old = [...fields].filter((f) => OLD_TYPE_FIELDS.includes(f));
   if (old.length) {
     return { ok: false, error: `${old.join(', ')} cannot be drafted; use part and category ids from summary.parts in the context (fields part and category)` };
   }
@@ -209,8 +218,7 @@ const knownIds = ({ library, categories, parts, tagGroups }: AssistantData): Kno
   components: new Set(library.map((c) => c.id)),
   categories: new Set(categories.map((c) => c.id)),
   parts: new Set(parts.map((p) => p.id)),
-  // A dish saved without a part has the part planning gives it.
-  partOf: partsOfDishes(dishesWithParts(library, parts)),
+  partOf: partsOfDishes(library),
   tags: tagIdsOf(tagGroups),
 });
 
@@ -374,7 +382,7 @@ function draftLinks(
   const parts = mealParts(data);
   const first = parts[0]?.id;
   const capped = singleParts(parts, data.rules);
-  const placed = dishesWithParts(data.library, data.parts);
+  const placed = data.library;
   const links: DraftedLink[] = [];
   const servedWith: string[] = [];
   const add = (link: DraftedLink) => {
@@ -462,7 +470,7 @@ function knownOnly(plan: WeeklyPlan, data: AssistantData): WeeklyPlan {
 function whyNot(dish: ComponentRecord, day: DayOfWeek, meal: Meal, plan: WeeklyPlan, data: AssistantData) {
   const ref = { id: dish.id, name: dish.name };
   const parts = mealParts(data);
-  const partId = dishesWithParts([dish], data.parts)[0].part_id;
+  const partId = dish.part_id;
   const own = parts.find((p) => p.id === partId);
   if (!own) return { dish: ref, blockedBy: [], note: `${dish.name} has no part, so the week cannot hold it.` };
   const part = own.name;
@@ -514,7 +522,7 @@ const HANDLERS: Record<string, Handler> = {
   search_dishes(args, { data }) {
     const a = parse(SearchArgs, args);
     if (!a.ok) return a;
-    const placed = dishesWithParts(searchLibrary(a.value.query, data), data.parts);
+    const placed = searchLibrary(a.value.query, data);
     const dishes = placed.map((c) => ({ id: c.id, name: c.name, part: data.parts.find((p) => p.id === c.part_id)?.name ?? '(no part)' }));
     return { ok: true, data: capped(dishes, 'dishes') };
   },
@@ -627,7 +635,7 @@ const HANDLERS: Record<string, Handler> = {
     if (!tags.ok) return tags;
 
     const key = normName(v.name);
-    const dup = dishesWithParts(data.library, data.parts).find((c) => c.part_id === part && normName(c.name) === key);
+    const dup = data.library.find((c) => c.part_id === part && normName(c.name) === key);
     if (dup) return { ok: false, error: `already in the library: ${dup.name} (${found.part.name}). Do not propose it again.` };
 
     const drafted = draftLinks(data, { part }, v.links ?? []);
@@ -668,7 +676,7 @@ const HANDLERS: Record<string, Handler> = {
     const firstRefusal = () => ({ ok: false as const, error: ownPartRefusal(parts[0], first) });
     // A dish of the first part is never served with that part, so look first among the other parts' dishes: a dish
     // there that shares its name with one of the first part is not ambiguous.
-    const placed = dishesWithParts(data.library, data.parts);
+    const placed = data.library;
     const others = placed.filter((c) => c.part_id !== first);
     // An exact first-part name is that dish, not one of another part whose name merely contains it ("Idli" is not "Idli podi").
     const exactly = (c: ComponentRecord) => typeof v.dish === 'string' && normName(c.name) === normName(v.dish);

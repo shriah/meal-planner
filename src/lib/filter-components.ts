@@ -1,15 +1,15 @@
-import type { ComponentRecord, DietaryTag, RegionalTag } from '@/types/component'
+import type { ComponentRecord } from '@/types/component'
 
+/** Dishes whose name contains `searchText` and that carry every active value: `active` is value ids by tag group id. */
 export function filterComponents(
   components: ComponentRecord[],
   searchText: string,
-  activeDietaryTags: DietaryTag[],
-  activeRegionalTags: RegionalTag[],
+  active: Readonly<Record<number, readonly number[]>>,
 ): ComponentRecord[] {
+  const wanted = Object.entries(active).filter(([, values]) => values.length > 0)
   return components.filter(c => {
     const nameMatch = searchText === '' || c.name.toLowerCase().includes(searchText.toLowerCase())
-    const dietaryMatch = activeDietaryTags.every(tag => c.dietary_tags.includes(tag))
-    const regionalMatch = activeRegionalTags.every(tag => c.regional_tags.includes(tag))
-    return nameMatch && dietaryMatch && regionalMatch
+    const tagMatch = wanted.every(([group, values]) => values.every(v => c.tags?.[Number(group)]?.includes(v)))
+    return nameMatch && tagMatch
   })
 }

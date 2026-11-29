@@ -162,15 +162,37 @@ describe('TagGroupsManager', () => {
     expect((await db.components.toArray())[0].tags?.[id]).toBeUndefined();
   });
 
-  it('cannot delete the built-in groups, giving the reason', async () => {
-    render(<TagGroupsManager />);
-    const sheet = await open();
-    for (const name of ['Dietary', 'Protein', 'Region', 'Occasion']) {
-      const button = section(sheet, name).getByRole('button', { name: `Delete ${name}` });
-      expect(button).toBeDisabled();
-      expect(button).toHaveAttribute('title', `${name} is built in and can't be deleted yet`);
-    }
-  });
+  // Under the shared lookup, opened before it has loaded and after (as the library page opens it).
+  function OpenWhenLoaded() {
+    return useLibraryLookup().loaded ? <TagGroupsManager /> : null;
+  }
+  const loadOrders = [
+    ['before the library lookup has loaded', () => <LibraryLookupProvider><TagGroupsManager /></LibraryLookupProvider>],
+    ['after the library lookup has loaded', () => <LibraryLookupProvider><OpenWhenLoaded /></LibraryLookupProvider>],
+  ] as const;
+
+  for (const [order, ui] of loadOrders) {
+    it(`deletes a starting group like any other, asking first when dishes hold it, opened ${order}`, async () => {
+      const groups = await getTagGroups();
+      const dietary = groups.find((g) => g.name === 'Dietary')!;
+      const protein = groups.find((g) => g.name === 'Protein')!;
+      await dish('Dal', { [dietary.id]: [1], [protein.id]: [2] });
+      render(ui());
+      await screen.findByRole('button', { name: 'Manage Tag Groups' });
+      const sheet = await open();
+
+      for (const name of ['Dietary', 'Protein', 'Region', 'Occasion']) {
+        const button = section(sheet, name).getByRole('button', { name: `Delete ${name}` });
+        expect(button).toBeEnabled();
+        expect(button).not.toHaveAttribute('title');
+      }
+      await userEvent.click(section(sheet, 'Dietary').getByRole('button', { name: 'Delete Dietary' }));
+      expect(sheet.getByText(/Remove from 1 dish\?/)).toBeInTheDocument();
+      await userEvent.click(sheet.getByRole('button', { name: 'Remove Dietary' }));
+      await waitFor(async () => expect((await getTagGroups()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']));
+      expect((await db.components.toArray())[0].tags).toEqual({ [protein.id]: [2] });
+    });
+  }
 
   describe('both load orders: opened and closed without edits, nothing is written', () => {
     const spyAll = () =>

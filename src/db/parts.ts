@@ -1,4 +1,4 @@
-import { BUILT_IN_BASE_CATEGORY_NAMES, BUILT_IN_EXTRA_CATEGORY_NAMES, type CategoryRecord } from '@/types/category';
+import type { CategoryRecord } from '@/types/category';
 import {
   CURRY_CATEGORIES,
   DIETARY_TAGS,
@@ -6,36 +6,32 @@ import {
   PROTEIN_TAGS,
   REGIONAL_TAGS,
   type ComponentRecord,
-  type ComponentType,
   type CurryCategory,
 } from '@/types/component';
-import type { PartRecord } from '@/types/part';
+import type { ConvertedPartKey, PartRecord } from '@/types/part';
+import { OLD_DISH_KEYS, type OldDish } from './old-dish';
+import { typePartIds } from '@/rules/legacy-parts';
 import type { ConvertedTagGroupKey, TagGroupRecord } from '@/types/tags';
 
 /** Today's four component types as parts, in meal order. */
-export const CONVERTED_PARTS: Record<ComponentType, Pick<PartRecord, 'name' | 'position' | 'varied'>> = {
+export const CONVERTED_PARTS: Record<ConvertedPartKey, Pick<PartRecord, 'name' | 'position' | 'varied'>> = {
   base: { name: 'Base', position: 0, varied: true },
   curry: { name: 'Curry', position: 1, varied: true },
   subzi: { name: 'Subzi', position: 2, varied: true },
   extra: { name: 'Extras', position: 3, varied: false },
 };
 
-export type LegacyParts = Record<ComponentType, number>;
+export type LegacyParts = Record<ConvertedPartKey, number>;
 
-/** The part id of each component type, matched by `legacy` (never by name). Throws when one is missing. */
+/**
+ * The part id of each component type, matched by `legacy` (never by name). Throws when one is missing, so it is only
+ * for a library known to hold all four: the seed, the rule-case library and tests. Live code uses `typePartIds`.
+ */
 export function legacyPartIds(parts: readonly Pick<PartRecord, 'id' | 'legacy'>[]): LegacyParts {
-  const idOf = (type: ComponentType): number => {
-    const { name } = CONVERTED_PARTS[type];
-    const part = parts.find((p) => p.legacy === type);
-    if (!part) throw new Error(`no "${name}" part`);
-    return part.id;
-  };
-  return { base: idOf('base'), curry: idOf('curry'), subzi: idOf('subzi'), extra: idOf('extra') };
-}
-
-/** Whether every converted part (one per legacy component type) is among `parts`. */
-export function hasConvertedParts(parts: readonly Pick<PartRecord, 'legacy'>[]): boolean {
-  return (Object.keys(CONVERTED_PARTS) as ComponentType[]).every((t) => parts.some((p) => p.legacy === t));
+  const ids = typePartIds(parts);
+  if (ids) return ids;
+  const missing = (Object.keys(CONVERTED_PARTS) as ConvertedPartKey[]).find((t) => !parts.some((p) => p.legacy === t))!;
+  throw new Error(`no "${CONVERTED_PARTS[missing].name}" part`);
 }
 
 /** Whether a part's categories are curry types: some, and all of the curry kind (what a converted Curry part holds). */
@@ -43,25 +39,8 @@ export function areCurryTypes(categories: readonly Pick<CategoryRecord, 'kind'>[
   return categories.length > 0 && categories.every((c) => c.kind === 'curry');
 }
 
-/** A dish whose part is known. */
-export type DishWithPart = ComponentRecord & { part_id: number };
-
-/**
- * The dish with a part: its own `part_id`, or, for a dish saved by a path that gave it none, its type's part. Every
- * dish without a part has a type (a part with no type is only ever given by a part id).
- */
-export const withPart = <C extends ComponentRecord>(c: C, legacy: LegacyParts): C & { part_id: number } =>
-  ({ ...c, part_id: c.part_id ?? legacy[c.componentType as ComponentType] });
-
-/**
- * The dishes with a missing part filled by type, as planning fills them (`withPart`), so a view that reads dishes' parts
- * treats a dish saved without one as the planner does. Unchanged while the converted parts are not all there (not yet loaded).
- */
-export function dishesWithParts<C extends ComponentRecord>(dishes: readonly C[], parts: readonly Pick<PartRecord, 'id' | 'legacy'>[] | undefined): C[] {
-  if (!parts || !hasConvertedParts(parts)) return [...dishes];
-  const legacy = legacyPartIds(parts);
-  return dishes.map((c) => withPart(c, legacy));
-}
+/** An old dish with the part, category and tags `convertDish` gave it. */
+export type ConvertedDish = OldDish & { part_id: number; tags: Record<number, number[]> };
 
 type ConvertedTagGroup = Pick<TagGroupRecord, 'name' | 'position' | 'multiple'> & { values: readonly string[] };
 
@@ -76,7 +55,7 @@ export const CONVERTED_TAG_GROUPS: Record<ConvertedTagGroupKey, ConvertedTagGrou
 export const CONVERTED_TAG_GROUP_KEYS = Object.keys(CONVERTED_TAG_GROUPS) as ConvertedTagGroupKey[];
 
 export interface ConvertLookup {
-  parts: Record<ComponentType, number>;
+  parts: Record<ConvertedPartKey, number>;
   /** Curry-part category id by stored curry type. */
   curryCategory: Map<CurryCategory, number>;
   /** Ids of categories that exist; an old category reference outside this set is dropped. */
@@ -85,7 +64,7 @@ export interface ConvertLookup {
 }
 
 export interface ConvertIds {
-  parts: Record<ComponentType, number>;
+  parts: Record<ConvertedPartKey, number>;
   tagGroups: Record<ConvertedTagGroupKey, number>;
 }
 
@@ -94,7 +73,7 @@ export function convertedValueIds(key: ConvertedTagGroupKey): Map<string, number
   return new Map(CONVERTED_TAG_GROUPS[key].values.map((name, i) => [name, i + 1]));
 }
 
-function oldCategoryId(c: ComponentRecord, lookup: ConvertLookup): number | undefined {
+function oldCategoryId(c: OldDish, lookup: ConvertLookup): number | undefined {
   switch (c.componentType) {
     case undefined: return c.category_id ?? undefined;
     case 'base': return c.base_category_id ?? undefined;
@@ -105,10 +84,11 @@ function oldCategoryId(c: ComponentRecord, lookup: ConvertLookup): number | unde
 }
 
 /**
- * Derives `part_id`, `category_id` and `tags` from the old fields. Pure; the old fields are kept.
- * `category_id` is left absent (never null) when the dish has no category or its reference is unknown.
+ * Derives `part_id`, `category_id` and `tags` from the old fields. Pure; the old fields are kept (the upgrades v21 to
+ * v27 read them; `storedDish` leaves them out). `category_id` is left absent (never null) when the dish has no
+ * category or its reference is unknown.
  */
-export function convertDish(c: ComponentRecord, lookup: ConvertLookup): DishWithPart {
+export function convertDish(c: OldDish, lookup: ConvertLookup): ConvertedDish {
   const rest = { ...c };
   delete rest.category_id;
   const categoryId = oldCategoryId(c, lookup);
@@ -135,9 +115,9 @@ export function convertDish(c: ComponentRecord, lookup: ConvertLookup): DishWith
  * categories have ids.
  */
 export function convertLibrary(
-  input: { categories: CategoryRecord[]; components: ComponentRecord[] },
+  input: { categories: CategoryRecord[]; components: OldDish[] },
   ids: ConvertIds,
-): { newCategories: Omit<CategoryRecord, 'id'>[]; categories: CategoryRecord[]; components: ComponentRecord[] } {
+): { newCategories: Omit<CategoryRecord, 'id'>[]; categories: CategoryRecord[]; components: ConvertedDish[] } {
   const partOfKind = { base: ids.parts.base, extra: ids.parts.extra, curry: ids.parts.curry };
   const categories = input.categories.map((c) => ({ ...c, part_id: c.kind ? partOfKind[c.kind] : c.part_id }));
   const used = new Set(input.components.flatMap((c) => (c.componentType === 'curry' && c.curry_category ? [c.curry_category] : [])));
@@ -159,53 +139,43 @@ export function convertLibrary(
   return { newCategories, categories, components: input.components.map((c) => convertDish(c, lookup)) };
 }
 
-/** The old fields `legacyFields` derives, in the order a dish lists them. */
-export const LEGACY_FIELDS = [
-  'componentType', 'base_category_id', 'base_type', 'extra_category_id', 'extra_category', 'curry_category',
-  'dietary_tags', 'protein_tag', 'regional_tags', 'occasion_tags',
-] as const satisfies readonly (keyof ComponentRecord)[];
-
-export type LegacyFields = Pick<ComponentRecord, (typeof LEGACY_FIELDS)[number]>;
-
-export interface LegacyContext {
-  parts: readonly Pick<PartRecord, 'id' | 'legacy'>[];
-  categories: readonly Pick<CategoryRecord, 'id' | 'name' | 'part_id' | 'kind'>[];
-  tagGroups: readonly Pick<TagGroupRecord, 'id' | 'legacy'>[];
+/**
+ * A converted dish as stored since v28: its part, category and tags, without the old fields. A dish not yet stored
+ * (no id) stays without one, for the database to give it.
+ */
+export function storedDish(c: Omit<ConvertedDish, 'id'> & { id?: number }): ComponentRecord {
+  return {
+    ...(c.id !== undefined && { id: c.id }),
+    name: c.name,
+    part_id: c.part_id,
+    ...(c.category_id !== undefined && { category_id: c.category_id }),
+    tags: c.tags,
+    ...(c.frequency !== undefined && { frequency: c.frequency }),
+    ...(c.notes !== undefined && { notes: c.notes }),
+    created_at: c.created_at,
+  } as ComponentRecord;
 }
 
 /**
- * The old fields of a dish, derived from its part, category and tags (the inverse of `convertDish` on converted data).
- * Pure. Every field is present, `undefined` where it does not apply, so a diff against a stored row clears it:
- * - `componentType` is the part's `legacy`; absent for a part without one.
- * - the category fields come from `category_id` when the category's part is the base, extra or curry part
- *   (`curry_category` is the category's name, `base_type` and `extra_category` the built-in name it matches);
- * - the four tag arrays come from the converted tag groups (by `legacy`): value id k is the k-th entry of the old list;
- *   an id beyond the list is dropped.
+ * Upgrade v28's rows: each dish that still holds an old field, without them. A dish missing its part or tags gets
+ * them from its old fields first (as v25 did), and a dish still in its type's part with no `category_id` gets the
+ * category its old fields name; `part_id`, `category_id` and `tags` are only filled in, never overwritten. A dish that
+ * cannot be given a part or tags (no `lookup`, or a type that is not a converted part) is left out, so it stays exactly
+ * as it was; so is a dish that holds no old field. Every other field a row holds is kept. Pure: running it over its
+ * own output returns nothing to write.
  */
-export function legacyFields(dish: Pick<ComponentRecord, 'part_id' | 'category_id' | 'tags'>, ctx: LegacyContext): LegacyFields {
-  const componentType = ctx.parts.find((p) => p.id === dish.part_id)?.legacy;
-  const category = dish.category_id == null ? undefined : ctx.categories.find((c) => c.id === dish.category_id);
-  // A category not yet given a part (unconverted) is read by its kind.
-  const categoryKind = category && (category.part_id === undefined ? category.kind : ctx.parts.find((p) => p.id === category.part_id)?.legacy);
-  const of = (kind: ComponentType) => (categoryKind === kind ? category : undefined);
-  const values = (key: ConvertedTagGroupKey): string[] => {
-    const group = ctx.tagGroups.find((g) => g.legacy === key);
-    const list = CONVERTED_TAG_GROUPS[key].values;
-    return ((group && dish.tags?.[group.id]) ?? []).flatMap((id) => list[id - 1] ?? []);
-  };
-  const base = of('base');
-  const extra = of('extra');
-  const curry = of('curry')?.name;
-  return {
-    componentType,
-    base_category_id: base?.id,
-    base_type: BUILT_IN_BASE_CATEGORY_NAMES.find((n) => n === base?.name),
-    extra_category_id: extra?.id,
-    extra_category: BUILT_IN_EXTRA_CATEGORY_NAMES.find((n) => n === extra?.name),
-    curry_category: CURRY_CATEGORIES.find((n) => n === curry),
-    dietary_tags: values('dietary') as ComponentRecord['dietary_tags'],
-    protein_tag: values('protein')[0] as ComponentRecord['protein_tag'],
-    regional_tags: values('regional') as ComponentRecord['regional_tags'],
-    occasion_tags: values('occasion') as ComponentRecord['occasion_tags'],
-  };
+export function withoutOldFields(rows: readonly OldDish[], lookup: ConvertLookup | undefined): Record<string, unknown>[] {
+  return rows.flatMap((c) => {
+    if (!OLD_DISH_KEYS.some((k) => k in c)) return [];
+    const converted = lookup && c.componentType !== undefined && c.componentType in lookup.parts ? convertDish(c, lookup) : undefined;
+    const part_id = c.part_id ?? converted?.part_id;
+    const tags = c.tags ?? converted?.tags;
+    if (part_id == null || tags == null) return [];
+    // A category the old fields name is the dish's only while it is still in its type's part.
+    const category = c.category_id === undefined && converted?.category_id !== undefined && converted.part_id === part_id
+      ? { category_id: converted.category_id } : {};
+    const kept: Record<string, unknown> = { ...c, part_id, ...category, tags };
+    for (const k of OLD_DISH_KEYS) delete kept[k];
+    return [kept];
+  });
 }

@@ -1,13 +1,7 @@
+/** A saved meal: the dishes it holds, by part id (a part with no dish has no key). */
 export interface MealRecord {
   id: number;
   name?: string;
-  base_id: number;
-  curry_id?: number;
-  subzi_id?: number;
+  parts: Record<number, number[]>;
   created_at: string;
-}
-
-export interface MealExtraRecord {
-  meal_id: number;
-  component_id: number;
 }

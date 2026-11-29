@@ -6,7 +6,7 @@ import type { CaseResult } from './types';
 
 const week = () =>
   DAYS.flatMap((day) => MEALS.map((meal_slot) => ({
-    slot: { day, meal_slot, extra_ids: [] as number[] },
+    slot: { day, meal_slot, parts: { 1: [1] } },
     text: 'Pongal',
     highlight: day === 'monday' && meal_slot === 'breakfast',
   })));

@@ -3,7 +3,6 @@ import { buildModel, DAYS, emptyPlan, is, oneOf, score, slotIndex, type Componen
 import { capRules, defaultKeyForName, defaultRules, legacyOccasionDays } from './defaults';
 import { compileRules, partsOfDishes } from './record';
 import { RuleSpecSchema } from './templates';
-import type { ComponentType } from '@/types/component';
 import { TEST_RULE_PARTS } from './test-parts';
 
 const WEEKEND: Day[] = ['saturday', 'sunday'];
@@ -39,8 +38,8 @@ describe('default rules', () => {
   });
 
   it('enforce the per-meal extras limit', () => {
-    const mk = (id: number, componentType: ComponentType): ComponentLike =>
-      ({ id, name: `#${id}`, componentType, part_id: TEST_RULE_PARTS.legacy[componentType], dietary_tags: [], regional_tags: [], occasion_tags: [] });
+    const mk = (id: number, type: keyof typeof TEST_RULE_PARTS.legacy): ComponentLike =>
+      ({ id, name: `#${id}`, part_id: TEST_RULE_PARTS.legacy[type], tags: {} });
     const library = [mk(1, 'base'), mk(2, 'extra'), mk(3, 'extra'), mk(4, 'extra')];
     const rules = defaultRules(PARTS, { breakfast: 2, lunch: 3, dinner: 2 }).map((r, i) => ({ ...r, id: i + 1, enabled: true, created_at: '' }));
     const { constraints } = compileRules(rules, { components: new Set([1, 2, 3, 4]), categories: new Set(), parts: new Set([1, 2, 3, 4]), partOf: partsOfDishes(library) }, TEST_RULE_PARTS);

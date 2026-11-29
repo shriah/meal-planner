@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MealPickerSheet } from './MealPickerSheet'
 import { ShareLibraryLookup, type LibraryLookup } from '@/components/library/LibraryLookup'
 import type { ComponentRecord } from '@/types/component'
@@ -125,11 +125,29 @@ describe('MealPickerSheet', () => {
     expect(screen.getByPlaceholderText(/search/i)).toBeTruthy()
   })
 
-  it('renders dietary and regional tag filter chips', () => {
+  it('renders a filter chip for every value of every tag group, once the groups have loaded', () => {
+    const { rerender } = renderPicker({}, LOADING)
+    expect(screen.queryByRole('group', { name: 'Diet' })).toBeNull()
+    rerender(
+      <ShareLibraryLookup value={LOADED}>
+        <MealPickerSheet {...defaultProps} />
+      </ShareLibraryLookup>,
+    )
+    const diet = within(screen.getByRole('group', { name: 'Diet' }))
+    expect(diet.getByRole('button', { name: 'Veg' })).toBeTruthy()
+    expect(diet.getByRole('button', { name: 'Non-veg' })).toBeTruthy()
+    expect(within(screen.getByRole('group', { name: 'Region' })).getByRole('button', { name: 'South' })).toBeTruthy()
+  })
+
+  it('filters by the tag values chosen, by group and value id, and clears them on a pick', () => {
     renderPicker()
-    expect(screen.getAllByText('veg').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('non-veg').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('south-indian').length).toBeGreaterThanOrEqual(1)
+    mockFilterComponents.mockClear()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Diet' })).getByRole('button', { name: 'Veg' }))
+    expect(mockFilterComponents).toHaveBeenLastCalledWith(curries, '', { 7: [1] })
+    fireEvent.click(within(screen.getByRole('group', { name: 'Region' })).getByRole('button', { name: 'South' }))
+    expect(mockFilterComponents).toHaveBeenLastCalledWith(curries, '', { 7: [1], 8: [3] })
+    fireEvent.click(within(screen.getByRole('group', { name: 'Diet' })).getByRole('button', { name: 'Veg' }))
+    expect(mockFilterComponents).toHaveBeenLastCalledWith(curries, '', { 7: [], 8: [3] })
   })
 
   it('swaps the picked dish in place of the one it replaces, and closes', () => {

@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import { db, type RuleRecord } from '@/db/client';
 import { is, type Matcher, type Meal } from '@/planner';
 import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/rules';
-import type { ComponentRecord } from '@/types/component';
+import type { OldDish } from '@/db/old-dish';
 import type { CategoryKind } from '@/types/category';
-import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, legacyPartIds } from '@/db/parts';
+import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, storedDish } from '@/db/parts';
 import { ensurePartsAndTagGroups, loadConvertLookup } from '@/db/parts-store';
 
 type SeedData = typeof import('@/db/seed-data');
@@ -40,10 +40,13 @@ export function runSeed(): Promise<void> {
 }
 
 async function seed(data: SeedData): Promise<void> {
-  // Every library has its parts, seeded or not: planning reads them without writing.
-  await ensurePartsAndTagGroups();
+  // A new library gets its starting parts and tag groups; planning reads them without writing.
+  const { parts: storedParts } = await ensurePartsAndTagGroups();
   const count = await db.components.count();
   if (count > 0) return; // Already seeded
+  // The seed is written over the four starting parts and tag groups; a library that deleted one is not seeded.
+  const starting = await loadConvertLookup();
+  if (!starting) return;
 
   const {
     materializePooriSeed,
@@ -51,10 +54,8 @@ async function seed(data: SeedData): Promise<void> {
     resolveSeededCurryCompatibilityIds,
     seededDays,
   } = data;
-  const { parts: storedParts, tagGroups: storedGroups } = await ensurePartsAndTagGroups();
-  const parts = legacyPartIds(storedParts);
-  const groupOf = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => storedGroups.find((g) => g.legacy === k)!;
-  const tagGroupIds = Object.fromEntries(CONVERTED_TAG_GROUP_KEYS.map((k) => [k, groupOf(k).id])) as Record<(typeof CONVERTED_TAG_GROUP_KEYS)[number], number>;
+  const parts = starting.parts;
+  const tagGroupIds = Object.fromEntries(CONVERTED_TAG_GROUP_KEYS.map((k) => [k, starting.tagGroups[k].id])) as Record<(typeof CONVERTED_TAG_GROUP_KEYS)[number], number>;
 
   const categoryLookup = await ensureSeedCategories(data, { base: parts.base, extra: parts.extra });
   const seededPoori = materializePooriSeed(categoryLookup);
@@ -63,20 +64,21 @@ async function seed(data: SeedData): Promise<void> {
   // Curry categories for the curry types the seeded curries use; one already stored is reused.
   const existing = await db.categories.toArray();
   const { newCategories } = convertLibrary(
-    { categories: existing, components: [seededPoori, ...seededRest] as ComponentRecord[] },
+    { categories: existing, components: [seededPoori, ...seededRest] as OldDish[] },
     { parts, tagGroups: tagGroupIds },
   );
   const stored = new Set(existing.filter((c) => c.kind === 'curry').map((c) => c.name));
   await db.categories.bulkAdd(newCategories.filter((c) => !stored.has(c.name)));
-  const lookup = await loadConvertLookup();
-  const pooriRecord = convertDish(seededPoori as ComponentRecord, lookup);
+  const lookup = (await loadConvertLookup())!;
+  // The seed data is written in the old terms: each dish is converted, then stored with its part, category and tags only.
+  const pooriRecord = convertDish(seededPoori as OldDish, lookup);
 
   // Insert Poori first to capture its auto-assigned ID
-  const pooriId = (await db.components.add(pooriRecord)) as number;
+  const pooriId = (await db.components.add(storedDish(pooriRecord))) as number;
 
   // Insert remaining components (everything except Poori)
-  const rest = seededRest.map((c) => convertDish(c as ComponentRecord, lookup));
-  const restIds = await db.components.bulkAdd(rest, { allKeys: true });
+  const rest = seededRest.map((c) => convertDish(c as OldDish, lookup));
+  const restIds = await db.components.bulkAdd(rest.map(storedDish), { allKeys: true });
 
   const now = new Date().toISOString();
   await db.rules.bulkAdd([...defaultRules(storedParts, { breakfast: 2, lunch: 3, dinner: 3 }), ...capRules(storedParts)].map((r) => ({ ...r, enabled: true, created_at: now })));

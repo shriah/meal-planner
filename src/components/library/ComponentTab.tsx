@@ -15,8 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { ComponentRow } from './ComponentRow'
 import { ComponentForm } from './ComponentForm'
-import { LibraryLookupProvider } from './LibraryLookup'
-import type { DietaryTag, RegionalTag } from '@/types/component'
+import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup'
 
 /** Dishes shown per page. */
 export const PAGE_SIZE = 25
@@ -29,10 +28,19 @@ interface ComponentTabProps {
   focusId?: number
 }
 
-export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
+export function ComponentTab(props: ComponentTabProps) {
+  return (
+    <LibraryLookupProvider>
+      <ComponentTabBody {...props} />
+    </LibraryLookupProvider>
+  )
+}
+
+function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
   const [searchText, setSearchText] = useState('')
-  const [activeDietaryTags, setActiveDietaryTags] = useState<DietaryTag[]>([])
-  const [activeRegionalTags, setActiveRegionalTags] = useState<RegionalTag[]>([])
+  // Active filter values by tag group id.
+  const [activeTags, setActiveTags] = useState<Record<number, number[]>>({})
+  const { tagGroups } = useLibraryLookup()
   const [activeMeal, setActiveMeal] = useState<Meal | null>(null)
   const [page, setPage] = useState(0)
   const [expandedId, setExpandedId] = useState<number | null>(focusId ?? null)
@@ -53,38 +61,27 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
   const rules = useLiveQuery(getRules, [], [])
 
   const filtered = useMemo(() => {
-    const byTags = filterComponents(components ?? [], searchText, activeDietaryTags, activeRegionalTags)
-    return isFirstPart && activeMeal ? byTags.filter(c => allowedMealsOf(c, rules).includes(activeMeal)) : byTags
-  }, [isFirstPart, components, rules, searchText, activeDietaryTags, activeRegionalTags, activeMeal])
+    const byTags = filterComponents(components ?? [], searchText, activeTags)
+    return isFirstPart && activeMeal ? byTags.filter(c => allowedMealsOf(c, rules, parts).includes(activeMeal)) : byTags
+  }, [isFirstPart, components, rules, parts, searchText, activeTags, activeMeal])
 
   const lastPage = Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1)
   const currentPage = Math.min(page, lastPage)
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE)
 
-  function toggleDietaryTag(tag: DietaryTag) {
+  function toggleTag(groupId: number, valueId: number) {
     setPage(0)
-    setActiveDietaryTags(prev =>
-      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag],
-    )
+    setActiveTags(prev => {
+      const values = prev[groupId] ?? []
+      return { ...prev, [groupId]: values.includes(valueId) ? values.filter(v => v !== valueId) : [...values, valueId] }
+    })
   }
 
-  function toggleRegionalTag(tag: RegionalTag) {
-    setPage(0)
-    setActiveRegionalTags(prev =>
-      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag],
-    )
-  }
-
-  // Determine which tags have any matching components in the filtered list
-  // (for disabled state — only consider the OTHER active filters, not the tag itself)
-  function dietaryTagHasMatches(tag: DietaryTag): boolean {
-    if (activeDietaryTags.includes(tag)) return true
-    return filterComponents(components ?? [], searchText, [...activeDietaryTags, tag], activeRegionalTags).length > 0
-  }
-
-  function regionalTagHasMatches(tag: RegionalTag): boolean {
-    if (activeRegionalTags.includes(tag)) return true
-    return filterComponents(components ?? [], searchText, activeDietaryTags, [...activeRegionalTags, tag]).length > 0
+  // A value is disabled when no dish would match with it added to the other active filters
+  // (it stays usable while active).
+  function tagHasMatches(groupId: number, valueId: number): boolean {
+    if (activeTags[groupId]?.includes(valueId)) return true
+    return filterComponents(components ?? [], searchText, { ...activeTags, [groupId]: [...(activeTags[groupId] ?? []), valueId] }).length > 0
   }
 
   const hasFocusedDish = focusId !== undefined && (components ?? []).some(c => c.id === focusId)
@@ -104,7 +101,6 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
   const noResults = !isEmpty && filtered.length === 0
 
   return (
-    <LibraryLookupProvider>
     <div className="mt-4 space-y-3">
       {/* Search input */}
       <Input
@@ -116,15 +112,7 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
       />
 
       {/* Tag filter chips */}
-      <TagFilter
-        dietary={activeDietaryTags}
-        regional={activeRegionalTags}
-        onToggleDietary={toggleDietaryTag}
-        onToggleRegional={toggleRegionalTag}
-        isDisabled={(kind, tag) => kind === 'dietary'
-          ? !dietaryTagHasMatches(tag as DietaryTag)
-          : !regionalTagHasMatches(tag as RegionalTag)}
-      />
+      <TagFilter groups={tagGroups} active={activeTags} onToggle={toggleTag} isDisabled={(g, v) => !tagHasMatches(g, v)} />
 
       {/* Meal filter (first part only): dishes that may be planned at the chosen meal */}
       {isFirstPart && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Meal">
@@ -214,6 +202,5 @@ export function ComponentTab({ partId, label, focusId }: ComponentTabProps) {
         </Button>
       </div>
     </div>
-    </LibraryLookupProvider>
   )
 }

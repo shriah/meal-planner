@@ -3,8 +3,6 @@
 import { describe, expect, it } from 'vitest';
 import { planWeek, type PartSlot, type PlannerPart } from '@/planner';
 import { compileRules } from '@/rules';
-import { legacyPartIds } from '@/db/parts';
-import { toLegacySlot, toWeekPartPins } from '@/services/legacy-slots';
 import { CASE_PARTS } from './library';
 import { ALL_CASES } from './cases';
 import { knownIds, libraryFor, recordsOf, rulePartsOf } from './run';
@@ -12,8 +10,31 @@ import { seededConstraints, seededLibrary } from './seeded-library';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const LONG = { timeout: 10 * 60 * 1000 };
+/**
+ * A meal in the shape the weeks were snapshotted in: one dish of the first three parts (Base, Curry, Subzi) and the
+ * dishes of the fourth (Extras), the parts taken in meal order. Throws when a meal does not fit that shape.
+ */
+function toLegacySlot(s: PartSlot, parts: readonly PlannerPart[]) {
+  const [base, curry, subzi, extra] = parts.map((p) => p.id);
+  const one = (partId: number, required: boolean): number | undefined => {
+    const ids = s.parts[partId] ?? [];
+    if (ids.length > 1) throw new Error(`a legacy slot holds one dish in part ${partId}, got ${ids.length}`);
+    if (required && ids.length === 0) throw new Error(`part ${partId} of ${s.day}-${s.meal_slot} is empty`);
+    return ids[0];
+  };
+  const curryId = one(curry, false);
+  const subziId = one(subzi, false);
+  return {
+    day: s.day,
+    meal_slot: s.meal_slot,
+    base_id: one(base, true) as number,
+    ...(curryId !== undefined ? { curry_id: curryId } : {}),
+    ...(subziId !== undefined ? { subzi_id: subziId } : {}),
+    extra_ids: [...(s.parts[extra] ?? [])],
+  };
+}
 // The weeks in today's stored shape, as they were snapshotted.
-const legacyWeek = (slots: PartSlot[], parts: readonly PlannerPart[]) => slots.map((s) => toLegacySlot(s, legacyPartIds(parts)));
+const legacyWeek = (slots: PartSlot[], parts: readonly PlannerPart[]) => slots.map((s) => toLegacySlot(s, parts));
 const CASE_IDS = ['when-curry-brings', 'when-curry-retried-after-polish', 'when-curry-lock-nudge', 'limit-ranks-a-links-dishes'];
 
 describe('repair: today\'s weeks', () => {
@@ -29,8 +50,7 @@ describe('repair: today\'s weeks', () => {
       if (!c) throw new Error(`no rule case ${id}`);
       const lib = libraryFor(c);
       const { constraints } = compileRules(recordsOf(c, c.rules(lib), c.given?.(lib) ?? []), knownIds(lib), rulePartsOf(lib));
-      const pins = c.pins && toWeekPartPins(c.pins, legacyPartIds(lib.parts));
-      return { id, weeks: SEEDS.map((seed) => legacyWeek(planWeek({ library: lib.dishes, parts: lib.parts, constraints }, { seed, pins, timeLimitMs: Infinity }).slots, lib.parts)) };
+      return { id, weeks: SEEDS.map((seed) => legacyWeek(planWeek({ library: lib.dishes, parts: lib.parts, constraints }, { seed, pins: c.pins, timeLimitMs: Infinity }).slots, lib.parts)) };
     });
     expect(weeks).toMatchSnapshot();
   });

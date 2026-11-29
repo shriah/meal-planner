@@ -1,19 +1,6 @@
-import {
-  BUILT_IN_BASE_CATEGORY_NAMES,
-  BUILT_IN_EXTRA_CATEGORY_NAMES,
-} from './category';
-
-// Transitional aliases kept for Wave 1 compatibility with still-unmigrated callers.
-export type BaseType = (typeof BUILT_IN_BASE_CATEGORY_NAMES)[number];
-export type ExtraCategory = (typeof BUILT_IN_EXTRA_CATEGORY_NAMES)[number];
-
-// Runtime vocabularies are the single source of truth; the planner validates against them.
-
-// Component type discriminator — DATA-01
-export const COMPONENT_TYPES = ['base', 'curry', 'subzi', 'extra'] as const;
-export type ComponentType = (typeof COMPONENT_TYPES)[number];
-
-// Tag vocabularies — DATA-05
+// The old dish vocabularies: values of the type, curry-type and tag fields dishes held before v28. Dishes no longer
+// have those fields (they hold a part, a category and tags); the lists stay because rules stored before then may still
+// name them (see `FIELDS` in the planner's matcher), and the one-time conversion reads them.
 export const DIETARY_TAGS = ['veg', 'non-veg', 'vegan', 'jain', 'eggetarian'] as const;
 export type DietaryTag = (typeof DIETARY_TAGS)[number];
 export const PROTEIN_TAGS = ['fish', 'chicken', 'mutton', 'egg', 'paneer', 'dal', 'none'] as const;
@@ -28,59 +15,20 @@ export type RegionalTag = (typeof REGIONAL_TAGS)[number];
 export const OCCASION_TAGS = ['fasting', 'festive'] as const;
 export type OccasionTag = (typeof OCCASION_TAGS)[number];
 
-// Shared base for all components
-interface BaseComponentFields {
-  id: number;
-  name: string;
-  componentType?: ComponentType;
-  dietary_tags: DietaryTag[];
-  protein_tag?: ProteinTag;
-  regional_tags: RegionalTag[];
-  occasion_tags: OccasionTag[];
-  notes?: string;
-  created_at: string;
-}
-
-// Discriminated union members
-export interface BaseRecord extends BaseComponentFields {
-  componentType: 'base';
-  base_category_id?: number | null;
-  base_type: BaseType;
-}
-
-export interface CurryRecord extends BaseComponentFields {
-  componentType: 'curry';
-  curry_category?: CurryCategory;
-}
-
-export interface SubziRecord extends BaseComponentFields {
-  componentType: 'subzi';
-}
-
-export interface ExtraRecord extends BaseComponentFields {
-  componentType: 'extra';
-  extra_category_id?: number | null;
-  extra_category: ExtraCategory;
-}
-
-export type MealComponent = BaseRecord | CurryRecord | SubziRecord | ExtraRecord;
-
 // Frequency preference: how often the planner should favour a component
 export const FREQUENCIES = ['frequent', 'normal', 'rare'] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
 
-// Flat record type for Dexie storage — all fields merged, type-specific fields optional
-export type ComponentRecord = BaseComponentFields & {
-  base_category_id?: number | null;
-  base_type?: BaseType;
-  curry_category?: CurryCategory;
-  extra_category_id?: number | null;
-  extra_category?: ExtraCategory;
-  frequency?: Frequency; // defaults to 'normal' in generator
-  // Stage 1 data, derived from the fields above (which stay the source of truth).
-  part_id?: number;
-  /** Category within the part. Absent when the dish has none or its old category reference points at a deleted category. */
+/** A dish as stored: the part it fills, its category within that part, and its tags. */
+export interface ComponentRecord {
+  id: number;
+  name: string;
+  part_id: number;
+  /** Category within the part. Absent (or null) when the dish has none. */
   category_id?: number | null;
   /** Tag group id -> value ids. */
-  tags?: Record<number, number[]>;
-};
+  tags: Record<number, number[]>;
+  frequency?: Frequency; // defaults to 'normal' in generator
+  notes?: string;
+  created_at: string;
+}

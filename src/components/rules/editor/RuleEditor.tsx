@@ -132,7 +132,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
     const v = params[field.key]
     switch (field.kind) {
       case 'match': {
-        const matches = previewMatches(v as Matcher, components)
+        const matches = previewMatches(v as Matcher, components, data.parts)
         return (
           <>
             <ConditionEditor label={field.label} value={v as Matcher} onChange={(m) => setParam(field.key, m)} data={data} />

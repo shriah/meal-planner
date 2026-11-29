@@ -1,22 +1,18 @@
 // Loads planning data from the database and generates a plan, off the main thread when possible.
 import { db } from '@/db/client';
-import { legacyPartIds, withPart } from '@/db/parts';
 import type { RuleRecord } from '@/rules';
 import { planFromData, type PlanningInput, type PlanningOptions, type PlanningOutcome, type PlanProblem } from './plan-generation';
 
 export async function loadPlanningInput(): Promise<PlanningInput> {
-  // Read-only (it runs inside live queries); `runSeed` makes sure the parts exist.
-  const [partRows, stored, categories, rules, tagGroups] = await Promise.all([
+  // Read-only (it runs inside live queries); `runSeed` gives a new library its parts. Any part may be missing.
+  const [partRows, library, categories, rules, tagGroups] = await Promise.all([
     db.parts.toArray(),
     db.components.toArray(),
     db.categories.toArray(),
     db.rules.toArray(),
     db.tag_groups.toArray(),
   ]);
-  // A dish saved by a path that did not give it a part is placed by its type.
   const parts = [...partRows].sort((a, b) => a.position - b.position);
-  const partOf = legacyPartIds(parts); // throws an Error naming a missing part
-  const library = stored.map((c) => withPart(c, partOf));
   return { library, categories, rules, parts, tagGroups };
 }
 

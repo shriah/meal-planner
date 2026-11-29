@@ -1,11 +1,7 @@
 // Local, no-LLM retrieval: picks the small slice of the user's data relevant to a chat message.
 import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
-import { convertedPartIds } from '@/rules/legacy-parts';
-import { dishesWithParts } from '@/db/parts';
 import type { PlanningInput } from '@/services/plan-generation';
-import {
-  CURRY_CATEGORIES, DIETARY_TAGS, OCCASION_TAGS, PROTEIN_TAGS, REGIONAL_TAGS, type ComponentRecord,
-} from '@/types/component';
+import type { ComponentRecord } from '@/types/component';
 import type { WeeklyPlan } from '@/types/plan';
 import type { TagGroupRecord } from '@/types/tags';
 import { MAX_LIST_ITEMS } from './limits';
@@ -21,8 +17,8 @@ export interface Slice {
   rules: { id: number; name: string; description: string; enabled: boolean; ownerComponentId?: number }[];
   summary: {
     categories: string[];
-    /** Every tag group in order with its values; `multiple` = a dish may carry several of its values. */
-    tagGroups: { name: string; multiple: boolean; values: string[] }[];
+    /** Every tag group in order with its values, by id and name (a `tags` leaf is `"<group id>:<value id>"`); `multiple` = a dish may carry several of its values. */
+    tagGroups: { id: number; name: string; multiple: boolean; values: { id: number; name: string }[] }[];
     /** Every part in meal order, with its categories (a Curry part's are its curry types): the ids rules name. */
     parts: { id: number; name: string; /** A meal holds one dish of it: an enabled "At most one … per meal" rule covers it. */ capped: boolean; categories: { id: number; name: string }[] }[];
     dishCount: number;
@@ -34,11 +30,10 @@ export interface Slice {
 
 const MIN_WORD = 3;
 const STOP_WORDS = new Set(['the', 'and', 'with', 'for', 'why', 'not', 'any', 'can', 'are', 'does', 'how']);
-const TAG_VOCABULARY: readonly string[] = [
-  ...new Set([...DIETARY_TAGS, ...PROTEIN_TAGS, ...CURRY_CATEGORIES, ...REGIONAL_TAGS, ...OCCASION_TAGS]),
-].filter((t) => t !== 'none');
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+/** A tag value that says "no tag" and so is not a word to look for. */
+const isNone = (name: string) => norm(name) === 'none';
 // Letters, combining marks (Devanagari and Tamil vowel signs) and digits in any script.
 const words = (s: string) => norm(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -54,17 +49,16 @@ function matchLibrary(message: string, data: AssistantData) {
   const messageWords = new Set(words(message).filter((w) => w.length >= MIN_WORD && !STOP_WORDS.has(w)));
 
   const categoryIds = new Set(userCategories(data).filter((c) => contains(text, norm(c.name))).map((c) => c.id));
-  const tags = TAG_VOCABULARY.filter((t) => contains(text, t));
+  // Tag values by group: a dish's own tags are looked up by value name, so values the user made are found too.
+  const namedInText = new Set(data.tagGroups.flatMap((g) => g.values.filter((v) => !isNone(v.name) && contains(text, norm(v.name))).map((v) => `${g.id}:${v.id}`)));
 
   // 3 = whole name, 2 = a word of the name, 1 = tag or category. Higher scores are kept first when capped.
   const score = (c: ComponentRecord): number => {
     const name = norm(c.name);
     if (contains(text, name)) return 3;
     if (words(name).some((w) => messageWords.has(w))) return 2;
-    const own = [...c.dietary_tags, c.protein_tag, c.curry_category, ...c.regional_tags, ...c.occasion_tags];
-    if (tags.some((t) => own.includes(t as never))) return 1;
-    const cats = [c.category_id, c.base_category_id, c.extra_category_id];
-    return cats.some((cat) => cat != null && categoryIds.has(cat)) ? 1 : 0;
+    if (data.tagGroups.some((g) => (c.tags?.[g.id] ?? []).some((v) => namedInText.has(`${g.id}:${v}`)))) return 1;
+    return c.category_id != null && categoryIds.has(c.category_id) ? 1 : 0;
   };
   const matched = data.library
     .map((c) => ({ c, s: score(c) }))
@@ -89,8 +83,8 @@ const partName = (data: AssistantData, partId: number | undefined): string =>
 
 function partsSummary(data: AssistantData): Slice['summary']['parts'] {
   const sorted = [...data.parts].sort((a, b) => a.position - b.position);
-  const legacy = convertedPartIds(sorted);
-  const capped = cappedParts(data.rules, { list: sorted, ...(legacy && { legacy }) });
+  // Every stored cap names its part (v24 rewrote the ones that named a type).
+  const capped = cappedParts(data.rules, { list: sorted });
   return sorted
     .map((p) => ({
       id: p.id,
@@ -120,7 +114,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     .filter((x) => x.k >= 0)
     .sort((a, b) => a.k - b.k);
 
-  const dishes = dishesWithParts(matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => c), data.parts).map((c) => ({ id: c.id, name: c.name, part: partName(data, c.part_id) }));
+  const dishes = matched.slice(0, MAX_LIST_ITEMS).map(({ c }) => c).map((c) => ({ id: c.id, name: c.name, part: partName(data, c.part_id) }));
   const rules = matchedRules.slice(0, MAX_LIST_ITEMS).map(({ r }) => {
     const parsed = parseSpec(r.spec);
     return {
@@ -138,7 +132,7 @@ export function buildSlice(message: string, data: AssistantData): Slice {
     summary: {
       categories: userCategories(data).map((c) => c.name),
       parts: partsSummary(data),
-      tagGroups: [...data.tagGroups].sort((a, b) => a.position - b.position).map((g) => ({ name: g.name, multiple: g.multiple, values: g.values.map((v) => v.name) })),
+      tagGroups: [...data.tagGroups].sort((a, b) => a.position - b.position).map((g) => ({ id: g.id, name: g.name, multiple: g.multiple, values: g.values.map((v) => ({ id: v.id, name: v.name })) })),
       dishCount: data.library.length,
       ruleCount: data.rules.length,
       templates: HAND_TEMPLATE_IDS,

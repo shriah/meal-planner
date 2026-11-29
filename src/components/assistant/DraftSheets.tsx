@@ -5,7 +5,6 @@ import type { AssistantEffect } from '@/assistant/types'
 import { db } from '@/db/client'
 import type { DishLink, Draft } from '@/rules'
 import { ComponentForm } from '@/components/library/ComponentForm'
-import { dishPart, useLibraryLookup } from '@/components/library/LibraryLookup'
 import { RuleEditor } from '@/components/rules/editor/RuleEditor'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 
@@ -20,9 +19,7 @@ export type Review =
 function PairingForm({ dishId, links, onClose }: { dishId: number; links: DishLink[]; onClose: () => void }) {
   // null while loading; undefined once the dish turns out to be gone.
   const component = useLiveQuery(() => db.components.get(dishId), [dishId], null)
-  const lookup = useLibraryLookup()
-  // The dish's part: its own, or for a dish stored without one, the converted part of its type once the parts load.
-  const partId = component ? dishPart(lookup, component) : undefined
+  const partId = component?.part_id
   if (component === null) return null
   if (!component) return <p className="text-sm text-muted-foreground">This dish is no longer in the library.</p>
   if (partId === undefined) return null

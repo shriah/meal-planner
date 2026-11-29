@@ -5,8 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { getAllComponents, getRules } from '@/services/food-db'
 import { getAllCategories, getCategoriesByKind } from '@/services/category-db'
 import { getParts, getTagGroups } from '@/services/parts-db'
-import { cappedParts, libraryNames, type Names, type RuleRecord } from '@/rules'
-import { hasConvertedParts, legacyPartIds } from '@/db/parts'
+import { cappedParts, libraryNames, rulePartsOf, type Names, type RuleRecord } from '@/rules'
 import type { ComponentRecord } from '@/types/component'
 import type { CategoryRecord } from '@/types/category'
 import type { PartRecord } from '@/types/part'
@@ -73,17 +72,10 @@ export function linkNames(lookup: LibraryLookup): Names {
   return libraryNames({ dishes: lookup.dishes, categories: lookup.categories, parts: lookup.parts, tagGroups: lookup.tagGroups })
 }
 
-/** The part a dish is in: its own `part_id`, or for a dish saved without one, the converted part of its type. */
-export function dishPart(lookup: Pick<LibraryLookup, 'parts'>, dish: Pick<ComponentRecord, 'part_id' | 'componentType'>): number | undefined {
-  if (dish.part_id !== undefined) return dish.part_id
-  // Only a converted part has a legacy type; a dish with neither a part nor a type has no part.
-  return dish.componentType === undefined ? undefined : lookup.parts.find((p) => p.legacy === dish.componentType)?.id
-}
-
 /**
  * The parts the stored rules cap at one dish per meal (on a converted library, the Curry and Subzi caps), read from the
  * lookup's parts and rules as the planner reads them. A dish is offered links to its own part only where two may meet.
  */
 export function cappedOf(lookup: Pick<LibraryLookup, 'parts' | 'rules'>): Set<number> {
-  return cappedParts(lookup.rules, { list: lookup.parts, ...(hasConvertedParts(lookup.parts) && { legacy: legacyPartIds(lookup.parts) }) })
+  return cappedParts(lookup.rules, rulePartsOf(lookup.parts))
 }

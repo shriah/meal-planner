@@ -4,9 +4,11 @@
 // dish of a higher part becomes a dish added when that dish is in the meal. Pure; nothing here reads the database.
 import { isLeaf, type Matcher, type PlannerPart } from '@/planner';
 import { defaultRules, RuleSpecSchema, type RuleSpecInput } from '@/rules';
-import type { ComponentType, CurryCategory } from '@/types/component';
+import type { CurryCategory } from '@/types/component';
+import type { ConvertedPartKey as ComponentType } from '@/types/part';
 import { defaultRules as legacyDefaultRules } from './legacy-rules';
-import type { LegacyParts } from './parts';
+import { convertedValueIds, type LegacyParts } from './parts';
+import type { ConvertedTagGroupKey } from '@/types/tags';
 
 export interface ConvertRulesContext {
   /** The part id of each converted type. */
@@ -178,4 +180,71 @@ export function curryTypesNamed(spec: unknown): CurryCategory[] {
   };
   walk(spec);
   return [...out];
+}
+
+// ─── Upgrade v27: the four tag-array fields become `tags` ─────────────────────────────────────────────────────────────
+
+/** The id of each converted tag group (found by its `legacy` marker); a group the library lost is absent. */
+export type TagGroupIds = Partial<Record<ConvertedTagGroupKey, number>>;
+
+const TAG_FIELDS: Record<string, ConvertedTagGroupKey> = {
+  dietary_tags: 'dietary', protein_tag: 'protein', regional_tags: 'regional', occasion_tags: 'occasion',
+};
+
+/** `"<group id>:<value id>"` for an old value name: value id k is the k-th entry of the old list, (`convertedValueIds`). */
+function tagOf(key: ConvertedTagGroupKey, name: unknown, groups: TagGroupIds): string {
+  const group = groups[key];
+  if (group === undefined) throw new Error(`the ${key} tag group no longer exists, so "${String(name)}" cannot be matched`);
+  const id = typeof name === 'string' ? convertedValueIds(key).get(name) : undefined;
+  if (id === undefined) throw new Error(`"${String(name)}" is not one of the old ${key} values`);
+  return `${group}:${id}`;
+}
+
+/**
+ * An old tag leaf as the same test over `tags`. A set field keeps its operator (has, hasAny, hasAll); the protein
+ * enum maps eq to has, in to hasAny and neq to "not has" (a dish with no protein is not equal to a value, and does not
+ * have its tag). Every leaf names values of one old group, so it names values of one tag group.
+ */
+function tagLeaf(l: { field: string; op: string; value: unknown }, groups: TagGroupIds): Matcher {
+  const key = TAG_FIELDS[l.field];
+  const one = (v: unknown) => tagOf(key, v, groups);
+  const many = (v: unknown) => (Array.isArray(v) ? v.map(one) : (() => { throw new Error(`"${l.op}" needs a list`); })());
+  switch (l.op) {
+    case 'has': return { field: 'tags', op: 'has', value: one(l.value) } as Matcher;
+    case 'hasAny': case 'hasAll': return { field: 'tags', op: l.op, value: many(l.value) } as Matcher;
+    case 'eq': return { field: 'tags', op: 'has', value: one(l.value) } as Matcher;
+    case 'in': return { field: 'tags', op: 'hasAny', value: many(l.value) } as Matcher;
+    case 'neq': return { not: { field: 'tags', op: 'has', value: one(l.value) } } as Matcher;
+  }
+  throw new Error(`"${l.op}" is not an operator of ${l.field}`);
+}
+
+/** The spec with every old tag leaf, wherever a matcher sits (in a rule, a link's condition, an owned rule), rewritten. */
+function rewriteTags(node: unknown, groups: TagGroupIds, seen: { found: boolean }): unknown {
+  if (Array.isArray(node)) return node.map((x) => rewriteTags(x, groups, seen));
+  if (!node || typeof node !== 'object') return node;
+  const o = node as Params;
+  if (typeof o.field === 'string' && o.field in TAG_FIELDS && 'op' in o) {
+    seen.found = true;
+    return tagLeaf(o as { field: string; op: string; value: unknown }, groups);
+  }
+  return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, rewriteTags(v, groups, seen)]));
+}
+
+/**
+ * A stored spec matching on `tags` instead of the old tag fields, `unchanged` when it names none, or why it cannot (a
+ * value outside the old list, or a group the library lost): the rule is then left as it was, never altered in part.
+ * Pure; nothing here reads the database.
+ */
+export function convertTagFields(spec: unknown, groups: TagGroupIds): { spec: unknown } | { unchanged: true } | { skipped: string } {
+  const seen = { found: false };
+  try {
+    const out = rewriteTags(spec, groups, seen);
+    if (!seen.found) return { unchanged: true };
+    const parsed = RuleSpecSchema.safeParse(out);
+    if (!parsed.success) return { skipped: `${parsed.error.issues[0].path.join('.') || 'rule'}: ${parsed.error.issues[0].message}` };
+    return { spec: out };
+  } catch (e) {
+    return { skipped: e instanceof Error ? e.message : String(e) };
+  }
 }

@@ -8,7 +8,7 @@ import { linkKey, LinkList, useLinkWarnings } from './links/LinkList'
 import { LinkPreview } from './links/LinkPreview'
 import { cleanScope, linkOptions } from './links/LinkEditor'
 import { DAYS, MEALS, type Day, type Meal } from '@/planner'
-import { dishPart, linkNames, ShareLibraryLookup, useLibraryLookup } from './LibraryLookup'
+import { linkNames, ShareLibraryLookup, useLibraryLookup } from './LibraryLookup'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -148,7 +148,7 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
   const [editingLink, setEditingLink] = useState(false)
   // The part, category and tags as stored (a draft's for a new dish), and as shown: the edit where there is one.
   const stored = mode === 'add' ? draft : component
-  const storedPart = (component && dishPart(lookup, component)) ?? partId
+  const storedPart = component?.part_id ?? partId
   const storedCategory = stored?.category_id ?? null
   const storedTags: Tags = stored?.tags ?? {}
   const part = form.part ?? storedPart

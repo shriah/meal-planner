@@ -11,7 +11,7 @@ const idliElsewhereHasNoChutney = (): PlanExpectation => ({
   check: (w) => {
     const idli = w.lib.dish('Idli').id;
     const chutney = w.lib.dish('Coconut Chutney').id;
-    const meals = w.weeks.flat().filter((s) => s.meal_slot !== 'breakfast' && idsOf(s).includes(idli));
+    const meals = w.parts.flat().filter((s) => s.meal_slot !== 'breakfast' && idsOf(s).includes(idli));
     const without = meals.filter((s) => !idsOf(s).includes(chutney)).length;
     return { pass: without > 0, got: `${without} of ${meals.length} non-breakfast Idli meals` };
   },
@@ -144,7 +144,7 @@ export const PAIRING_CASES: RuleCase[] = [
         check: (w) => {
           const idli = w.lib.dish('Idli').id;
           const chutney = w.lib.dish('Coconut Chutney').id;
-          const meals = w.weeks.flat().filter((s) => s.meal_slot === 'breakfast' && idsOf(s).includes(idli));
+          const meals = w.parts.flat().filter((s) => s.meal_slot === 'breakfast' && idsOf(s).includes(idli));
           const k = meals.filter((s) => idsOf(s).includes(chutney)).length;
           return { pass: meals.length > 0 && k === meals.length, got: `${k} of ${meals.length}` };
         },

@@ -41,13 +41,8 @@ async function seedCategories() {
 
   await db.components.add({
     name: 'Rasam',
-    componentType: 'extra',
-    part_id: P.extra,
-    extra_category_id: 3,
-    extra_category: 'liquid',
-    dietary_tags: ['veg'],
-    regional_tags: ['south-indian'],
-    occasion_tags: [],
+    part_id: P.extra, tags: {},
+    category_id: 3,
     created_at: new Date().toISOString(),
   });
 }

@@ -8,17 +8,15 @@ import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ownedChanges } from '@/rules';
 import { saveActivePlan as savePartPlan } from '@/services/plan-db';
-import { fromLegacySlot } from '@/services/legacy-slots';
-import { legacyPartIds } from '@/db/parts';
-import { upgradeSlot } from '@/db/plan-upgrade';
+import { legacyPartIds, type LegacyParts } from '@/db/parts';
+import { upgradeSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/db/plan-upgrade';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
 import { usePlanStore } from '@/stores/plan-store';
 import type { ComponentRecord } from '@/types/component';
-import type { LegacyWeeklyPlan as WeeklyPlan } from '@/types/plan';
 import { LinkPreview } from './LinkPreview';
 
-const dish = (id: number, name: string, componentType: string) =>
-  ({ id, name, componentType, dietary_tags: ['veg'], regional_tags: [], occasion_tags: [], created_at: '' } as ComponentRecord);
+const dish = (id: number, name: string, type: keyof LegacyParts, parts: LegacyParts): ComponentRecord =>
+  ({ id, name, part_id: parts[type], tags: {}, created_at: '' });
 
 const week = (curry_id: number): WeeklyPlan => ({ slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 1, curry_id, extra_ids: [] }] } as WeeklyPlan);
 
@@ -37,7 +35,7 @@ function stubRun() {
 /** Stores a legacy week by part, with its locks by dish. */
 const saveActivePlan = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) => {
   const legacy = legacyPartIds(await db.parts.toArray());
-  return savePartPlan({ plan: { slots: data.plan.slots.map((s) => fromLegacySlot(s, legacy)) }, locks: data.locks });
+  return savePartPlan({ plan: { slots: data.plan.slots.map((s) => upgradeSlot(s, legacy)) }, locks: data.locks });
 };
 
 const NONE = { days: [], meals: [], neverAuto: false };
@@ -49,11 +47,12 @@ beforeEach(async () => {
   await db.rules.clear();
   await db.parts.clear();
   await db.tag_groups.clear();
-  await db.transaction('rw', db.parts, db.tag_groups, () => ensurePartsAndTagGroups()); // the app creates them at start
+  const { parts } = await db.transaction('rw', db.parts, db.tag_groups, db.components, () => ensurePartsAndTagGroups()); // the app creates them at start
+  const P = legacyPartIds(parts);
   await db.active_plan.clear();
   // The plan store is a module singleton; start every test unhydrated.
   usePlanStore.setState({ plan: null, locks: {}, hydrated: false });
-  await db.components.bulkAdd([dish(1, 'Pulao', 'base'), dish(2, 'Paneer', 'curry'), dish(3, 'Dal', 'curry')]);
+  await db.components.bulkAdd([dish(1, 'Pulao', 'base', P), dish(2, 'Paneer', 'curry', P), dish(3, 'Dal', 'curry', P)]);
 });
 
 describe('LinkPreview', () => {

@@ -48,14 +48,11 @@ ${grid}
 
 function libraryPanel(lib: CaseLibrary): string {
   const catName = new Map(lib.categories.map((k) => [k.id, k.name]));
+  const partName = new Map(lib.parts.map((p) => [p.id, p.name]));
   const rows = lib.dishes
     .map((d) => {
-      const cat =
-        d.componentType === 'base' ? catName.get(d.base_category_id ?? -1)
-        : d.componentType === 'extra' ? catName.get(d.extra_category_id ?? -1)
-        : d.componentType === 'curry' ? d.curry_category
-        : '';
-      return `<tr><td>${esc(d.name)}</td><td>${esc(d.componentType ?? '')}</td><td>${esc(cat ?? '')}</td></tr>`;
+      const cat = d.category_id == null ? '' : catName.get(d.category_id);
+      return `<tr><td>${esc(d.name)}</td><td>${esc(partName.get(d.part_id) ?? '')}</td><td>${esc(cat ?? '')}</td></tr>`;
     })
     .join('');
   const names = namesOf(lib);
@@ -67,7 +64,7 @@ function libraryPanel(lib: CaseLibrary): string {
     .join('');
   return `<section class="panel hidden" id="p-library"><h2>Test library</h2>
 <div class="muted">The shared test dishes (${lib.dishes.length}). A case adds its own on top.</div>
-<table class="exp"><tr><th>Dish</th><th>Type</th><th>Category</th></tr>${rows}</table>
+<table class="exp"><tr><th>Dish</th><th>Part</th><th>Category</th></tr>${rows}</table>
 <div class="label">Default rules</div>
 <div class="muted">Planned with every case unless it says otherwise.</div><ul>${defaults}</ul></section>`;
 }

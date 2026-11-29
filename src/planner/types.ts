@@ -1,14 +1,5 @@
 // Shared vocabulary of the planner. Headless: imports only pure domain types.
-import {
-  COMPONENT_TYPES,
-  type ComponentType,
-  type CurryCategory,
-  type DietaryTag,
-  type Frequency,
-  type OccasionTag,
-  type ProteinTag,
-  type RegionalTag,
-} from '@/types/component';
+import type { Frequency } from '@/types/component';
 
 export const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 export type Day = (typeof DAYS)[number];
@@ -16,9 +7,12 @@ export type Day = (typeof DAYS)[number];
 export const MEALS = ['breakfast', 'lunch', 'dinner'] as const;
 export type Meal = (typeof MEALS)[number];
 
-/** The types a stored rule's `role` field names (stored-rule schemas only, until Stage 3; the planner rejects it). */
-export const ROLES = COMPONENT_TYPES;
-export type Role = ComponentType;
+/**
+ * The types a stored rule's `role` and `componentType` fields name: rules stored before rules named parts. Stored-rule
+ * schemas only; `compileRules` rewrites them to parts and the planner rejects them. Dishes no longer have a type.
+ */
+export const ROLES = ['base', 'curry', 'subzi', 'extra'] as const;
+export type Role = (typeof ROLES)[number];
 
 /** A user-visible part of a meal. A meal's parts are a `readonly PlannerPart[]` in order; index 0 is the first part. */
 export interface PlannerPart {
@@ -33,14 +27,6 @@ export interface PlannerPart {
 export interface ComponentLike {
   id: number;
   name: string;
-  componentType?: ComponentType;
-  base_category_id?: number | null;
-  extra_category_id?: number | null;
-  curry_category?: CurryCategory;
-  dietary_tags: readonly DietaryTag[];
-  protein_tag?: ProteinTag;
-  regional_tags: readonly RegionalTag[];
-  occasion_tags: readonly OccasionTag[];
   frequency?: Frequency;
   /** The part the dish fills. */
   part_id: number;

@@ -36,18 +36,3 @@ export interface WeeklyPlan {
 
 /** Locked dishes by meal. A locked dish stays when the week is planned again. */
 export type DishLocks = Partial<Record<MealKey, number[]>>;
-
-/** A meal as plans stored it before v25 (one base, curry and subzi, many extras). For upgrades and the rule-case harness. */
-export interface LegacyPlanSlot {
-  day: DayOfWeek;
-  meal_slot: MealSlot;
-  base_id: number;
-  curry_id?: number;
-  subzi_id?: number;
-  extra_ids: number[];
-}
-
-/** A week of legacy meals: plans are stored and shown by part; this shape is kept only for upgrades and the rule-case harness. */
-export interface LegacyWeeklyPlan {
-  slots: LegacyPlanSlot[];
-}

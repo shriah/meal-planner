@@ -129,6 +129,16 @@ describe('RuleList', () => {
     expect((await screen.findAllByText('Refers to category #9999, which no longer exists')).length).toBeGreaterThan(0);
   });
 
+  it('describes a rule left on a field dishes no longer have, and flags it as not applied', async () => {
+    render(<RuleList />);
+
+    // "Fish Fridays" still matches on protein_tag, which v27 could not rewrite and dishes lost in v28.
+    const fish = (await screen.findByText('Fish Fridays')).closest('[id^="rule-"]') as HTMLElement;
+    expect(within(fish).getByText('Never include dishes with fish')).toBeInTheDocument();
+    await userEvent.hover(within(fish).getByText('Not applied'));
+    expect((await screen.findAllByText(/old "Protein" field, which dishes no longer have, so it is not planned/)).length).toBeGreaterThan(0);
+  });
+
   it('opens the planner defaults for a default rule, and does nothing for a rule that is gone', async () => {
     const variety = (await db.rules.toArray()).find((r) => r.default_key === 'variety')!;
     window.location.hash = `#rule-${variety.id}`;

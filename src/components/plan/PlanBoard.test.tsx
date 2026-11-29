@@ -233,12 +233,8 @@ describe('PlanBoard', () => {
       {
         id: 101,
         name: 'Plain Rice',
-        componentType: 'base',
-        base_type: 'rice-based',
-        base_category_id: 42,
-        dietary_tags: ['veg'],
-        regional_tags: ['pan-indian'],
-        occasion_tags: [],
+        part_id: 1, tags: {},
+        category_id: 42,
         created_at: '2026-03-28T00:00:00.000Z',
       },
     ]
@@ -268,8 +264,8 @@ describe('PlanBoard', () => {
   })
 
   it('labels a paired side with its base in that cell only', () => {
-    const rec = (id: number, name: string, componentType: 'base' | 'curry') =>
-      ({ id, name, componentType }) as unknown as ComponentRecord
+    const rec = (id: number, name: string, type: 'base' | 'curry') =>
+      ({ id, name, part_id: type === 'base' ? 1 : 2, tags: {}, created_at: '' }) as ComponentRecord
     mockAllComponents = [rec(1, 'Pongal', 'base'), rec(2, 'Sambar', 'curry'), rec(3, 'Rice', 'base')]
     mockPlan = {
       slots: [

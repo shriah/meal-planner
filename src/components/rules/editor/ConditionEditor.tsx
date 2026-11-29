@@ -13,16 +13,15 @@ import type { PartRecord } from '@/types/part'
 import type { TagGroupRecord } from '@/types/tags'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { dishPart } from '@/components/library/LibraryLookup'
 import { MultiPicker, type Option } from './widgets'
 
 /**
- * The dishes as options, by name, each labelled with the part it is in ("Kheer (Dessert)"): its own part, or for a dish
- * saved without one, its type's part, as planning reads it. A dish in no known part shows its name alone.
+ * The dishes as options, by name, each labelled with the part it is in ("Kheer (Dessert)"). A dish whose part is not
+ * among `parts` shows its name alone.
  */
 export function dishOptions(components: readonly ComponentRecord[], parts: readonly PartRecord[]): Option<number>[] {
   return [...components].sort((a, b) => a.name.localeCompare(b.name)).map((c) => {
-    const part = parts.find((p) => p.id === dishPart({ parts: parts as PartRecord[] }, c))
+    const part = parts.find((p) => p.id === c.part_id)
     return { value: c.id as number, label: part ? `${c.name} (${part.name})` : c.name }
   })
 }
