@@ -80,7 +80,7 @@ describe('parts service', () => {
     await db.components.add({ name: 'Dal', part_id: P.curry, tags: {}, created_at: '' } as never);
     await expect(deletePart(P.curry)).rejects.toThrow(/^Move or delete its 1 dish first$/);
     await db.components.where('part_id').equals(P.curry).delete();
-    const lentil = (await db.categories.add({ name: 'lentil', kind: 'curry', part_id: P.curry, created_at: '' } as never)) as number;
+    const lentil = (await db.categories.add({ name: 'lentil', part_id: P.curry, created_at: '' } as never)) as number;
     await deletePart(P.curry);
     expect(await db.parts.get(P.curry)).toBeUndefined();
     expect(await db.categories.get(lentil)).toBeUndefined();

@@ -576,7 +576,7 @@ describe('propose_rule', () => {
   });
 
   it('accepts a draft over a part and a category', async () => {
-    const categories = [{ id: 5, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' }];
+    const categories = [{ id: 5, name: 'rice-based', part_id: 1, created_at: '' }];
     const spec = { template: 'exclude', params: { match: { all: [is('part', 1), is('category', 5)] }, strength: 'must' } };
     const r = await runTool('propose_rule', { name: 'No rice-based', spec }, ctxOf({ library, categories }));
     expect(r.ok).toBe(true);
@@ -607,9 +607,9 @@ describe('simulate_with_rule over old fields', () => {
 describe('propose_dish', () => {
   // On the converted parts and tag groups: the draft names its part, category and tags, and the old fields they give.
   const categories = [
-    { id: 1, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' },
-    { id: 2, kind: 'extra' as const, name: 'crunchy', part_id: 4, created_at: '' },
-    { id: 3, kind: 'curry' as const, name: 'paneer', part_id: 2, created_at: '' },
+    { id: 1, name: 'rice-based', part_id: 1, created_at: '' },
+    { id: 2, name: 'crunchy', part_id: 4, created_at: '' },
+    { id: 3, name: 'paneer', part_id: 2, created_at: '' },
   ];
   const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { part_id: 1 })];
   const ctx = () => ctxOf({ library, categories });
@@ -705,7 +705,7 @@ describe('propose_dish', () => {
 });
 
 describe('propose_pairing', () => {
-  const categories = [{ id: 1, kind: 'base' as const, name: 'rice-based', part_id: 1, created_at: '' }];
+  const categories = [{ id: 1, name: 'rice-based', part_id: 1, created_at: '' }];
   const library = [dish(1, 'Sambar'), dish(2, 'Sambar', { part_id: 1 }), dish(3, 'Idli', { part_id: 1 }), dish(4, 'Dosa', { part_id: 1 })];
   const ctx = (over: Over = {}) => ctxCapped({ library, categories, ...over });
 
@@ -818,7 +818,7 @@ describe('propose_pairing', () => {
 
 describe('comes-with drafts', () => {
   // The curry type soup is a category of the Curry part (2).
-  const categories = [{ id: 2, kind: 'extra' as const, name: 'crunchy', part_id: 4, created_at: '' }, { id: 7, kind: 'curry' as const, name: 'soup', part_id: 2, created_at: '' }];
+  const categories = [{ id: 2, name: 'crunchy', part_id: 4, created_at: '' }, { id: 7, name: 'soup', part_id: 2, created_at: '' }];
   const library = [
     dish(1, 'Idli', { part_id: 1 }),
     dish(2, 'Sambar'),

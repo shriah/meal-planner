@@ -14,18 +14,15 @@ import { buildCategoryMap, getBaseCategoryLabel, getExtraCategoryLabel } from '@
 import {
   addCategory,
   deleteCategory,
-  getCategoriesByKind,
+  getCategoriesByPart,
   renameCategory,
 } from '@/services/category-db';
 import {
   addComponent,
-  addMeal,
   addRule,
   deleteComponent,
-  deleteMeal,
   deleteRule,
   getComponentsByPart,
-  getAllMeals,
   getOwnedRule,
   getOwnedRules,
   getRules,
@@ -47,7 +44,6 @@ beforeEach(async () => {
   PARTS = (await ensurePartsAndTagGroups()).parts;
   P = legacyPartIds(PARTS);
   await db.components.clear();
-  await db.meals.clear();
   await db.preferences.clear();
   await db.rules.clear();
   await db.categories.clear();
@@ -72,8 +68,8 @@ describe('Phase 14 category services', () => {
       created_at: '',
     });
 
-    const bases = await getCategoriesByKind('base');
-    const extras = await getCategoriesByKind('extra');
+    const bases = await getCategoriesByPart(P.base);
+    const extras = await getCategoriesByPart(P.extra);
     const storedExtras = await getComponentsByPart(P.extra);
 
     expect(bases.map((category) => category.id)).toContain(riceId);
@@ -89,7 +85,7 @@ describe('Phase 14 category services', () => {
 
     await renameCategory(liquidId, renamed);
 
-    const categories = await getCategoriesByKind('extra');
+    const categories = await getCategoriesByPart(P.extra);
     const categoriesById = buildCategoryMap(categories);
 
     expect(getExtraCategoryLabel(categoriesById, liquidId)).toBe(renamed);
@@ -516,7 +512,7 @@ describe('saving a dish writes only what it is given', () => {
     }
   });
 
-  it('addCategory sets part_id from its kind', async () => {
+  it('addCategory stores the part it is given', async () => {
     const extra = await db.categories.get(await addCategory({ part_id: P.extra, name: 'pickle' }));
     const base = await db.categories.get(await addCategory({ part_id: P.base, name: 'millet' }));
     expect(extra?.part_id).toBe(await partId('Extras'));
@@ -537,23 +533,5 @@ describe('saving a dish writes only what it is given', () => {
     }
     expect(await db.components.get(inRice)).toEqual({ id: inRice, name: 'Rice', part_id: P.base, tags: {}, created_at: NOW });
     expect((await db.components.get(inBread))?.category_id).toBe(bread);
-  });
-});
-
-describe('saved meals by part', () => {
-  it('stores a meal as its dishes by part id and reads it back', async () => {
-    const id = await addMeal({ name: 'Sunday lunch', parts: { [P.base]: [1], [P.extra]: [4, 5] }, created_at: '2026-01-01T00:00:00.000Z' });
-
-    expect(await getAllMeals()).toEqual([
-      { id, name: 'Sunday lunch', parts: { [P.base]: [1], [P.extra]: [4, 5] }, created_at: '2026-01-01T00:00:00.000Z' },
-    ]);
-  });
-
-  it('stamps a meal saved without a time, and deletes it', async () => {
-    const id = await addMeal({ parts: { [P.base]: [1] }, created_at: '' });
-
-    expect((await getAllMeals())[0].created_at).not.toBe('');
-    await deleteMeal(id);
-    expect(await getAllMeals()).toEqual([]);
   });
 });

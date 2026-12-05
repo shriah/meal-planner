@@ -6,10 +6,14 @@ import { runSeed } from '@/db/seed';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS } from '@/db/parts';
 import { resolveSeededCurryCompatibilityIds } from '@/db/seed-data';
-import { getCategoriesByKind } from '@/services/category-db';
+import { getCategoriesByPart } from '@/services/category-db';
 import { getComponentsByPart, getOwnedRule, getOwnedRules } from '@/services/food-db';
 import { getParts } from '@/services/parts-db';
 import type { ComponentRecord } from '@/types/component';
+import type { ConvertedPartKey } from '@/types/part';
+
+/** The categories of the starting part carrying `legacy`, by name. */
+const categoriesOf = async (legacy: ConvertedPartKey) => getCategoriesByPart((await getParts()).find((p) => p.legacy === legacy)!.id);
 import { OLD_DISH_KEYS, type OldDish } from './old-dish';
 import { materializePooriSeed, materializeSeedComponents } from './seed-data';
 
@@ -50,8 +54,8 @@ describe('runSeed', () => {
   it('creates built-in base and extra category rows before seed-dependent records', async () => {
     await runSeed();
 
-    const baseCategories = await getCategoriesByKind('base');
-    const extraCategories = await getCategoriesByKind('extra');
+    const baseCategories = await categoriesOf('base');
+    const extraCategories = await categoriesOf('extra');
 
     expect(baseCategories.map((category) => category.name)).toEqual([
       'bread-based',
@@ -87,7 +91,7 @@ describe('runSeed', () => {
       expect(extra).not.toHaveProperty('compatible_base_types');
     }
 
-    const baseCategories = await getCategoriesByKind('base');
+    const baseCategories = await categoriesOf('base');
     const baseIdsByName = Object.fromEntries(
       baseCategories.map((category) => [category.name, category.id]),
     );
@@ -235,15 +239,17 @@ describe('runSeed', () => {
         for (const k of OLD_DISH_KEYS) expect(c, `${c.name} ${k}`).not.toHaveProperty(k);
         if (row.componentType === 'curry' && row.curry_category) {
           const cat = categories.find((x) => x.id === c.category_id);
-          expect(cat).toMatchObject({ kind: 'curry', name: row.curry_category, part_id: curryPart });
+          expect(cat).toMatchObject({ name: row.curry_category, part_id: curryPart });
         }
       }
       expect(components.filter((c) => seed.get(c.id)?.curry_category).length).toBeGreaterThan(0);
+      // Every seeded category carries its part only: no stored kind (v29).
       for (const cat of categories) {
-        expect(cat.part_id).toBe(cat.kind === 'base' ? basePart : cat.kind === 'extra' ? extraPart : curryPart);
+        expect([basePart, extraPart, curryPart]).toContain(cat.part_id);
+        expect(cat).not.toHaveProperty('kind');
       }
-      expect(new Set(categories.filter((c) => c.kind === 'curry').map((c) => c.name)).size)
-        .toBe(categories.filter((c) => c.kind === 'curry').length);
+      expect(new Set(categories.filter((c) => c.part_id === curryPart).map((c) => c.name)).size)
+        .toBe(categories.filter((c) => c.part_id === curryPart).length);
       expect(components.some((c) => (seed.get(c.id)?.dietary_tags ?? []).length > 0 && Object.values(c.tags).some((v) => v.length > 0))).toBe(true);
     });
 

@@ -32,11 +32,18 @@ export interface EditorData {
   parts: PartRecord[]
   /** Every category, of every part. */
   categories: CategoryRecord[]
-  baseCategories: CategoryRecord[]
-  extraCategories: CategoryRecord[]
   /** Every tag group, in order. */
   tagGroups: TagGroupRecord[]
   names: Names
+}
+
+/** The categories of the part carrying `legacy`, by name; none when the library has no such part. */
+function legacyPartCategories(data: EditorData, legacy: 'base' | 'extra'): Option<ConditionValue>[] {
+  const part = data.parts.find((p) => p.legacy === legacy)
+  return data.categories
+    .filter((c) => part !== undefined && c.part_id === part.id)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((c) => ({ value: c.id, label: c.name }))
 }
 
 const FIELD_LABELS: Record<ReadableField, string> = {
@@ -71,10 +78,11 @@ function valueOptions(field: ReadableField, data: EditorData, tagGroup?: number)
         .filter((c) => c.part_id === p.id)
         .sort((a, b) => a.name.localeCompare(b.name))
         .map((c) => ({ value: c.id, label: `${c.name} (${p.name})` })))
+    // Old fields of stored rules: the categories of the starting Base or Extras part, found by its stored marker.
     case 'base_category_id':
-      return data.baseCategories.map((c) => ({ value: c.id, label: c.name }))
+      return legacyPartCategories(data, 'base')
     case 'extra_category_id':
-      return data.extraCategories.map((c) => ({ value: c.id, label: c.name }))
+      return legacyPartCategories(data, 'extra')
     default: {
       const options: readonly string[] = FIELDS[field].options
       return options.map((o) => ({ value: o, label: o }))

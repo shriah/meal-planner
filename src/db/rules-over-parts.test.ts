@@ -199,7 +199,7 @@ describe('converted rules plan as Stage 2 planned the old ones', () => {
   const parts = stage2.parts as PartRecord[];
   const categories = stage2.categories as CategoryRecord[];
   const library = stage2.components as ComponentRecord[];
-  const curryCategory = new Map(categories.filter((c) => c.kind === 'curry').map((c) => [c.name, c.id] as [never, number]));
+  const curryCategory = new Map(categories.filter((c) => c.part_id === 2).map((c) => [c.name, c.id] as [never, number]));
   const fixtureCtx: ConvertRulesContext = {
     legacy: { base: 1, curry: 2, subzi: 3, extra: 4 },
     parts: parts.map((p) => ({ id: p.id, name: p.name, varied: p.varied, legacy: p.legacy })),

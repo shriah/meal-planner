@@ -1,10 +1,15 @@
 // Upgrading a real v13 database: rules are converted to templates, unconvertible ones are listed once.
 import Dexie from 'dexie';
-import { afterAll, describe, expect, it } from 'vitest';
-import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID } from '@/db/client';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { db, RULE_MIGRATION_NOTICE_ID, RULE_MIGRATION_NOTICE_V27_ID, upgradeSavedMealsV26 } from '@/db/client';
 import { all, compileMatcher, is, matcherFields, not, oneOf, type ComponentLike, type Matcher } from '@/planner';
-import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, convertedValueIds, legacyPartIds, withoutOldFields, type ConvertLookup } from '@/db/parts';
+import {
+  CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, convertedValueIds, legacyPartIds, offListDishNames, tagValueIds, withoutCategoryKind, withoutOldFields, withTagValues, type ConvertLookup,
+} from '@/db/parts';
+import { convertTagFields, offListRuleNames } from '@/db/rules-over-parts';
+import type { TagGroupRecord } from '@/types/tags';
 import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
+import type { OldCategory } from '@/db/old-category';
 import { runSeed } from '@/db/seed';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
@@ -113,7 +118,7 @@ describe('v14 rule migration', () => {
 
     const rules = (await db.rules.toArray()).filter((r) => r.owner_component_id !== undefined);
     // No curry had a type, so v24 gives "soup" its Curry category.
-    const soupId = (await db.categories.toArray()).find((c) => c.kind === 'curry' && c.name === 'soup')?.id;
+    const soupId = (await db.categories.toArray()).find((c) => c.part_id === PART.curry && c.name === 'soup')?.id;
     expect(rules.map((r) => [r.name, r.owner_component_id, r.spec])).toEqual([
       ['Sambar: base pairing', sambarId, { template: 'pairs_with', params: { match: is('id', sambarId), categories: [riceId], strength: 'must' } }],
       // An empty subzi list was never enforced, so Beans stays unrestricted.
@@ -478,7 +483,7 @@ describe('v21 parts and tag groups', () => {
 
     const categories = await db.categories.toArray();
     expect(categories.filter((c) => c.id <= 5).map((c) => c.part_id)).toEqual([base, base, base, extras, extras]);
-    const curryCategories = categories.filter((c) => c.kind === 'curry');
+    const curryCategories = categories.filter((c) => c.part_id === curry);
     expect(curryCategories.map((c) => [c.name, c.part_id])).toEqual([['lentil', curry], ['paneer', curry]]);
 
     const dishes = await db.components.orderBy('id').toArray();
@@ -770,7 +775,8 @@ describe('v24 stored rules and links name parts', () => {
     await openV23(ROWS.map(([row]) => row));
     await db.open();
 
-    expect((await db.categories.toArray()).filter((c) => c.id > 4)).toEqual([{ id: 5, kind: 'curry', name: 'egg', part_id: 2, created_at: expect.any(String) }]);
+    // v24 adds it with the curry kind, which v29 strips (the part says the same).
+    expect((await db.categories.toArray()).filter((c) => c.id > 4)).toEqual([{ id: 5, name: 'egg', part_id: 2, created_at: expect.any(String) }]);
   });
 
   it('a link to a deleted dish is still skipped and named by compileRules', async () => {
@@ -944,6 +950,9 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
 const V25_STORES = V24_STORES;
 
 describe('v26 saved meals stored by part, the extras folded in', () => {
+  // v29 drops the meals table, so these open a v25 database at v26 only, through a handle that declares no later version.
+  let v26: Dexie | undefined;
+  afterEach(() => { v26?.close(); v26 = undefined; });
   afterAll(() => db.close());
   const now = '2026-01-01T00:00:00.000Z';
   const PARTS = [
@@ -972,6 +981,16 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
     await fill(v25);
     v25.close();
   }
+  /** Opens the database at v26, running only the v26 upgrade over the v25 rows. */
+  async function openAtV26(): Promise<Dexie> {
+    v26?.close();
+    v26 = new Dexie('FoodPlannerDB');
+    v26.version(25).stores(V25_STORES);
+    v26.version(26).stores(V26_STORES).upgrade(upgradeSavedMealsV26);
+    await v26.open();
+    return v26;
+  }
+  const meals = (d: Dexie) => d.table('meals').orderBy('id').toArray();
   const openRealistic = async () => {
     await openV25(async (v25) => {
       await v25.table('parts').bulkAdd(PARTS);
@@ -979,7 +998,7 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meals').bulkAdd(MEALS);
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
-    await db.open();
+    return openAtV26();
   };
 
   const BY_PART = [
@@ -989,19 +1008,18 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
   ];
 
   it('keys each meal by part id, folds in the extras and drops an extra whose dish was deleted', async () => {
-    await openRealistic();
+    const d = await openRealistic();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
-    expect(db.tables.map((t) => t.name)).not.toContain('meal_extras');
+    expect(await meals(d)).toEqual(BY_PART);
+    expect(d.backendDB().objectStoreNames.contains('meal_extras')).toBe(false);
   });
 
   it('changes nothing on a second open', async () => {
     await openRealistic();
-    db.close();
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(await meals(d)).toEqual(BY_PART);
   });
 
   it('keeps every dish under its own part when a converted part was deleted', async () => {
@@ -1012,9 +1030,9 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(await meals(d)).toEqual(BY_PART);
   });
 
   it('puts a dish moved to another part under that part', async () => {
@@ -1025,9 +1043,9 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect((await db.meals.get(1))!.parts).toEqual({ 1: [10], 3: [12], 4: [11, 13] });
+    expect((await d.table('meals').get(1))!.parts).toEqual({ 1: [10], 3: [12], 4: [11, 13] });
   });
 
   it('puts a dish saved without a part under the part for its type', async () => {
@@ -1038,9 +1056,9 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual(BY_PART);
+    expect(await meals(d)).toEqual(BY_PART);
   });
 
   it('drops a dish with no part and no part for its type, keeping the others', async () => {
@@ -1051,17 +1069,17 @@ describe('v26 saved meals stored by part, the extras folded in', () => {
       await v25.table('meal_extras').bulkAdd(EXTRAS);
     });
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect((await db.meals.get(1))!.parts).toEqual({ 2: [11], 3: [12], 4: [13] });
+    expect((await d.table('meals').get(1))!.parts).toEqual({ 2: [11], 3: [12], 4: [13] });
   });
 
   it('opens a never-seeded database with no meals unchanged', async () => {
     await openV25(async () => {});
 
-    await db.open();
+    const d = await openAtV26();
 
-    expect(await db.meals.count()).toBe(0);
+    expect(await d.table('meals').count()).toBe(0);
   });
 });
 
@@ -1118,8 +1136,9 @@ describe('v27 stored rules match tags instead of the old tag fields', () => {
     rule('Frequent', 'only_allow', { parts: [2], match: is('id', 10) }),
     stored('No repeat', { template: 'no_repeat', params: { match: { all: [] }, within: 'week', strength: 'prefer', cost: 2 } }),
   ];
-  // A value outside the old list cannot be mapped: the rule stays as it was, and is reported.
-  const UNMAPPABLE = rule('Spicy', 'only_allow', { match: all(is('dietary_tags', 'veg'), leaf('dietary_tags', 'has', 'spicy')), parts: [2] });
+  // A corrupt leaf (two values where has takes one) cannot be mapped: the rule stays as it was, and is reported. A value
+  // outside the old list alone no longer is one: its value is added to the group (see the off-list tests below).
+  const UNMAPPABLE = rule('Spicy', 'only_allow', { match: all(is('dietary_tags', 'veg'), leaf('dietary_tags', 'has', ['spicy', 'hot'])), parts: [2] });
 
   async function openV26(rules: object[], opts: { groups?: object[]; version?: 24 | 25 | 26 } = {}) {
     db.close();
@@ -1378,7 +1397,7 @@ function parseSpecOrThrow(spec: unknown) {
   return parsed.spec;
 }
 
-describe('a v25 database upgrades to v28 in one open', () => {
+describe('a v25 database upgrades to today in one open', () => {
   afterAll(() => db.close());
   const now = '2026-01-01T00:00:00.000Z';
   const PARTS = [
@@ -1417,7 +1436,7 @@ describe('a v25 database upgrades to v28 in one open', () => {
   const PLAN = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] } }] };
   const LOCKS = { 'monday-lunch': [10, 11] };
 
-  it('folds the meals, rewrites the rules to tags, strips and fills the dishes, and leaves the plan alone', async () => {
+  it('drops the meals, rewrites the rules to tags, strips and fills the dishes, and leaves the plan alone', async () => {
     db.close();
     await Dexie.delete('FoodPlannerDB');
     const v25 = new Dexie('FoodPlannerDB');
@@ -1436,11 +1455,9 @@ describe('a v25 database upgrades to v28 in one open', () => {
 
     await db.open();
 
-    expect(await db.meals.orderBy('id').toArray()).toEqual([
-      { id: 1, name: 'Sunday lunch', parts: { 1: [10], 2: [11], 3: [12], 4: [13] }, created_at: now },
-      { id: 2, parts: { 1: [10], 4: [13] }, created_at: now },
-    ]);
-    expect(db.tables.map((t) => t.name)).not.toContain('meal_extras');
+    // v26 folds the meals by part (its own tests read the fold at v26); v29 then drops the table.
+    expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
+    expect(db.backendDB().objectStoreNames.contains('meal_extras')).toBe(false);
 
     const rules = await db.rules.orderBy('id').toArray();
     expect((rules[0].spec as { params: { match: Matcher } }).params.match).toEqual({ field: 'tags', op: 'has', value: '1:1' });
@@ -1457,5 +1474,360 @@ describe('a v25 database upgrades to v28 in one open', () => {
     ]);
 
     expect(await db.active_plan.get('current')).toEqual({ id: 'current', updated_at: now, plan: PLAN, locks: LOCKS });
+  });
+});
+
+describe('a tag value outside the starting list is added to its group, not skipped or dropped', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+  ];
+  // Group ids differ from value ids so a mix-up shows; the rows carry no next_value_id, as v21 wrote them.
+  const GROUP_ID = { dietary: 21, protein: 22, regional: 23, occasion: 24 } as const;
+  const GROUPS = CONVERTED_TAG_GROUP_KEYS.map((k) => ({
+    id: GROUP_ID[k], name: CONVERTED_TAG_GROUPS[k].name, position: CONVERTED_TAG_GROUPS[k].position, multiple: CONVERTED_TAG_GROUPS[k].multiple,
+    legacy: k, values: CONVERTED_TAG_GROUPS[k].values.map((name, i) => ({ id: i + 1, name })), created_at: now,
+  }));
+  const idOf = (k: keyof typeof GROUP_ID, name: string) => (CONVERTED_TAG_GROUPS[k].values as readonly string[]).indexOf(name) + 1;
+  // The next id of each group is one past its old list: keto is dietary 6, tofu is protein 8.
+  const KETO = CONVERTED_TAG_GROUPS.dietary.values.length + 1;
+  const TOFU = CONVERTED_TAG_GROUPS.protein.values.length + 1;
+  const old = (dietary: string[], protein: string | undefined) => ({
+    componentType: 'curry', part_id: 2, created_at: now, dietary_tags: dietary, ...(protein && { protein_tag: protein }), regional_tags: [], occasion_tags: [],
+  });
+  // v21 dropped each off-list name when it made the tags; the old lists still hold them.
+  const tagsOf = (dietary: string[], protein: string | undefined) => ({
+    [GROUP_ID.dietary]: dietary.flatMap((n) => (idOf('dietary', n) ? [idOf('dietary', n)] : [])),
+    [GROUP_ID.protein]: protein && idOf('protein', protein) ? [idOf('protein', protein)] : [],
+    [GROUP_ID.regional]: [], [GROUP_ID.occasion]: [],
+  });
+  const dish = (id: number, dietary: string[], protein?: string, tags = tagsOf(dietary, protein)) =>
+    ({ id, name: `Dish ${id}`, ...old(dietary, protein), tags });
+  const COMPONENTS = [
+    dish(30, ['veg', 'keto'], 'dal'),
+    dish(31, ['keto']),
+    dish(32, ['veg'], 'paneer'),
+    // An off-list protein: given to a dish with no protein, never added beside one the dish has (one value per dish).
+    dish(33, ['veg'], 'tofu'),
+    dish(34, ['veg'], 'tofu', { ...tagsOf(['veg'], undefined), [GROUP_ID.protein]: [idOf('protein', 'paneer')] }),
+  ];
+  const stored = (name: string, spec: object) => ({ name, enabled: true, created_at: now, spec });
+  const leafRule = (name: string, field: string, op: string, value: unknown) =>
+    stored(name, { template: 'only_allow', params: { strength: 'must', match: { field, op, value }, parts: [2] } });
+  const KETO_RULE = leafRule('Keto', 'dietary_tags', 'has', 'keto');
+  const MAPPED = [
+    KETO_RULE,
+    leafRule('Fish single', 'protein_tag', 'in', 'fish'),
+    leafRule('South single', 'regional_tags', 'hasAny', 'south-indian'),
+    leafRule('Jain listed', 'dietary_tags', 'has', ['jain']),
+  ];
+  const CORRUPT = [
+    leafRule('Number', 'dietary_tags', 'has', 5),
+    leafRule('Wrong operator', 'dietary_tags', 'eq', 'veg'),
+    // A corrupt rule naming an off-list value adds no value.
+    leafRule('Two on eq', 'protein_tag', 'eq', ['egg', 'paleo']),
+  ];
+
+  async function openAt(version: 25 | 26 | 27, rules: object[], groups: object[] = GROUPS, components: object[] = COMPONENTS) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v = new Dexie('FoodPlannerDB');
+    v.version(version).stores(version === 25 ? V25_STORES : V26_STORES);
+    await v.open();
+    await v.table('parts').bulkAdd(PARTS);
+    await v.table('tag_groups').bulkAdd(groups);
+    await v.table('components').bulkAdd(components);
+    await v.table('rules').bulkAdd(rules);
+    const before = await v.table('rules').toArray() as RuleRecord[];
+    v.close();
+    await db.open();
+    return before;
+  }
+  const matchOf = (r: RuleRecord) => (r.spec as { params: { match: Matcher } }).params.match;
+  const dietary = async () => (await db.tag_groups.get(GROUP_ID.dietary))!;
+
+  it('rewrites "dietary has keto" to the keto value it adds, and the same dishes match', async () => {
+    await openAt(26, [KETO_RULE]);
+
+    const [rule] = await db.rules.toArray();
+    expect(matchOf(rule)).toEqual({ field: 'tags', op: 'has', value: `21:${KETO}` });
+    const group = await dietary();
+    expect(group.values.at(-1)).toEqual({ id: KETO, name: 'keto' });
+    expect(group.values.filter((v) => v.name === 'keto')).toHaveLength(1);
+    expect(group.next_value_id).toBe(KETO + 1);
+    expect(await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID)).toBeUndefined();
+    // Before: the dishes whose old list has keto. After: the dishes whose tags have it.
+    const before = COMPONENTS.filter((c) => c.dietary_tags.includes('keto')).map((c) => c.id);
+    const fn = compileMatcher(matchOf(rule));
+    const after = (await db.components.orderBy('id').toArray()).filter((c) => fn({ c: c as unknown as ComponentLike, part: 2, day: 'monday', meal: 'lunch' })).map((c) => c.id);
+    expect(after).toEqual(before);
+    expect(after).toEqual([30, 31]);
+  });
+
+  it('gives a dish that already has tags the off-list values of its old lists, keeping its own, and strips the old fields', async () => {
+    await openAt(26, []);
+
+    const dishes = await db.components.orderBy('id').toArray();
+    const byId = new Map(dishes.map((c) => [c.id, c]));
+    expect(byId.get(30)!.tags).toEqual({ ...tagsOf(['veg'], 'dal'), [GROUP_ID.dietary]: [1, KETO] });
+    expect(byId.get(31)!.tags[GROUP_ID.dietary]).toEqual([KETO]);
+    expect(byId.get(32)!.tags).toEqual(tagsOf(['veg'], 'paneer'));
+    expect(byId.get(33)!.tags[GROUP_ID.protein]).toEqual([TOFU]);
+    expect(byId.get(34)!.tags[GROUP_ID.protein]).toEqual([idOf('protein', 'paneer')]);
+    for (const c of dishes) for (const k of OLD_DISH_KEYS) expect(k in c, `${c.id} ${k}`).toBe(false);
+    expect((await db.tag_groups.get(GROUP_ID.protein))!.values.at(-1)).toEqual({ id: TOFU, name: 'tofu' });
+  });
+
+  it('reads a single value given to a list operator as a list of one, and a list of one given to has as the value', async () => {
+    await openAt(26, MAPPED);
+
+    const rules = await db.rules.orderBy('id').toArray();
+    expect(rules.map(matchOf)).toEqual([
+      { field: 'tags', op: 'has', value: `21:${KETO}` },
+      { field: 'tags', op: 'hasAny', value: [`22:${idOf('protein', 'fish')}`] },
+      { field: 'tags', op: 'hasAny', value: [`23:${idOf('regional', 'south-indian')}`] },
+      { field: 'tags', op: 'has', value: `21:${idOf('dietary', 'jain')}` },
+    ]);
+    expect(await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID)).toBeUndefined();
+  });
+
+  it('leaves only a corrupt rule as it was, and reports it, adding no value for it', async () => {
+    const before = await openAt(26, [...MAPPED, ...CORRUPT]);
+
+    const after = await db.rules.orderBy('id').toArray();
+    for (const name of CORRUPT.map((r) => r.name)) {
+      expect(JSON.stringify(after.find((r) => r.name === name)), name).toBe(JSON.stringify(before.find((r) => r.name === name)));
+    }
+    const notice = await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID);
+    expect(notice?.dropped.map((d) => d.name)).toEqual(['Number', 'Wrong operator', 'Two on eq']);
+    expect(notice?.converted).toBe(MAPPED.length);
+    expect((await db.tag_groups.get(GROUP_ID.protein))!.values.map((v) => v.name)).not.toContain('paleo');
+  });
+
+  it('leaves a rule whose tag group the library lost as it was, and does not make the group again', async () => {
+    const before = await openAt(26, [KETO_RULE], GROUPS.filter((g) => g.legacy !== 'dietary'));
+
+    expect(JSON.stringify((await db.rules.toArray())[0])).toBe(JSON.stringify(before[0]));
+    expect((await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID))?.dropped.map((d) => d.name)).toEqual(['Keto']);
+    expect((await db.tag_groups.toArray()).some((g) => g.legacy === 'dietary')).toBe(false);
+  });
+
+  it('adds one value for a name a rule and a dish both use, and its transforms change nothing on a second pass', async () => {
+    await openAt(26, [KETO_RULE]);
+    expect((await dietary()).values.filter((v) => v.name === 'keto')).toHaveLength(1);
+
+    // The pure steps, over the fixture.
+    const names = [...offListRuleNames(KETO_RULE.spec, GROUP_ID), ...COMPONENTS.flatMap((c) => offListDishNames(c as OldDish))];
+    const added = withTagValues(GROUPS as TagGroupRecord[], names);
+    expect(added.map((g) => [g.id, g.values.slice(-1), g.next_value_id])).toEqual([
+      [21, [{ id: KETO, name: 'keto' }], KETO + 1], [22, [{ id: TOFU, name: 'tofu' }], TOFU + 1],
+    ]);
+    const all = GROUPS.map((g) => added.find((a) => a.id === g.id) ?? g) as TagGroupRecord[];
+    expect(withTagValues(all, names)).toEqual([]);
+    const values = Object.fromEntries(all.map((g) => [g.legacy!, tagValueIds(g.legacy!, g.values)]));
+    const once = convertTagFields(KETO_RULE.spec, GROUP_ID, values);
+    expect(once).toEqual({ spec: { template: 'only_allow', params: { strength: 'must', match: { field: 'tags', op: 'has', value: `21:${KETO}` }, parts: [2] } } });
+    expect(convertTagFields((once as { spec: unknown }).spec, GROUP_ID, values)).toEqual({ unchanged: true });
+    const groups = Object.fromEntries(all.map((g) => [g.legacy!, { id: g.id, valueId: values[g.legacy!], multiple: g.multiple }]));
+    const rows = withoutOldFields(COMPONENTS as OldDish[], undefined, groups);
+    expect(rows.find((r) => r.id === 30)?.tags).toEqual({ ...tagsOf(['veg'], 'dal'), [GROUP_ID.dietary]: [1, KETO] });
+    expect(withoutOldFields(rows as unknown as OldDish[], undefined, groups)).toEqual([]);
+  });
+
+  it('upgrades a v25 database in one open, the rule and the dish naming the same added value', async () => {
+    await openAt(25, [KETO_RULE]);
+
+    const [rule] = await db.rules.toArray();
+    expect(matchOf(rule)).toEqual({ field: 'tags', op: 'has', value: `21:${KETO}` });
+    expect((await dietary()).values.filter((v) => v.name === 'keto')).toEqual([{ id: KETO, name: 'keto' }]);
+    expect((await db.components.get(31))!.tags[GROUP_ID.dietary]).toEqual([KETO]);
+    expect((await db.components.get(30))!.tags[GROUP_ID.dietary]).toEqual([1, KETO]);
+  });
+
+  it('gives a dish v25 converts with no part its off-list values too: v25 drops them, and v28 adds them back from the old lists', async () => {
+    const partless: Record<string, unknown> = dish(35, ['veg', 'keto'], 'tofu');
+    delete partless.part_id;
+    delete partless.tags;
+    await openAt(25, [], GROUPS, [...COMPONENTS, partless]);
+
+    const c = (await db.components.get(35))!;
+    expect(c.part_id).toBe(2);
+    expect(c.tags).toEqual({ ...tagsOf(['veg'], undefined), [GROUP_ID.dietary]: [1, KETO], [GROUP_ID.protein]: [TOFU] });
+    for (const k of OLD_DISH_KEYS) expect(k in c, k).toBe(false);
+  });
+
+  it('upgrades a v27 database: the dishes still gain their off-list values before the old fields go', async () => {
+    await openAt(27, []);
+
+    expect((await db.components.get(31))!.tags[GROUP_ID.dietary]).toEqual([KETO]);
+    expect((await dietary()).values.filter((v) => v.name === 'keto')).toEqual([{ id: KETO, name: 'keto' }]);
+  });
+
+  it('reads a name ignoring case and surrounding spaces, as a value name is checked, and adds no empty value', async () => {
+    const dishes = [
+      dish(40, ['veg', ' keto'], undefined, tagsOf(['veg'], undefined)),
+      dish(41, ['Veg', ''], undefined, { ...tagsOf([], undefined) }),
+    ];
+    await openAt(26, [leafRule('Keto', 'dietary_tags', 'has', 'Keto'), leafRule('Empty', 'dietary_tags', 'has', ' ')], GROUPS, dishes);
+
+    const group = await dietary();
+    // One value, spelled as first seen (the rule), and none named '' or 'Veg'.
+    expect(group.values.slice(CONVERTED_TAG_GROUPS.dietary.values.length)).toEqual([{ id: KETO, name: 'Keto' }]);
+    const rules = await db.rules.orderBy('id').toArray();
+    expect(matchOf(rules[0])).toEqual({ field: 'tags', op: 'has', value: `21:${KETO}` });
+    expect((await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID))?.dropped.map((d) => d.name)).toEqual(['Empty']);
+    expect((await db.components.get(40))!.tags[GROUP_ID.dietary]).toEqual([1, KETO]);
+    // 'Veg' is the starting veg, which a dish that has tags is never given back; '' is no name.
+    expect((await db.components.get(41))!.tags[GROUP_ID.dietary]).toEqual([]);
+  });
+
+  it('gives an old dish a renamed starting value by its position, adding no value under the old name', async () => {
+    const groups = GROUPS.map((g) => (g.legacy === 'dietary' ? { ...g, values: g.values.map((v) => (v.id === 1 ? { ...v, name: 'vegetarian' } : v)) } : g));
+    const notTagged: Record<string, unknown> = dish(42, ['veg']);
+    delete notTagged.tags;
+    await openAt(26, [], groups, [notTagged]);
+
+    expect((await db.components.get(42))!.tags[GROUP_ID.dietary]).toEqual([1]);
+    expect((await dietary()).values).toEqual(groups.find((g) => g.legacy === 'dietary')!.values);
+  });
+
+  it('reuses a stored value of the same name, and never an id the group has had', async () => {
+    const groups = GROUPS.map((g) => (g.legacy === 'dietary' ? { ...g, values: [...g.values, { id: 9, name: 'keto' }], next_value_id: 12 } : g));
+    await openAt(26, [KETO_RULE], groups);
+
+    expect(matchOf((await db.rules.toArray())[0])).toEqual({ field: 'tags', op: 'has', value: '21:9' });
+    expect((await db.components.get(31))!.tags[GROUP_ID.dietary]).toEqual([9]);
+    expect((await dietary()).next_value_id).toBe(12);
+  });
+});
+
+// v28 stores: dishes keep only their part, category and tags.
+const V28_STORES = { ...V27_STORES, components: '++id, part_id, category_id' };
+
+describe('v29 saved meals are dropped', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 3, name: 'Subzi', position: 2, varied: true, legacy: 'subzi', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+    { id: 5, name: 'Dessert', position: 4, varied: true, created_at: now },
+  ];
+  const CATEGORIES = [
+    { id: 1, kind: 'base', name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, kind: 'extra', name: 'liquid', part_id: 4, created_at: now },
+    { id: 3, kind: 'curry', name: 'lentil', part_id: 2, created_at: now },
+    { id: 4, name: 'Halwa', part_id: 5, created_at: now },
+  ];
+  const COMPONENTS = [
+    { id: 10, name: 'Rice', part_id: 1, category_id: 1, tags: { 1: [1] }, created_at: now },
+    { id: 11, name: 'Dal tadka', part_id: 2, category_id: 3, tags: { 1: [1] }, created_at: now },
+    { id: 13, name: 'Rasam', part_id: 4, category_id: 2, tags: {}, created_at: now },
+  ];
+  const MEALS = [
+    { id: 1, name: 'Sunday lunch', parts: { 1: [10], 2: [11], 4: [13] }, created_at: now },
+    { id: 2, parts: { 1: [10] }, created_at: now },
+  ];
+  const RULES = [
+    { name: 'Lentil curries', enabled: true, created_at: now, spec: { template: 'only_allow', params: { strength: 'must', match: is('category', 3), parts: [2] } } },
+  ];
+  const PLAN = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [10], 2: [11], 4: [13] } }] };
+
+  async function openV28(fill: (v28: Dexie) => Promise<void>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v28 = new Dexie('FoodPlannerDB');
+    v28.version(28).stores(V28_STORES);
+    await v28.open();
+    await fill(v28);
+    v28.close();
+    await db.open();
+  }
+  const snapshot = async (d: Dexie) => JSON.stringify(await Promise.all(
+    ['parts', 'components', 'rules', 'active_plan', 'saved_plans', 'tag_groups'].map((t) => d.table(t).toArray()),
+  ));
+  const fillRealistic = async (v28: Dexie) => {
+    await v28.table('parts').bulkAdd(PARTS);
+    await v28.table('categories').bulkAdd(CATEGORIES);
+    await v28.table('components').bulkAdd(COMPONENTS);
+    await v28.table('meals').bulkAdd(MEALS);
+    await v28.table('rules').bulkAdd(RULES);
+    await v28.table('active_plan').put({ id: 'current', updated_at: now, plan: PLAN, locks: { 'monday-lunch': [10] } });
+    await v28.table('saved_plans').add({ week_start: '2026-01-05', slots: PLAN, locks: {}, created_at: now });
+  };
+
+  it('drops the meals table and leaves dishes, rules, plans and parts as they were', async () => {
+    let before = '';
+    await openV28(async (v28) => {
+      await fillRealistic(v28);
+      before = await snapshot(v28);
+    });
+
+    expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
+    expect(db.tables.map((t) => t.name)).not.toContain('meals');
+    expect(await snapshot(db)).toBe(before);
+  });
+});
+
+describe('v29 categories lose their stored kind', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PARTS = [
+    { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: now },
+    { id: 4, name: 'Extras', position: 3, varied: false, legacy: 'extra', created_at: now },
+    { id: 5, name: 'Dessert', position: 4, varied: true, created_at: now },
+  ];
+  const CATEGORIES = [
+    { id: 1, kind: 'base', name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, kind: 'extra', name: 'liquid', part_id: 4, created_at: '2026-02-02T00:00:00.000Z' },
+    { id: 3, kind: 'curry', name: 'lentil', part_id: 2, created_at: now },
+    // A category of the user's own part never had a kind.
+    { id: 4, name: 'Halwa', part_id: 5, created_at: now },
+    // No part: its kind is all that says where it belongs, so it is kept, and the row left as it was.
+    { id: 5, kind: 'base', name: 'Orphan', created_at: now },
+  ];
+  const EXPECTED = [
+    { id: 1, name: 'rice-based', part_id: 1, created_at: now },
+    { id: 2, name: 'liquid', part_id: 4, created_at: '2026-02-02T00:00:00.000Z' },
+    { id: 3, name: 'lentil', part_id: 2, created_at: now },
+    CATEGORIES[3],
+    CATEGORIES[4],
+  ];
+
+  async function openV28() {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v28 = new Dexie('FoodPlannerDB');
+    v28.version(28).stores(V28_STORES);
+    await v28.open();
+    await v28.table('parts').bulkAdd(PARTS);
+    await v28.table('categories').bulkAdd(CATEGORIES);
+    v28.close();
+    await db.open();
+  }
+
+  it('strips kind from every category that has a part, leaving name, part and created_at, and a category without a part as it was', async () => {
+    await openV28();
+
+    expect(await db.categories.orderBy('id').toArray()).toEqual(EXPECTED);
+  });
+
+  it('drops the kind index', async () => {
+    await openV28();
+
+    expect(db.categories.schema.indexes.map((i) => i.name).sort()).toEqual(['name', 'part_id']);
+  });
+
+  it('gives the same rows as its pure row step, which finds nothing to change in its own output', async () => {
+    await openV28();
+
+    expect(withoutCategoryKind(CATEGORIES as OldCategory[])).toEqual(EXPECTED.slice(0, 3));
+    expect(withoutCategoryKind(await db.categories.toArray())).toEqual([]);
   });
 });

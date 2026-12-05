@@ -4,7 +4,6 @@ import { cleanWhen, defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, 
 import type { PartRecord } from '@/types/part';
 import { capRules } from '@/rules/defaults';
 import type { ComponentRecord } from '@/types/component';
-import type { MealRecord } from '@/types/meal';
 
 // ─── Component CRUD ───────────────────────────────────────────────────────────
 
@@ -123,21 +122,6 @@ export async function saveComponent(
     }
     return componentId;
   });
-}
-
-// ─── Meal CRUD ────────────────────────────────────────────────────────────────
-
-export async function getAllMeals(): Promise<MealRecord[]> {
-  return db.meals.toArray();
-}
-
-export async function addMeal(meal: Omit<MealRecord, 'id'>): Promise<number> {
-  const record = { ...meal, created_at: meal.created_at || new Date().toISOString() };
-  return (await db.meals.add(record as MealRecord)) as number;
-}
-
-export async function deleteMeal(id: number): Promise<void> {
-  await db.meals.delete(id);
 }
 
 // ─── Rule CRUD ────────────────────────────────────────────────────────────────

@@ -294,7 +294,7 @@ describe('runAssistant: effects never write to the database', () => {
     const rulesBefore = await db.rules.count();
     const componentsBefore = await db.components.count();
     const idli = data.library.find((c) => c.name === 'Idli')!;
-    const baseCategory = data.categories.find((c) => c.kind === 'base')!;
+    const baseCategory = data.categories.find((c) => c.part_id === data.parts[0].id)!;
 
     const { gemini } = fakeGemini([
       callTool('propose_rule', { name: 'No Idli', spec: { template: 'exclude', params: { match: is('id', idli.id) } } }),

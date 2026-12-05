@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CategoryRecord } from '@/types/category';
+import type { OldCategory } from './old-category';
 import type { ConvertedPartKey as ComponentType } from '@/types/part';
 import type { OldDish } from './old-dish';
 import { BUILT_IN_BASE_SEED_NAMES, BUILT_IN_EXTRA_SEED_NAMES, materializeSeedComponents } from './seed-data';
@@ -45,7 +45,7 @@ const dish = (over: Partial<OldDish>): OldDish => ({
   ...over,
 });
 
-const cat = (id: number, kind: CategoryRecord['kind'], name: string): CategoryRecord => ({
+const cat = (id: number, kind: OldCategory['kind'], name: string): OldCategory => ({
   id, kind, name, created_at: '2026-01-01T00:00:00.000Z',
 });
 
@@ -196,11 +196,13 @@ describe('legacy-type checks', () => {
     expect(typePartIds([])).toBeUndefined();
   });
 
-  it('areCurryTypes is true only for a non-empty list of curry-kind categories', () => {
-    expect(areCurryTypes([cat(1, 'curry', 'Lentil'), cat(2, 'curry', 'Veg')])).toBe(true);
-    expect(areCurryTypes([cat(1, 'curry', 'Lentil'), cat(2, 'base', 'Rice')])).toBe(false);
-    expect(areCurryTypes([cat(1, 'extra', 'Crunchy')])).toBe(false);
-    expect(areCurryTypes([])).toBe(false);
+  it('areCurryTypes is true only for the starting Curry part (by its marker) with some categories', () => {
+    const lentil = { id: 1, name: 'Lentil', part_id: 2, created_at: '' };
+    expect(areCurryTypes({ legacy: 'curry' }, [lentil])).toBe(true);
+    expect(areCurryTypes({ legacy: 'curry' }, [])).toBe(false);
+    expect(areCurryTypes({ legacy: 'extra' }, [lentil])).toBe(false);
+    expect(areCurryTypes({}, [lentil])).toBe(false);
+    expect(areCurryTypes(undefined, [lentil])).toBe(false);
   });
 });
 

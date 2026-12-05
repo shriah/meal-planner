@@ -3,7 +3,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getAllComponents, getRules } from '@/services/food-db'
-import { getAllCategories, getCategoriesByKind } from '@/services/category-db'
+import { getAllCategories } from '@/services/category-db'
 import { getParts, getTagGroups } from '@/services/parts-db'
 import { cappedParts, libraryNames, rulePartsOf, type Names, type RuleRecord } from '@/rules'
 import type { ComponentRecord } from '@/types/component'
@@ -13,8 +13,6 @@ import type { TagGroupRecord } from '@/types/tags'
 
 export interface LibraryLookup {
   dishes: ComponentRecord[]
-  baseCategories: CategoryRecord[]
-  extraCategories: CategoryRecord[]
   /** Every category, of every part (the Curry part's curry types too). */
   categories: CategoryRecord[]
   /** Every rule: the ones dishes own, and the hand-written ones. Filter by `owner_component_id`. */
@@ -31,22 +29,17 @@ const LibraryLookupContext = createContext<LibraryLookup | null>(null)
 // `enabled` false skips the queries, so a hook under a provider reads the database only once.
 function useLookupQueries(enabled: boolean): LibraryLookup {
   const dishes = useLiveQuery(() => (enabled ? getAllComponents() : []), [enabled], undefined)
-  const baseCategories = useLiveQuery(() => (enabled ? getCategoriesByKind('base') : []), [enabled], undefined)
-  const extraCategories = useLiveQuery(() => (enabled ? getCategoriesByKind('extra') : []), [enabled], undefined)
   const categories = useLiveQuery(() => (enabled ? getAllCategories() : []), [enabled], undefined)
   const rules = useLiveQuery(() => (enabled ? getRules() : []), [enabled], undefined)
   const parts = useLiveQuery(() => (enabled ? getParts() : []), [enabled], undefined)
   const tagGroups = useLiveQuery(() => (enabled ? getTagGroups() : []), [enabled], undefined)
   return {
     dishes: dishes ?? [],
-    baseCategories: baseCategories ?? [],
-    extraCategories: extraCategories ?? [],
     categories: categories ?? [],
     rules: rules ?? [],
     parts: parts ?? [],
     tagGroups: tagGroups ?? [],
-    loaded: dishes !== undefined && baseCategories !== undefined && extraCategories !== undefined && categories !== undefined
-      && rules !== undefined && parts !== undefined && tagGroups !== undefined,
+    loaded: dishes !== undefined && categories !== undefined && rules !== undefined && parts !== undefined && tagGroups !== undefined,
   }
 }
 

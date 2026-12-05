@@ -20,7 +20,7 @@ const TAG_GROUPS: TagGroupRecord[] = [
   { id: 6, name: 'Spice level', position: 1, multiple: false, values: [{ id: 1, name: 'Mild' }, { id: 2, name: 'Hot' }], created_at: '' },
 ]
 const DATA: EditorData = {
-  components: [], parts: PARTS, categories: [], baseCategories: [], extraCategories: [], tagGroups: TAG_GROUPS,
+  components: [], parts: PARTS, categories: [], tagGroups: TAG_GROUPS,
   names: libraryNames({ dishes: [], categories: [], parts: PARTS, tagGroups: TAG_GROUPS }),
 }
 
@@ -100,6 +100,37 @@ describe('ConditionEditor tags', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Condition 1 field' }))
     const offered = (await screen.findAllByRole('option')).map((o) => o.textContent)
     expect(offered).toEqual(['Part', 'Dish', 'Category', 'Tag', 'Frequency'])
+  })
+})
+
+describe('ConditionEditor old category fields', () => {
+  // A stored rule on base_category_id or extra_category_id offers the categories of the starting Base or Extras part,
+  // found by its marker (until v29 they were found by the categories' stored kind).
+  const parts: PartRecord[] = [
+    { id: 1, name: 'Mains', position: 0, varied: true, legacy: 'base', created_at: '' },
+    { id: 2, name: 'Curry', position: 1, varied: true, legacy: 'curry', created_at: '' },
+    { id: 4, name: 'Extras', position: 3, varied: true, legacy: 'extra', created_at: '' },
+    { id: 5, name: 'Dessert', position: 4, varied: false, created_at: '' },
+  ]
+  const categories = [
+    { id: 11, name: 'Tiffin', part_id: 1, created_at: '' }, { id: 10, name: 'Rice-based', part_id: 1, created_at: '' },
+    { id: 20, name: 'Liquid', part_id: 4, created_at: '' }, { id: 30, name: 'Lentil', part_id: 2, created_at: '' },
+    { id: 40, name: 'Cold', part_id: 5, created_at: '' },
+  ]
+  const data: EditorData = { ...DATA, parts, categories, names: libraryNames({ dishes: [], categories, parts, tagGroups: TAG_GROUPS }) }
+  const offered = async (label: string) => {
+    await userEvent.click(screen.getByRole('combobox', { name: label }))
+    return (await screen.findAllByRole('option')).map((o) => o.textContent)
+  }
+
+  it('offers the Base part\'s categories, by name, for a base category condition', async () => {
+    renderEditor(is('base_category_id', 10), data)
+    expect(await offered('Add base category')).toEqual(['Tiffin'])
+  })
+
+  it('offers the Extras part\'s categories for an extra category condition', async () => {
+    renderEditor(is('extra_category_id', 99), data)
+    expect(await offered('Add extra category')).toEqual(['Liquid'])
   })
 })
 

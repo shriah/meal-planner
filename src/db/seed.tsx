@@ -5,27 +5,27 @@ import { db, type RuleRecord } from '@/db/client';
 import { is, type Matcher, type Meal } from '@/planner';
 import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/rules';
 import type { OldDish } from '@/db/old-dish';
-import type { CategoryKind } from '@/types/category';
 import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, storedDish } from '@/db/parts';
 import { ensurePartsAndTagGroups, loadConvertLookup } from '@/db/parts-store';
 
 type SeedData = typeof import('@/db/seed-data');
 
 // One read and one bulk add: a per-name async loop here lost the seed transaction (Dexie's zone).
+// A category is found by its part and name; a new one carries its part only.
 async function ensureSeedCategories({ BUILT_IN_BASE_SEED_NAMES, BUILT_IN_EXTRA_SEED_NAMES }: SeedData, partOfKind: { base: number; extra: number }): Promise<{
   base: Record<string, number>;
   extra: Record<string, number>;
 }> {
-  const wanted: [CategoryKind, readonly string[]][] = [['base', BUILT_IN_BASE_SEED_NAMES], ['extra', BUILT_IN_EXTRA_SEED_NAMES]];
-  const byKey = new Map((await db.categories.toArray()).map((category) => [`${category.kind}:${category.name}`, category.id]));
+  const wanted: [number, readonly string[]][] = [[partOfKind.base, BUILT_IN_BASE_SEED_NAMES], [partOfKind.extra, BUILT_IN_EXTRA_SEED_NAMES]];
+  const byKey = new Map((await db.categories.toArray()).map((category) => [`${category.part_id}:${category.name}`, category.id]));
 
   const now = new Date().toISOString();
-  const missing = wanted.flatMap(([kind, names]) => names.filter((name) => !byKey.has(`${kind}:${name}`)).map((name) => ({ kind, name, part_id: partOfKind[kind as 'base' | 'extra'], created_at: now })));
+  const missing = wanted.flatMap(([part_id, names]) => names.filter((name) => !byKey.has(`${part_id}:${name}`)).map((name) => ({ name, part_id, created_at: now })));
   const ids = await db.categories.bulkAdd(missing, { allKeys: true });
-  missing.forEach((c, i) => byKey.set(`${c.kind}:${c.name}`, Number(ids[i])));
+  missing.forEach((c, i) => byKey.set(`${c.part_id}:${c.name}`, Number(ids[i])));
 
-  const lookup = (kind: CategoryKind, names: readonly string[]) => Object.fromEntries(names.map((name) => [name, byKey.get(`${kind}:${name}`)!]));
-  return { base: lookup('base', BUILT_IN_BASE_SEED_NAMES), extra: lookup('extra', BUILT_IN_EXTRA_SEED_NAMES) };
+  const lookup = (part: number, names: readonly string[]) => Object.fromEntries(names.map((name) => [name, byKey.get(`${part}:${name}`)!]));
+  return { base: lookup(partOfKind.base, BUILT_IN_BASE_SEED_NAMES), extra: lookup(partOfKind.extra, BUILT_IN_EXTRA_SEED_NAMES) };
 }
 
 let seeding: Promise<void> | undefined;
@@ -67,8 +67,9 @@ async function seed(data: SeedData): Promise<void> {
     { categories: existing, components: [seededPoori, ...seededRest] as OldDish[] },
     { parts, tagGroups: tagGroupIds },
   );
-  const stored = new Set(existing.filter((c) => c.kind === 'curry').map((c) => c.name));
-  await db.categories.bulkAdd(newCategories.filter((c) => !stored.has(c.name)));
+  const stored = new Set(existing.filter((c) => c.part_id === parts.curry).map((c) => c.name));
+  // The conversion gives a new curry category the old curry kind (the upgrades read it); the seed stores its part only.
+  await db.categories.bulkAdd(newCategories.filter((c) => !stored.has(c.name)).map(({ name, part_id, created_at }) => ({ name, part_id, created_at })));
   const lookup = (await loadConvertLookup())!;
   // The seed data is written in the old terms: each dish is converted, then stored with its part, category and tags only.
   const pooriRecord = convertDish(seededPoori as OldDish, lookup);

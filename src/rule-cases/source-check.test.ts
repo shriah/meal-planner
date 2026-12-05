@@ -21,10 +21,10 @@ export function oldVocabularyHits(text: string): string[] {
 /** Files allowed to use the old vocabulary, each with why. Per file, never a directory: a new file must earn its entry. */
 const ALLOWED: Record<string, string> = {
   // Conversion, seed and upgrades: they read data written in the old terms.
-  'db/client.ts': 'Dexie upgrades v14 to v28 read old rows',
-  'db/parts.ts': 'the four starting parts and tag groups, and the old-to-new conversion tables',
-  'db/parts-store.ts': 'seeds the starting parts and builds the lookup the seed converts through',
+  'db/client.ts': 'Dexie upgrades up to v29 read old rows',
+  'db/parts.ts': 'the four starting parts and tag groups, the old-to-new conversion tables, and areCurryTypes (the Curry part by its marker)',
   'db/old-dish.ts': 'the shape of a dish as stored before v28, read by the upgrade',
+  'db/old-category.ts': 'CategoryKind: the kind a category carried before v29, read by the upgrades and the seed',
   'db/legacy-rules.ts': 'upgrade v19/v24 rewrites of stored rules',
   'db/legacy-v14.ts': 'upgrade v14 rewrite of stored rules',
   'db/rules-over-parts.ts': 'upgrade v27 maps stored rules from old fields to parts and tags',
@@ -36,22 +36,17 @@ const ALLOWED: Record<string, string> = {
   'planner/types.ts': 'ROLES and the part `legacy` key: the old types stored rules name',
   'rules/conditions.ts': 'OLD_CONDITION_FIELDS: old fields a stored condition may still name',
   'rules/describe.ts': 'describes stored rules that still name old fields',
-  'rules/legacy-parts.ts': 'maps a stored rule type to the part carrying that legacy key',
+  'rules/legacy-parts.ts': 'maps a stored rule type to the part carrying that legacy key; names the Curry part\'s categories as curry types',
   'rules/record.ts': 'OLD_DISH_FIELDS and TYPE_FIELDS: schema that still reads stored rules',
   'rules/templates.ts': 'a template reading the old `componentType` condition of stored rules',
   'rules/defaults.ts': 'stock default rules attach to the starting parts by their legacy key',
   'rules/test-parts.ts': 'the four starting parts as a rule-test fixture, keyed by legacy',
-  'components/rules/editor/ConditionEditor.tsx': 'labels for old fields in stored conditions',
+  'components/rules/editor/ConditionEditor.tsx': 'labels and options (the starting Base and Extras parts\' categories) for old fields in stored conditions',
   'components/rules/presets.ts': 'presets attach to the starting parts by their legacy key',
   'assistant/tools.ts': 'refusal lists naming the old fields the assistant must not write',
   'assistant/prompt.ts': 'tells the assistant never to use the old fields; keyword list',
-  // Categories still carry a `kind` ('base', 'extra' or 'curry') as stored.
-  'types/category.ts': 'CategoryKind: the stored kind of a category',
+  // The part `legacy` key: the starting parts' markers (a later stage removes them).
   'types/part.ts': 'ConvertedPartKey: the four starting parts\' legacy keys',
-  'services/category-db.ts': 'category kinds as stored',
-  'assistant/retrieve.ts': 'skips categories of the stored curry kind',
-  'components/library/LibraryLookup.tsx': 'reads categories by their stored kind',
-  'components/rules/editor/RuleEditor.tsx': 'splits categories by their stored kind',
   // The rule-case library is written over the starting library and the old stored-rule forms.
   'rule-cases/library.ts': 'case library built on the starting parts',
   'rule-cases/seeded-library.ts': 'the seeded library the cases run on',

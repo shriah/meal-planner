@@ -1,10 +1,6 @@
 import { db } from '@/db/client';
 import { linkRule, readLink } from '@/rules';
-import type { CategoryKind, CategoryRecord } from '@/types/category';
-
-export async function getCategoriesByKind(kind: CategoryKind): Promise<CategoryRecord[]> {
-  return db.categories.where('kind').equals(kind).sortBy('name');
-}
+import type { CategoryRecord } from '@/types/category';
 
 /** The categories of one part, by name. */
 export async function getCategoriesByPart(partId: number): Promise<CategoryRecord[]> {
@@ -16,26 +12,14 @@ export async function getAllCategories(): Promise<CategoryRecord[]> {
   return db.categories.orderBy('name').toArray();
 }
 
-/**
- * Adds a category to a part. A category of a converted part keeps the kind of its part (base, extra or curry); one of
- * any other part has no kind.
- */
+/** Adds a category to a part. */
 export async function addCategory(category: { part_id: number; name: string }): Promise<number> {
-  return db.transaction('rw', db.categories, db.parts, async () => {
-    const partId = category.part_id;
-    // The stored marker, read where it is: a part deleted or never converted gives no kind.
-    const legacy = (await db.parts.get(partId))?.legacy;
-    const kind = KINDS.find((k) => k === legacy);
-    return (await db.categories.add({
-      name: category.name,
-      part_id: partId,
-      ...(kind && { kind }),
-      created_at: new Date().toISOString(),
-    })) as number;
-  });
+  return (await db.categories.add({
+    name: category.name,
+    part_id: category.part_id,
+    created_at: new Date().toISOString(),
+  })) as number;
 }
-
-const KINDS: readonly CategoryKind[] = ['base', 'extra', 'curry'];
 
 export async function renameCategory(id: number, name: string): Promise<void> {
   await db.categories.update(id, { name });
