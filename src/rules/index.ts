@@ -26,3 +26,4 @@ export {
   type CategoryPart, type FormContext, type FormField, type FormFieldKind, type TemplateForm, type Draft, type DraftErrors, type DraftResult,
 } from './form';
 export { allowedMealsOf } from './meals';
+export { withoutInMatcher, withoutReferences, withoutOwnedLink, type Removed, type Cleanup, type Simplified } from './without-references';
