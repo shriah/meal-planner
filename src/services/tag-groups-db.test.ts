@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
+import { markInitialised } from '@/db/app-state';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { runSeed } from '@/db/seed';
 import type { ComponentRecord } from '@/types/component';
@@ -12,7 +13,7 @@ const dish = (id: number, extra: Partial<ComponentRecord> = {}) =>
   ({ id, name: `Dish ${id}`, part_id: 1, tags: {}, created_at: '', ...extra }) as ComponentRecord;
 
 beforeEach(async () => {
-  await Promise.all([db.components.clear(), db.tag_groups.clear(), db.parts.clear()]);
+  await Promise.all([db.components.clear(), db.tag_groups.clear(), db.parts.clear(), db.app_state.clear()]);
   await ensurePartsAndTagGroups();
 });
 
@@ -105,11 +106,18 @@ describe('tag groups', () => {
     expect(await db.tag_groups.get(dietary.id)).toBeUndefined();
     expect((await db.components.toArray()).map((c) => c.tags)).toEqual([{ [protein.id]: [3] }, {}, { [protein.id]: [1] }]);
 
+    // Only the first-run flag (the app sets it when it seeds) can keep the library from being new again once it is empty.
+    await db.components.clear();
+    await db.parts.clear();
+    for (const g of await getTagGroups()) await deleteTagGroup(g.id);
+    await markInitialised();
     db.close();
     await db.open();
     await runSeed();
     await ensurePartsAndTagGroups();
-    expect((await getTagGroups()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']);
+    expect(await getTagGroups()).toEqual([]);
+    expect(await db.parts.count()).toBe(0);
+    expect(await db.components.count()).toBe(0);
   });
 
   it('never reuses the id of a deleted value, even the largest', async () => {

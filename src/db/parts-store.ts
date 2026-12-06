@@ -45,7 +45,7 @@ export async function ensurePartsAndTagGroups(): Promise<{ parts: PartRecord[]; 
 /**
  * The lookup `convertDish` needs, built from stored data and matched by `legacy` (seed vocabulary: the seed is written
  * in the old terms). Undefined when the library lacks any of the four starting parts or tag groups. Runs inside a
- * transaction that includes `db.parts`, `db.tag_groups`, `db.components` and `db.categories`.
+ * transaction that includes `db.parts`, `db.tag_groups`, `db.components`, `db.categories` and `db.app_state`.
  */
 export async function loadConvertLookup(): Promise<ConvertLookup | undefined> {
   const { parts, tagGroups } = await ensurePartsAndTagGroups();

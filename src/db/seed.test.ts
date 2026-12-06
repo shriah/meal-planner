@@ -405,5 +405,22 @@ describe('runSeed', () => {
       expect(await db.categories.count()).toBe(0);
       expect(await db.rules.count()).toBe(rules);
     });
+
+    it('marks the library started even when the seed is skipped, so parts deleted afterwards stay deleted', async () => {
+      // A new library holding only three of the four starting tag groups: the parts are made, the seed is skipped.
+      const at = new Date().toISOString();
+      await db.tag_groups.bulkAdd(CONVERTED_TAG_GROUP_KEYS.slice(0, 3).map((k, position) => {
+        const { name, multiple, values } = CONVERTED_TAG_GROUPS[k];
+        return { name, position, multiple, values: values.map((v, i) => ({ id: i + 1, name: v })), legacy: k, created_at: at };
+      }) as never[]);
+      await runSeed();
+      expect(await db.parts.count()).toBe(4);
+      expect(await db.components.count()).toBe(0);
+      await db.parts.clear();
+
+      await runSeed();
+
+      expect(await db.parts.count()).toBe(0);
+    });
   });
 });

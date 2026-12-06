@@ -1542,7 +1542,7 @@ db.version(29).stores({
 });
 
 // v30 adds `app_state`, one row that says the library has been given its starting data ("new library" is decided by it,
-// never by emptiness). A library that already has a part or a dish was used, so it is marked started; one with neither
+// never by emptiness). A library that already has any part, dish, tag group, rule, category or saved plan was used, so it is marked started; one with none
 // was never used and stays unset (still new). Only the `app_state` row is written.
 db.version(30).stores({
   categories: '++id, name, part_id',
@@ -1557,8 +1557,11 @@ db.version(30).stores({
   tag_groups: '++id',
   app_state: 'id',
 }).upgrade(async (tx) => {
-  if ((await tx.table('parts').count()) > 0 || (await tx.table('components').count()) > 0) {
-    await tx.table('app_state').put({ id: 'app', initialised: true });
+  for (const name of ['parts', 'components', 'tag_groups', 'rules', 'categories', 'saved_plans']) {
+    if ((await tx.table(name).count()) > 0) {
+      await tx.table('app_state').put({ id: 'app', initialised: true });
+      return;
+    }
   }
 });
 

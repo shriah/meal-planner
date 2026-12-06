@@ -5,8 +5,8 @@ import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { defaultRules } from '@/rules/defaults';
 import type { RuleRecord } from '@/rules';
 import { getParts } from '@/services/parts-db';
-import { addCategory } from '@/services/category-db';
 import { runSeed } from '@/db/seed';
+import { markInitialised } from '@/db/app-state';
 import { addPart, deletePart, movePart, renamePart, setPartVaried, syncStockDefaults } from '@/services/parts-edit';
 
 const partIds = (rule: RuleRecord | undefined) => {
@@ -16,7 +16,7 @@ const partIds = (rule: RuleRecord | undefined) => {
 const stored = async (key: string) => (await db.rules.toArray()).find((r) => r.default_key === key);
 
 beforeEach(async () => {
-  await Promise.all([db.rules.clear(), db.categories.clear(), db.components.clear(), db.parts.clear()]);
+  await Promise.all([db.rules.clear(), db.categories.clear(), db.components.clear(), db.parts.clear(), db.app_state.clear()]);
   const { parts } = await ensurePartsAndTagGroups();
   const sorted = [...parts].sort((a, b) => a.position - b.position);
   await db.rules.bulkAdd(defaultRules(sorted).map((r) => ({ ...r, enabled: true, created_at: '' })) as RuleRecord[]);
@@ -86,12 +86,18 @@ describe('parts service', () => {
     expect(await db.categories.get(lentil)).toBeUndefined();
     expect(partIds(await stored('variety'))).not.toContain(P.curry);
 
+    // Only the first-run flag (the app sets it when it seeds) can keep the library from being new again once it is empty.
+    await db.components.clear();
+    for (const p of await getParts()) await deletePart(p.id);
+    await db.tag_groups.clear();
+    await markInitialised();
     db.close();
     await db.open();
     await runSeed();
     await ensurePartsAndTagGroups();
-    await addCategory({ name: 'Rice-based', part_id: P.base });
-    expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Subzi', 'Extras']);
+    expect(await getParts()).toEqual([]);
+    expect(await db.tag_groups.count()).toBe(0);
+    expect(await db.components.count()).toBe(0);
   });
 
   it('keeps four parts and resolves legacy ids after a rename and reopen', async () => {

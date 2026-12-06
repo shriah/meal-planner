@@ -1883,6 +1883,25 @@ describe('v30 a used library is marked as started', () => {
     expect(await db.app_state.get('app')).toBeUndefined();
   });
 
+  it('marks a library that has only tag groups as started', async () => {
+    await openV29(async (v29) => { await v29.table('tag_groups').add({ name: 'Dietary', position: 0, multiple: true, values: [], legacy: 'dietary', created_at: now }); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+    expect(await db.parts.count()).toBe(0);
+  });
+
+  it('marks a library that has only rules, categories or saved plans as started', async () => {
+    for (const [table, row] of [
+      ['rules', RULE],
+      ['categories', { id: 1, name: 'rice-based', part_id: 1, created_at: now }],
+      ['saved_plans', { week_start: '2026-01-05', slots: [], locks: {}, created_at: now }],
+    ] as const) {
+      await openV29(async (v29) => { await v29.table(table).add(row); });
+
+      expect(await db.app_state.toArray(), table).toEqual([{ id: 'app', initialised: true }]);
+    }
+  });
+
   it('writes to no other table', async () => {
     const rows = async (d: Dexie) => JSON.stringify(await Promise.all(['parts', 'components', 'rules', 'categories', 'saved_plans', 'notices'].map((t) => d.table(t).toArray())));
     let before = '';

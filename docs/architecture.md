@@ -110,11 +110,11 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
 - **New databases and the first-run flag (v30).** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
   "New library" is decided by a stored flag, never by emptiness: the one `app_state` row (`{ id: 'app', initialised: true }`, `src/db/app-state.ts`).
   `ensurePartsAndTagGroups` creates the four starting parts (and the four starting tag groups when there are none) only while the flag is unset and the
-  library has no parts and no dishes; it never writes the flag. `seed` returns at once when the flag is set, and sets it as the last write of the seed
-  transaction (which therefore includes `db.app_state`; so must any caller's transaction around `ensurePartsAndTagGroups`). Anything the user deletes stays deleted,
+  library has no parts and no dishes; it never writes the flag. `seed` returns at once when the flag is set, and sets it right after creating the starting parts, on every path past that gate, in the seed
+  transaction (a failure rolls it back; the transaction therefore includes `db.app_state`; so must any caller's transaction around `ensurePartsAndTagGroups`). Anything the user deletes stays deleted,
   even a library emptied of every part, tag group and dish. The seed itself runs only on a library with no dishes that still holds all four starting parts and groups
-  (it is written over them); otherwise it is skipped. The v30 upgrade marks a library that has a part or a dish as started and writes nothing else; a library with
-  neither was never used, stays unset and is seeded on first open. No upgrade below v30 may call `ensurePartsAndTagGroups` or `loadConvertLookup` (`app_state` does not exist there).
+  (it is written over them); otherwise it is skipped. The v30 upgrade marks a library that has any part, dish, tag group, rule, category or saved plan as started and writes nothing else; a library with
+  none was never used, stays unset and is seeded on first open. No upgrade below v30 may call `ensurePartsAndTagGroups` or `loadConvertLookup` (`app_state` does not exist there).
   `isInitialised` and `markInitialised` return Dexie promises rather than being `async`: an async wrapper called inside the seed's async chain lost the transaction.
 - **Reading and writing dishes.** A dish is stored as `part_id`, `category_id` and `tags` only; a save writes exactly the fields it is given
   (`saveComponent`/`updateComponent` in `src/services/food-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,

@@ -45,10 +45,13 @@ async function seed(data: SeedData): Promise<void> {
   if (await isInitialised()) return;
   // A new library gets its starting parts and tag groups; planning reads them without writing.
   const { parts: storedParts } = await ensurePartsAndTagGroups();
+  // Set on every path from here (it must follow the line above, which reads it): the seed is one transaction,
+  // so a failure rolls the flag back with the rest.
+  await markInitialised();
   const count = await db.components.count();
-  // The seed is written over the four starting parts and tag groups; a library that deleted one is not seeded.
   if (count > 0) return; // Already seeded
   const starting = await loadConvertLookup();
+  // The seed is written over the four starting parts and tag groups; a library that deleted one is not seeded.
   if (!starting) return;
 
   const {
@@ -114,7 +117,6 @@ async function seed(data: SeedData): Promise<void> {
     ];
   });
   await db.rules.bulkAdd(owned.map((r) => ({ ...r, enabled: true, created_at: now })));
-  await markInitialised();
 }
 
 export function SeedBootstrap({ children }: { children: React.ReactNode }) {
