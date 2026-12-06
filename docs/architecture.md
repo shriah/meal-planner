@@ -381,8 +381,8 @@ transaction. Nothing else writes rules for a delete.
   | `only_allow` | match left nothing or everything: delete; `parts` emptied: **ask** |
   | `pairs_with` | match left nothing or everything: delete; `categories` emptied: **ask** |
 
-  A list a delete emptied before cleanup (stock defaults follow a deleted part first, so `variety` may arrive as `part in []`) counts as `'nothing'` for a kind
-  the delete removes. `ask` carries the cleaned spec (a vacuous match is stored as `{ any: [] }`; `parts` or `categories` may be `[]`, which no longer parses, so the
+  A list that was already empty is left as it is (a rule `id in []` stays); only a list this delete emptied is `'nothing'`. A stock default that sync rewrites
+  from a list of parts to none (`syncStockDefaultsReport` names them) is deleted by `deletePart`, exactly those. `ask` carries the cleaned spec (a vacuous match is stored as `{ any: [] }`; `parts` or `categories` may be `[]`, which no longer parses, so the
   rule is shown as invalid until edited).
 - **A dish's own link** (`withoutOwnedLink`, the code `deleteComponent` and `deleteCategory` used to hold) is cleaned by what it says, not by its stored shape: it loses
   removed dishes or categories from `values` and removed dishes from `when`, is deleted when a list empties or its target part or a waited-for part is removed, and is

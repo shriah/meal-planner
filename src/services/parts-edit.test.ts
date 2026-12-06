@@ -164,6 +164,29 @@ describe('deleting a part cleans the rules that name it', () => {
     expect(await db.rules.toArray()).toEqual(before);
   });
 
+  it('a default left over no varied part survives deleting an unrelated part, and returns with varied', async () => {
+    const parts = await db.parts.toArray();
+    for (const p of parts) await setPartVaried(p.id, false);
+    expect(partIds(await stored('variety'))).toEqual([]);
+    const extra = await addPart('Dessert');
+    await setPartVaried(extra, false);
+    await deletePart(extra);
+    expect(await stored('variety')).toBeDefined();
+    expect(await stored('spacing')).toBeDefined();
+    await setPartVaried(parts[0].id, true);
+    expect(partIds(await stored('variety'))).toEqual([parts[0].id]);
+  });
+
+  it('deleting the last varied part deletes the unedited defaults that listed it, and only those', async () => {
+    const parts = await db.parts.toArray();
+    for (const p of parts.slice(1)) await setPartVaried(p.id, false);
+    const result = await deletePart(parts[0].id);
+    expect(await stored('variety')).toBeUndefined();
+    expect(await stored('spacing')).toBeUndefined();
+    expect(await stored('sides-only-when-asked')).toBeDefined();
+    expect(result.removed.map((r) => r.name).sort()).toEqual(['No dish on the same or next day', 'Vary dishes across the week']);
+  });
+
   it('deleting every part leaves no default over parts that are gone', async () => {
     for (const p of await db.parts.toArray()) await deletePart(p.id);
     expect((await db.rules.toArray()).filter((r) => ['variety', 'spacing', 'sides-only-when-asked'].includes(r.default_key ?? ''))).toEqual([]);

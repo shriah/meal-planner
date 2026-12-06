@@ -30,17 +30,6 @@ function isRemoved(field: Parameters<typeof refKindOf>[0], value: unknown, remov
   }
 }
 
-/** Whether `removed` takes away anything of this kind. */
-function hasRemoved(kind: ReturnType<typeof refKindOf>, removed: Removed): boolean {
-  switch (kind) {
-    case 'components': return !!removed.components?.length;
-    case 'categories': return !!removed.categories?.length;
-    case 'parts': return !!removed.parts?.length;
-    case 'tags': return !!removed.tags?.length || !!removed.tagGroups?.length;
-    default: return false;
-  }
-}
-
 /**
  * `m` without the references in `removed`. A leaf on a removed value loses it (`'nothing'` when no value is left; `hasAll`
  * is `'nothing'` as soon as one is gone; `neq` on a removed value is `'everything'`). `all` is `'nothing'` if a child is,
@@ -50,11 +39,8 @@ function hasRemoved(kind: ReturnType<typeof refKindOf>, removed: Removed): boole
 export function withoutInMatcher(m: Matcher, removed: Removed): Simplified {
   if (isLeaf(m)) {
     if (!refKindOf(m.field)) return m;
-    const many = Array.isArray(m.value);
-    const values = (many ? m.value : [m.value]) as unknown[];
+    const values = (Array.isArray(m.value) ? m.value : [m.value]) as unknown[];
     const gone = values.filter((v) => isRemoved(m.field, v, removed));
-    // A list this delete emptied before we got here (stock defaults follow a deleted part first) matches nothing too.
-    if (gone.length === 0 && values.length === 0 && many && m.op !== 'hasAll' && hasRemoved(refKindOf(m.field), removed)) return 'nothing';
     if (gone.length === 0) return m;
     if (m.op === 'neq') return 'everything';
     if (m.op === 'hasAll') return 'nothing';

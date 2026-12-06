@@ -35,13 +35,25 @@ export async function previewCleanup(removed: Removed, parts?: readonly PartReco
  * (which includes `db.rules`, `db.parts` and `db.notices`). A rule that would otherwise need an answer is deleted unless
  * `decisions` says `modify` for its id, which keeps it switched off with the references removed. Writes only rules that
  * change, and a `rule-cleanup` notice when any did. `parts` are the parts as the dishes' links were made over (default:
- * the stored ones; a part delete passes the parts from before it).
+ * the stored ones; a part delete passes the parts from before it). `alsoRemove` are rule ids deleted outright.
  */
-export async function cleanRules(removed: Removed, decisions: Record<number, CleanupDecision> = {}, parts?: readonly PartRecord[]): Promise<CleanupResult> {
+export async function cleanRules(
+  removed: Removed,
+  decisions: Record<number, CleanupDecision> = {},
+  parts?: readonly PartRecord[],
+  alsoRemove: readonly number[] = [],
+): Promise<CleanupResult> {
   const result: CleanupResult = { changed: [], removed: [], switchedOff: [] };
   const entries: RuleCleanupEntry[] = [];
   for (const { rule, cleanup } of await plan(removed, parts ?? (await partsInOrder()))) {
     const named = { id: rule.id, name: rule.name };
+    // A rule the caller already knows is left with nothing to be about (`alsoRemove`) goes, whatever cleaning would say.
+    if (alsoRemove.includes(rule.id)) {
+      await db.rules.delete(rule.id);
+      result.removed.push(named);
+      entries.push({ ...named, reason: 'removed' });
+      continue;
+    }
     if (cleanup.kind === 'same') continue;
     if (cleanup.kind === 'rewritten') {
       await db.rules.update(rule.id, { spec: cleanup.spec });

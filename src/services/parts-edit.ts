@@ -22,9 +22,24 @@ function validName(name: string, parts: readonly PartRecord[], selfId?: number):
  * written. Returns how many rules were rewritten. Runs inside a transaction that includes `db.rules`.
  */
 export async function syncStockDefaults(before: PartRecord[], after: PartRecord[]): Promise<number> {
+  return (await syncStockDefaultsReport(before, after)).rewritten;
+}
+
+/** The part ids a stock default's match lists, or undefined when it lists none (a default not about parts). */
+const listedParts = (spec: unknown): number[] | undefined => {
+  const value = (spec as { params?: { match?: { field?: string; value?: unknown } } }).params?.match;
+  return value?.field === 'part' && Array.isArray(value.value) ? (value.value as number[]) : undefined;
+};
+
+/**
+ * `syncStockDefaults`, also saying which rules it rewrote from a list of parts to none: a default this change left with
+ * no part to be about. A default that was already over no part is not among them.
+ */
+export async function syncStockDefaultsReport(before: PartRecord[], after: PartRecord[]): Promise<{ rewritten: number; emptied: number[] }> {
   const was = new Map(defaultRules(byPosition(before)).map((r) => [r.default_key, r.spec]));
   const now = new Map(defaultRules(byPosition(after)).map((r) => [r.default_key, r.spec]));
   let rewritten = 0;
+  const emptied: number[] = [];
   for (const rule of await db.rules.toArray()) {
     const key = rule.default_key;
     if (!key || rule.id === undefined) continue;
@@ -33,8 +48,9 @@ export async function syncStockDefaults(before: PartRecord[], after: PartRecord[
     if (!stock || !next || !same(rule.spec, stock) || same(stock, next)) continue;
     await db.rules.update(rule.id, { spec: next });
     rewritten++;
+    if ((listedParts(stock)?.length ?? 0) > 0 && listedParts(next)?.length === 0) emptied.push(rule.id);
   }
-  return rewritten;
+  return { rewritten, emptied };
 }
 
 /**
@@ -44,13 +60,13 @@ export async function syncStockDefaults(before: PartRecord[], after: PartRecord[
 async function editParts<T = void>(
   edit: (parts: PartRecord[]) => Promise<PartRecord[] | void> | PartRecord[] | void,
   sync = true,
-  afterSync?: (before: PartRecord[], after: PartRecord[]) => Promise<T>,
+  afterSync?: (before: PartRecord[], after: PartRecord[], emptied: number[]) => Promise<T>,
 ): Promise<T | undefined> {
   return db.transaction('rw', db.parts, db.rules, db.categories, db.components, db.notices, async () => {
     const before = byPosition(await db.parts.toArray());
     const after = (await edit(before)) ?? before;
-    if (sync) await syncStockDefaults(before, after);
-    return afterSync?.(before, after);
+    const emptied = sync ? (await syncStockDefaultsReport(before, after)).emptied : [];
+    return afterSync?.(before, after, emptied);
   });
 }
 
@@ -130,6 +146,6 @@ export async function deletePart(id: number, decisions?: Record<number, CleanupD
     await db.parts.delete(id);
     // Positions stay as they are (gaps are fine); only the order matters.
     return before.filter((p) => p.id !== id);
-  }, true, (before) => (removed ? cleanRules(removed, decisions, before) : Promise.resolve(undefined)));
+  }, true, (before, _after, emptied) => (removed ? cleanRules(removed, decisions, before, emptied) : Promise.resolve(undefined)));
   return result ?? { changed: [], removed: [], switchedOff: [] };
 }
