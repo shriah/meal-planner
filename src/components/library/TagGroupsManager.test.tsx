@@ -11,6 +11,12 @@ import { getTagGroups } from '@/services/parts-db';
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup';
 import { TagGroupsManager } from './TagGroupsManager';
 
+/** Clicks a delete once it is enabled: it waits for the rules it would break to be read. */
+async function clickWhenReady(button: HTMLElement) {
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
+
 beforeEach(async () => {
   await Promise.all([db.components.clear(), db.categories.clear(), db.rules.clear(), db.parts.clear(), db.tag_groups.clear()]);
   await ensurePartsAndTagGroups();
@@ -130,7 +136,7 @@ describe('TagGroupsManager', () => {
     expect(sheet.getByText(/Remove from 2 dishes\?/)).toBeInTheDocument();
     expect((await getTagGroups()).find((g) => g.id === id)?.values).toHaveLength(2);
 
-    await userEvent.click(sheet.getByRole('button', { name: 'Remove Mild' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Remove Mild' }));
     await waitFor(async () => expect((await getTagGroups()).find((g) => g.id === id)?.values.map((v) => v.name)).toEqual(['Hot']));
     expect((await db.components.toArray()).map((c) => c.tags?.[id])).toEqual([undefined, undefined, [hot]]);
   });
@@ -157,7 +163,7 @@ describe('TagGroupsManager', () => {
 
     await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level' }));
     expect(sheet.getByText(/Remove from 1 dish\?/)).toBeInTheDocument();
-    await userEvent.click(sheet.getByRole('button', { name: 'Remove Spice level' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Remove Spice level' }));
     await waitFor(async () => expect((await getTagGroups()).some((g) => g.id === id)).toBe(false));
     expect((await db.components.toArray())[0].tags?.[id]).toBeUndefined();
   });
@@ -188,7 +194,7 @@ describe('TagGroupsManager', () => {
       }
       await userEvent.click(section(sheet, 'Dietary').getByRole('button', { name: 'Delete Dietary' }));
       expect(sheet.getByText(/Remove from 1 dish\?/)).toBeInTheDocument();
-      await userEvent.click(sheet.getByRole('button', { name: 'Remove Dietary' }));
+      await clickWhenReady(sheet.getByRole('button', { name: 'Remove Dietary' }));
       await waitFor(async () => expect((await getTagGroups()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']));
       expect((await db.components.toArray())[0].tags).toEqual({ [protein.id]: [2] });
     });
@@ -253,7 +259,7 @@ describe('TagGroupsManager: rules a delete would break', () => {
 
     const asked = await sheet.findByRole('group', { name: 'Needs mild' });
     expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
-    await userEvent.click(sheet.getByRole('button', { name: 'Remove Mild' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Remove Mild' }));
     await waitFor(async () => expect((await getTagGroups()).find((g) => g.id === id)?.values.map((v) => v.name)).toEqual(['Hot']));
     expect(await db.rules.get(rule)).toBeUndefined();
   });
@@ -265,8 +271,38 @@ describe('TagGroupsManager: rules a delete would break', () => {
     const sheet = await open();
     await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level' }));
     await userEvent.click(within(await sheet.findByRole('group', { name: 'Needs mild' })).getByRole('radio', { name: 'Modify rule' }));
-    await userEvent.click(sheet.getByRole('button', { name: 'Remove Spice level' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Remove Spice level' }));
     await waitFor(async () => expect((await getTagGroups()).some((g) => g.id === id)).toBe(false));
     expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
+  });
+});
+
+describe('TagGroupsManager: reading the rules a delete affects', () => {
+  it('shows the confirmation at once for a held value, with Remove disabled until the rules are read', async () => {
+    const { id, mild } = await spiceGroup();
+    await dish('Dal', { [id]: [mild] });
+    let release!: (rules: []) => void;
+    vi.spyOn(tagDb, 'previewDeleteTagValue').mockReturnValue(new Promise((r) => { release = r; }));
+    render(<TagGroupsManager />);
+    const sheet = await open();
+    await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level value Mild' }));
+    expect(sheet.getByText(/Remove from 1 dish\?/)).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Remove Mild' })).toBeDisabled();
+    release([]);
+    await waitFor(() => expect(sheet.getByRole('button', { name: 'Remove Mild' })).toBeEnabled());
+  });
+
+  it('shows an error and keeps Remove disabled when the rules cannot be read, for a held and an unheld value', async () => {
+    const { id, mild } = await spiceGroup();
+    await dish('Dal', { [id]: [mild] });
+    vi.spyOn(tagDb, 'previewDeleteTagValue').mockRejectedValue(new Error('boom'));
+    render(<TagGroupsManager />);
+    const sheet = await open();
+    await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level value Mild' }));
+    expect(await sheet.findByText(/Could not check which rules/)).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Remove Mild' })).toBeDisabled();
+    await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level value Hot' }));
+    expect(await sheet.findByRole('button', { name: 'Remove Hot' })).toBeDisabled();
+    expect((await getTagGroups()).find((g) => g.id === id)?.values).toHaveLength(2);
   });
 });

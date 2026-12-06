@@ -13,6 +13,12 @@ import { addCategory, getCategoriesByPart } from '@/services/category-db';
 import { addPart } from '@/services/parts-edit';
 import { ComponentLibrary } from './ComponentLibrary';
 
+/** Clicks a delete once it is enabled: it waits for the rules it would break to be read. */
+async function clickWhenReady(button: HTMLElement) {
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
+
 afterEach(() => {
   cleanup();
 });
@@ -179,7 +185,7 @@ describe('CategoryManager', () => {
 
     expect(screen.getByText('Delete category: Delete “Liquid”? Components and rules that use it will be cleaned up automatically.')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' }));
+    await clickWhenReady(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' }));
 
     await waitFor(async () => {
       const extraCategories = await getCategoriesByPart(P.extra);
@@ -216,7 +222,7 @@ describe('CategoryManager: rules a delete would break', () => {
     const asked = await screen.findByRole('group', { name: 'Liquid only' });
     expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
     await userEvent.click(within(asked).getByRole('radio', { name: 'Modify rule' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' }));
+    await clickWhenReady(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' }));
 
     await waitFor(async () => expect((await getCategoriesByPart(P.extra)).map((c) => c.name)).not.toContain('Liquid'));
     expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
@@ -230,5 +236,19 @@ describe('CategoryManager: rules a delete would break', () => {
     await userEvent.click(within(await screen.findByRole('listitem', { name: 'Liquid' })).getByRole('button', { name: 'Delete Category' }));
     await screen.findByRole('button', { name: 'Delete Liquid cleanup is automatic' });
     expect(screen.queryByRole('radio')).toBeNull();
+  });
+});
+
+describe('CategoryManager: reading the rules a delete affects', () => {
+  it('keeps Delete disabled when the rules cannot be read', async () => {
+    await seedCategories();
+    vi.spyOn(categoryDb, 'previewDeleteCategory').mockRejectedValue(new Error('boom'));
+    render(<><ComponentLibrary /><Toaster /></>);
+    const sheet = await openManager();
+    await userEvent.click(await sheet.findByRole('tab', { name: 'Extras' }));
+    await userEvent.click(within(await screen.findByRole('listitem', { name: 'Liquid' })).getByRole('button', { name: 'Delete Category' }));
+    expect(await screen.findByText(/Could not check which rules/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' })).toBeDisabled();
+    vi.restoreAllMocks();
   });
 });

@@ -47,7 +47,7 @@ export function DeleteConfirmStrip({
             variant="destructive"
             size="sm"
             onClick={handleDelete}
-            disabled={deleting}
+            disabled={deleting || asked.rules === undefined}
           >
             Delete
           </Button>
@@ -62,7 +62,8 @@ export function DeleteConfirmStrip({
           </Button>
         </div>
       </Alert>
-      <RuleDecisions rules={asked} decisions={decisions} onChange={decide} />
+      {asked.error && <p role="alert" className="text-xs text-destructive">{asked.error}</p>}
+      <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
     </div>
   )
 }

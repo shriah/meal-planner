@@ -261,7 +261,7 @@ export function CategoryManager() {
                 variant="destructive"
                 size="sm"
                 onClick={() => void handleDeleteCategory(category.id)}
-                disabled={saving}
+                disabled={saving || asked.rules === undefined}
                 aria-label={`Delete ${category.name} cleanup is automatic`}
               >
                 Delete
@@ -276,7 +276,8 @@ export function CategoryManager() {
               </Button>
             </div>
           </Alert>
-          <RuleDecisions rules={asked} decisions={decisions} onChange={decide} />
+          {asked.error && <p role="alert" className="text-xs text-destructive">{asked.error}</p>}
+          <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
           </>
         )}
       </div>

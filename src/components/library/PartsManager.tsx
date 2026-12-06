@@ -231,7 +231,7 @@ export function PartsManager() {
                 type="button"
                 variant="destructive"
                 size="sm"
-                disabled={saving}
+                disabled={saving || asked.rules === undefined}
                 aria-label={`Delete part ${part.name}`}
                 onClick={() => void run(part.id, async () => { await deletePart(part.id, decisions) }).then((ok) => ok && setDeleteId(null))}
               >
@@ -242,7 +242,8 @@ export function PartsManager() {
               </Button>
             </div>
           </Alert>
-          <RuleDecisions rules={asked} decisions={decisions} onChange={decide} />
+          {asked.error && <p role="alert" className="text-xs text-destructive">{asked.error}</p>}
+          <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
           </>
         )}
       </div>

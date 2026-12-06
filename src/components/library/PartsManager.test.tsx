@@ -13,6 +13,12 @@ import { addPart } from '@/services/parts-edit';
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup';
 import { PartsManager } from './PartsManager';
 
+/** Clicks a delete once it is enabled: it waits for the rules it would break to be read. */
+async function clickWhenReady(button: HTMLElement) {
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
+
 let P: LegacyParts;
 
 beforeEach(async () => {
@@ -60,7 +66,7 @@ describe('PartsManager', () => {
       expect(curry).not.toHaveAttribute('title');
 
       await userEvent.click(curry);
-      await userEvent.click(sheet.getByRole('button', { name: 'Delete part Curry' }));
+      await clickWhenReady(sheet.getByRole('button', { name: 'Delete part Curry' }));
       await waitFor(async () => expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Subzi', 'Extras']));
     });
   }
@@ -77,7 +83,7 @@ describe('PartsManager', () => {
     expect(remove).toHaveAttribute('title', 'Move or delete its 1 dish first');
 
     await userEvent.click(within(row(sheet, 'Drinks')).getByRole('button', { name: 'Delete Drinks' }));
-    await userEvent.click(sheet.getByRole('button', { name: 'Delete part Drinks' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Delete part Drinks' }));
 
     await waitFor(async () => expect((await getParts()).map((p) => p.name)).not.toContain('Drinks'));
   });
@@ -218,7 +224,7 @@ describe('PartsManager: rules a delete would break', () => {
 
     const asked = await sheet.findByRole('group', { name: 'Dessert only' });
     expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
-    await userEvent.click(sheet.getByRole('button', { name: 'Delete part Dessert' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Delete part Dessert' }));
     await waitFor(async () => expect((await getParts()).map((p) => p.name)).not.toContain('Dessert'));
     expect(await db.rules.get(rule)).toBeUndefined();
   });
@@ -230,7 +236,7 @@ describe('PartsManager: rules a delete would break', () => {
     const sheet = await open();
     await userEvent.click(within(row(sheet, 'Dessert')).getByRole('button', { name: 'Delete Dessert' }));
     await userEvent.click(within(await sheet.findByRole('group', { name: 'Dessert only' })).getByRole('radio', { name: 'Modify rule' }));
-    await userEvent.click(sheet.getByRole('button', { name: 'Delete part Dessert' }));
+    await clickWhenReady(sheet.getByRole('button', { name: 'Delete part Dessert' }));
     await waitFor(async () => expect((await getParts()).map((p) => p.name)).not.toContain('Dessert'));
     expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
   });
@@ -242,5 +248,17 @@ describe('PartsManager: rules a delete would break', () => {
     await userEvent.click(within(row(sheet, 'Dessert')).getByRole('button', { name: 'Delete Dessert' }));
     await sheet.findByRole('button', { name: 'Delete part Dessert' });
     expect(sheet.queryByRole('radio')).toBeNull();
+  });
+});
+
+describe('PartsManager: reading the rules a delete affects', () => {
+  it('keeps Delete disabled while they are read, and when they cannot be read', async () => {
+    await addPart('Dessert');
+    vi.spyOn(partsEdit, 'previewDeletePart').mockRejectedValue(new Error('boom'));
+    render(<PartsManager />);
+    const sheet = await open();
+    await userEvent.click(within(row(sheet, 'Dessert')).getByRole('button', { name: 'Delete Dessert' }));
+    expect(await sheet.findByText(/Could not check which rules/)).toBeInTheDocument();
+    expect(sheet.getByRole('button', { name: 'Delete part Dessert' })).toBeDisabled();
   });
 });

@@ -7,7 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
 import { legacyPartIds } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import * as foodDb from '@/services/food-db'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip';
+
+/** Clicks a delete once it is enabled: it waits for the rules it would break to be read. */
+async function clickWhenReady(button: HTMLElement) {
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
 
 let part = 0;
 beforeEach(async () => {
@@ -25,7 +32,7 @@ describe('DeleteConfirmStrip', () => {
     const onDeleted = vi.fn();
     render(strip(id, onDeleted));
     expect(screen.queryByRole('radio')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await clickWhenReady(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
     expect(await db.components.get(id)).toBeUndefined();
   });
@@ -36,7 +43,7 @@ describe('DeleteConfirmStrip', () => {
     render(strip(id));
     const asked = await screen.findByRole('group', { name: 'Idli daily' });
     expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await clickWhenReady(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(async () => expect(await db.components.get(id)).toBeUndefined());
     expect(await db.rules.get(rule)).toBeUndefined();
   });
@@ -46,8 +53,30 @@ describe('DeleteConfirmStrip', () => {
     const rule = (await db.rules.add({ name: 'Idli daily', enabled: true, created_at: '', spec: { template: 'require', params: { match: { field: 'id', op: 'eq', value: id } } } } as never)) as number;
     render(strip(id));
     await userEvent.click(within(await screen.findByRole('group', { name: 'Idli daily' })).getByRole('radio', { name: 'Modify rule' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await clickWhenReady(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(async () => expect(await db.components.get(id)).toBeUndefined());
     expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
+  });
+});
+
+describe('DeleteConfirmStrip: reading the rules a delete affects', () => {
+  it('keeps Delete disabled until the rules are read', async () => {
+    const id = (await db.components.add({ name: 'Idli', part_id: part, tags: {}, created_at: '' } as never)) as number;
+    let release!: (rules: []) => void;
+    vi.spyOn(foodDb, 'previewDeleteComponent').mockReturnValue(new Promise((r) => { release = r; }));
+    render(strip(id));
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    release([]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled());
+    vi.restoreAllMocks();
+  });
+
+  it('shows an error and keeps Delete disabled when the rules cannot be read', async () => {
+    const id = (await db.components.add({ name: 'Idli', part_id: part, tags: {}, created_at: '' } as never)) as number;
+    vi.spyOn(foodDb, 'previewDeleteComponent').mockRejectedValue(new Error('boom'));
+    render(strip(id));
+    expect(await screen.findByText(/Could not check which rules/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    vi.restoreAllMocks();
   });
 });

@@ -77,7 +77,11 @@ function Switch({ checked, label, disabled, onClick }: { checked: boolean; label
  * work (each is deleted unless `decisions` says otherwise), and the delete itself.
  */
 type Pending = {
-  key: string; label: string; dishes: number; asked: AskedRule[]; decisions: Decisions;
+  key: string; label: string; dishes: number; decisions: Decisions;
+  /** Undefined while the rules are being read; the delete waits for them. */
+  asked: AskedRule[] | undefined;
+  /** Set when the rules could not be read; the delete then stays unavailable. */
+  error?: string;
   run: (decisions: Decisions) => Promise<void>;
 };
 /** What a delete button hands over; the rules it would ask about are read when it is pressed. */
@@ -167,15 +171,27 @@ function TagGroupsContent() {
       return valueId === undefined ? held.length > 0 : held.includes(valueId);
     }).length;
 
-  /** Deletes now when no dish holds it and no rule needs a decision; otherwise asks first. */
+  /**
+   * A value dishes hold asks first, at once, and the rules it would break fill in when read. A value no dish holds is deleted
+   * as soon as the rules are read and none needs a decision. A failed read keeps the delete unavailable.
+   */
   async function requestDelete({ preview, ...request }: DeleteRequest) {
     if (pending?.key === request.key) {
       setPending(null);
       return;
     }
-    const asked = await preview().catch(() => [] as AskedRule[]);
-    if (request.dishes === 0 && asked.length === 0) void run(request.key, request.key, () => request.run({}));
-    else setPending({ ...request, asked, decisions: {} });
+    const waiting: Pending = { ...request, asked: undefined, decisions: {} };
+    const holds = request.dishes > 0;
+    if (holds) setPending(waiting);
+    const settle = (change: Partial<Pending>) =>
+      setPending((current) => (holds ? (current?.key === request.key ? { ...current, ...change } : current) : { ...waiting, ...change }));
+    try {
+      const asked = await preview();
+      if (!holds && asked.length === 0) void run(request.key, request.key, () => request.run({}));
+      else settle({ asked });
+    } catch {
+      settle({ error: 'Could not check which rules this affects. Close this and try again.' });
+    }
   }
 
   async function handleAddValue(group: TagGroupRecord) {
@@ -233,7 +249,7 @@ function TagGroupsContent() {
               type="button"
               variant="destructive"
               size="sm"
-              disabled={busy[next.key]}
+              disabled={busy[next.key] || next.asked === undefined}
               aria-label={`Remove ${next.label}`}
               onClick={() => void run(next.key, next.key, () => next.run(next.decisions)).then((ok) => ok && setPending(null))}
             >
@@ -244,6 +260,7 @@ function TagGroupsContent() {
             </Button>
           </div>
         </Alert>
+        {next.error && <p className="text-xs text-destructive" role="alert">{next.error}</p>}
         <RuleDecisions rules={next.asked} decisions={next.decisions} onChange={decide} />
       </div>
     );

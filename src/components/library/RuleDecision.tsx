@@ -1,7 +1,6 @@
 'use client'
 
-import { useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useRef, useState } from 'react'
 import type { CleanupDecision } from '@/services/rule-cleanup'
 
 /** A rule a delete would stop to ask about. */
@@ -9,9 +8,28 @@ export interface AskedRule { ruleId: number; name: string }
 /** What to do with each asked rule, by rule id; a rule with no choice is deleted. */
 export type Decisions = Record<number, CleanupDecision>
 
-/** The rules `load` says a delete would ask about, once read; undefined until then, and while `load` is null. */
-export function useAskedRules(load: (() => Promise<AskedRule[]>) | null, deps: readonly unknown[]): AskedRule[] | undefined {
-  return useLiveQuery(() => (load ? load() : undefined), [...deps], undefined)
+/** The rules a delete would ask about: undefined until read; `error` when they could not be read. */
+export interface AskedState { rules: AskedRule[] | undefined; error: string | undefined }
+
+/**
+ * The rules `load` says a delete would ask about, read when `deps` change (nothing is read while `load` is null).
+ * A delete must wait for `rules` to be defined, and a failed read is an `error`, never "nothing to ask".
+ */
+export function useAskedRules(load: (() => Promise<AskedRule[]>) | null, deps: readonly unknown[]): AskedState {
+  const key = load ? JSON.stringify(deps) : null
+  const [state, setState] = useState<{ key: string | null; rules?: AskedRule[]; error?: string }>({ key: null })
+  const latest = useRef(load)
+  useEffect(() => { latest.current = load })
+  useEffect(() => {
+    if (key === null) return
+    let stale = false
+    latest.current!().then(
+      (rules) => { if (!stale) setState({ key, rules }) },
+      () => { if (!stale) setState({ key, error: 'Could not check which rules this affects. Close this and try again.' }) },
+    )
+    return () => { stale = true }
+  }, [key])
+  return state.key === key ? { rules: state.rules, error: state.error } : { rules: undefined, error: undefined }
 }
 
 /** The choices made for one delete (`target`); choosing for another target starts afresh, so none carry over. */
