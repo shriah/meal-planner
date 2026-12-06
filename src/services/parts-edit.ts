@@ -1,5 +1,6 @@
 import { db } from '@/db/client';
 import { defaultRules } from '@/rules/defaults';
+import { cleanRules, previewCleanup, type CleanupDecision, type CleanupResult } from '@/services/rule-cleanup';
 import type { PartRecord } from '@/types/part';
 
 const byPosition = (parts: readonly PartRecord[]) => [...parts].sort((a, b) => a.position - b.position);
@@ -36,12 +37,20 @@ export async function syncStockDefaults(before: PartRecord[], after: PartRecord[
   return rewritten;
 }
 
-/** Runs `edit` on the stored parts in one transaction; the stock defaults follow unless `sync` is false. */
-async function editParts(edit: (parts: PartRecord[]) => Promise<PartRecord[] | void> | PartRecord[] | void, sync = true) {
-  return db.transaction('rw', db.parts, db.rules, db.categories, db.components, async () => {
+/**
+ * Runs `edit` on the stored parts in one transaction; the stock defaults follow unless `sync` is false, and `afterSync`
+ * then runs on the parts from before and after (still in the transaction).
+ */
+async function editParts<T = void>(
+  edit: (parts: PartRecord[]) => Promise<PartRecord[] | void> | PartRecord[] | void,
+  sync = true,
+  afterSync?: (before: PartRecord[], after: PartRecord[]) => Promise<T>,
+): Promise<T | undefined> {
+  return db.transaction('rw', db.parts, db.rules, db.categories, db.components, db.notices, async () => {
     const before = byPosition(await db.parts.toArray());
     const after = (await edit(before)) ?? before;
     if (sync) await syncStockDefaults(before, after);
+    return afterSync?.(before, after);
   });
 }
 
@@ -97,16 +106,30 @@ export function deleteRefusal(dishes: number): string | undefined {
   return undefined;
 }
 
-/** Deletes a part with no dishes, and its categories. */
-export async function deletePart(id: number): Promise<void> {
-  await editParts(async (before) => {
+/** What a delete of a part takes away: the part and its categories. */
+const removedWithPart = async (id: number) => ({ parts: [id], categories: (await db.categories.where('part_id').equals(id).primaryKeys()) as number[] });
+
+/** The rules deleting a part would stop to ask about. */
+export async function previewDeletePart(id: number) {
+  return previewCleanup(await removedWithPart(id));
+}
+
+/**
+ * Deletes a part with no dishes, and its categories. The stock defaults follow first, then every other rule that names
+ * the part or its categories is cleaned (`cleanRules`: an edited default included), all in one transaction.
+ */
+export async function deletePart(id: number, decisions?: Record<number, CleanupDecision>): Promise<CleanupResult> {
+  let removed: Awaited<ReturnType<typeof removedWithPart>> | undefined;
+  const result = await editParts(async (before) => {
     const part = before.find((p) => p.id === id);
     if (!part) return;
     const refusal = deleteRefusal(await db.components.filter((c) => c.part_id === id).count());
     if (refusal) throw new Error(refusal);
+    removed = await removedWithPart(id);
     await db.categories.where('part_id').equals(id).delete();
     await db.parts.delete(id);
     // Positions stay as they are (gaps are fine); only the order matters.
     return before.filter((p) => p.id !== id);
-  });
+  }, true, (before) => (removed ? cleanRules(removed, decisions, before) : Promise.resolve(undefined)));
+  return result ?? { changed: [], removed: [], switchedOff: [] };
 }

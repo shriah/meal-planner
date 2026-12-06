@@ -26,6 +26,8 @@ describe('withoutInMatcher: leaves', () => {
     ['hasAny loses every value of a removed group', { field: 'tags', op: 'hasAny', value: ['2:1', '2:2', '3:1'] } as Matcher, { tagGroups: [2] }, { field: 'tags', op: 'hasAny', value: ['3:1'] } as Matcher],
     ['hasAny with no value left matches nothing', { field: 'tags', op: 'hasAny', value: ['2:1'] } as Matcher, { tagGroups: [2] }, 'nothing'],
     ['hasAll containing a removed value matches nothing', { field: 'tags', op: 'hasAll', value: ['2:1', '3:1'] } as Matcher, { tags: [{ group: 2, value: 1 }] }, 'nothing'],
+    ['an already-empty list of a kind this delete removes matches nothing', oneOf('part', []), { parts: [7] }, 'nothing'],
+    ['an already-empty list of another kind is untouched', oneOf('part', []), dish(1), oneOf('part', [])],
     ['a field that names no id is untouched', is('day', 'monday'), dish(1), is('day', 'monday')],
     ['frequency is untouched', is('frequency', 'rare'), { components: [1], parts: [1] }, is('frequency', 'rare')],
   ];

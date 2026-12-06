@@ -228,7 +228,7 @@ export function PartsManager() {
                 size="sm"
                 disabled={saving}
                 aria-label={`Delete part ${part.name}`}
-                onClick={() => void run(part.id, () => deletePart(part.id)).then((ok) => ok && setDeleteId(null))}
+                onClick={() => void run(part.id, async () => { await deletePart(part.id) }).then((ok) => ok && setDeleteId(null))}
               >
                 Delete
               </Button>

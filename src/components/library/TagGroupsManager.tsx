@@ -179,7 +179,7 @@ function TagGroupsContent() {
 
   function renderValue(group: TagGroupRecord, value: TagGroupRecord['values'][number]) {
     const key = valueKey(group.id, value.id);
-    const remove = () => deleteTagValue(group.id, value.id);
+    const remove = async () => { await deleteTagValue(group.id, value.id) };
     return (
       <div key={value.id} className="space-y-1">
         <div className="flex items-center gap-2" role="listitem" aria-label={`${group.name}: ${value.name}`}>
@@ -240,7 +240,7 @@ function TagGroupsContent() {
             variant="ghost"
             aria-label={`Delete ${group.name}`}
             disabled={busy[key]}
-            onClick={() => requestDelete({ key, label: group.name, dishes: heldBy(group.id), run: () => deleteTagGroup(group.id) })}
+            onClick={() => requestDelete({ key, label: group.name, dishes: heldBy(group.id), run: async () => { await deleteTagGroup(group.id) } })}
           >
             <Trash2 className="h-4 w-4" />
           </Button>
