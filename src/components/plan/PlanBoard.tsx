@@ -1,6 +1,7 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
 import { singleParts } from '@/rules'
@@ -53,6 +54,24 @@ export function PlanBoard() {
     return (
       <div className="px-4 py-8 sm:px-8">
         <div className="animate-pulse text-muted-foreground">Loading plan...</div>
+      </div>
+    )
+  }
+
+  // Every part can be deleted, and a meal holds nothing without one.
+  if (lookup.parts.length === 0) {
+    return (
+      <div className="px-4 py-8 sm:px-8">
+        <h1 className="text-[28px] font-semibold font-heading mb-6">Weekly Plan</h1>
+        <div className="flex flex-col items-center justify-center py-12 gap-4">
+          <h2 className="text-xl font-semibold">Add a part to start planning</h2>
+          <p className="text-sm text-muted-foreground text-center max-w-md">
+            The library has no parts, so no meal can be planned. Add a part in the library, then come back.
+          </p>
+          <Button asChild size="lg">
+            <Link href="/library">Go to the library</Link>
+          </Button>
+        </div>
       </div>
     )
   }
