@@ -10,6 +10,7 @@ import type { DishLocks, WeeklyPlan } from '@/types/plan';
 import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
+import type { AppStateRecord } from '@/db/app-state';
 import {
   CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, offListDishNames, tagValueIds, withoutCategoryKind, withoutOldFields,
   withTagValues, type ConvertLookup, type TagValueGroups,
@@ -99,6 +100,7 @@ const db = new Dexie('FoodPlannerDB') as Dexie & {
   notices: EntityTable<NoticeRecord, 'id'>;
   parts: EntityTable<PartRecord, 'id'>;
   tag_groups: EntityTable<TagGroupRecord, 'id'>;
+  app_state: EntityTable<AppStateRecord, 'id'>;
 };
 
 db.version(1).stores({
@@ -1537,6 +1539,27 @@ db.version(29).stores({
   tag_groups: '++id',
 }).upgrade(async (tx) => {
   await tx.table('categories').bulkPut(withoutCategoryKind(await tx.table('categories').toArray() as OldCategory[]));
+});
+
+// v30 adds `app_state`, one row that says the library has been given its starting data ("new library" is decided by it,
+// never by emptiness). A library that already has a part or a dish was used, so it is marked started; one with neither
+// was never used and stays unset (still new). Only the `app_state` row is written.
+db.version(30).stores({
+  categories: '++id, name, part_id',
+  components: '++id, part_id, category_id',
+  meals: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+  app_state: 'id',
+}).upgrade(async (tx) => {
+  if ((await tx.table('parts').count()) > 0 || (await tx.table('components').count()) > 0) {
+    await tx.table('app_state').put({ id: 'app', initialised: true });
+  }
 });
 
 export { db };
