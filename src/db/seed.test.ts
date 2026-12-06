@@ -388,8 +388,6 @@ describe('runSeed', () => {
       for (const c of await db.categories.toArray()) await deleteCategory(c.id);
       for (const p of await getParts()) await deletePart(p.id);
       for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
-      // Deleting does not yet rewrite the rules that named the deleted things (the rule cleanup does), so rules are only counted.
-      const rules = await db.rules.count();
 
       db.close();
       await db.open();
@@ -403,7 +401,8 @@ describe('runSeed', () => {
       expect(await db.parts.count()).toBe(0);
       expect(await db.components.count()).toBe(0);
       expect(await db.categories.count()).toBe(0);
-      expect(await db.rules.count()).toBe(rules);
+      // Every rule that named a deleted part, dish, category or tag went with it; only the two frequency preferences name none.
+      expect((await db.rules.toArray()).map((r) => r.default_key).sort()).toEqual(['avoid-rare', 'prefer-frequent']);
     });
 
     it('marks the library started even when the seed is skipped, so parts deleted afterwards stay deleted', async () => {
