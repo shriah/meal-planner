@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import {
   DAYS, MEALS, MatcherSchema, all, is, isLeaf, not, oneOf,
-  type Bounds, type Constraint, type GroupBy, type Matcher,
+  type Bounds, type Constraint, type FieldKey, type GroupBy, type Matcher,
 } from '@/planner';
 import { describeMatcher, describeScope, describeWhen, partNames, singularNoun, pluralNoun, whenParts, type Names } from './describe';
 import { nearestLevel } from './levels';
@@ -177,18 +177,31 @@ const slotCount = (select: Matcher, scope: Scope | undefined, strength: Strength
 /** The dishes, categories, parts and tag values a rule names by id. */
 export interface Refs { components: number[]; categories: number[]; parts: number[]; tags: { group: number; value: number }[] }
 
+/** What a matcher field names by id, or undefined when it names none. The one place that maps fields to references. */
+export function refKindOf(field: FieldKey): keyof Refs | undefined {
+  if (field === 'id') return 'components';
+  if (field === 'category' || field === 'base_category_id' || field === 'extra_category_id') return 'categories';
+  if (field === 'part') return 'parts';
+  if (field === 'tags') return 'tags';
+  return undefined;
+}
+
+/** A tag value `"<group>:<value>"` read as ids, or undefined when it is not one. */
+export function parseTagValue(v: unknown): { group: number; value: number } | undefined {
+  const [group, value] = String(v).split(':').map(Number);
+  return Number.isFinite(group) && Number.isFinite(value) ? { group, value } : undefined;
+}
+
 function matcherRefs(m: Matcher, out: Refs): Refs {
   if (isLeaf(m)) {
-    const values = (Array.isArray(m.value) ? m.value : [m.value]) as number[];
-    if (m.field === 'id') out.components.push(...values);
-    else if (m.field === 'category' || m.field === 'base_category_id' || m.field === 'extra_category_id') out.categories.push(...values);
-    else if (m.field === 'part') out.parts.push(...values);
-    else if (m.field === 'tags') {
-      for (const v of (Array.isArray(m.value) ? m.value : [m.value]) as string[]) {
-        const [group, value] = String(v).split(':').map(Number);
-        if (Number.isFinite(group) && Number.isFinite(value)) out.tags.push({ group, value });
+    const values = Array.isArray(m.value) ? m.value : [m.value];
+    const kind = refKindOf(m.field);
+    if (kind === 'tags') {
+      for (const v of values) {
+        const tag = parseTagValue(v);
+        if (tag) out.tags.push(tag);
       }
-    }
+    } else if (kind) out[kind].push(...(values as number[]));
   } else if ('all' in m) m.all.forEach((x) => matcherRefs(x, out));
   else if ('any' in m) m.any.forEach((x) => matcherRefs(x, out));
   else matcherRefs(m.not, out);
