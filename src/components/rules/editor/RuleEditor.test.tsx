@@ -382,3 +382,17 @@ describe('RuleEditor', () => {
     });
   });
 });
+
+describe('RuleEditor: a rule kept switched off after a delete', () => {
+  const kept = (spec: RuleSpecInput) => ({ id: 77, name: 'Kept off', enabled: false, spec, created_at: '' }) as RuleRecord;
+
+  it.each([
+    ['require with nothing to match', { template: 'require', params: { match: { any: [] } } } as RuleSpecInput],
+    ['pairs_with with no category', { template: 'pairs_with', params: { match: is('frequency', 'rare'), categories: [] } } as RuleSpecInput],
+    ['only_allow whose match matches nothing', { template: 'only_allow', params: { match: { any: [] }, parts: [1] } } as RuleSpecInput],
+  ])('opens %s, so the person can fix it', async (_name, spec) => {
+    await renderLoaded(<RuleEditor initial={kept(spec)} ruleId={77} onSaved={() => {}} />);
+    expect(screen.getByLabelText(/Rule name/)).toHaveValue('Kept off');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+  });
+});

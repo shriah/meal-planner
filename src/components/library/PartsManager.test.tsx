@@ -199,7 +199,7 @@ describe('PartsManager', () => {
 
 describe('PartsManager: rules a delete would break', () => {
   const askRule = async (partId: number) =>
-    (await db.rules.add({ name: 'Dessert only', enabled: true, created_at: '', spec: { template: 'only_allow', params: { match: { field: 'frequency', op: 'eq', value: 'rare' }, parts: [partId] } } } as never)) as number;
+    (await db.rules.add({ name: 'Dessert only', enabled: true, created_at: '', spec: { template: 'require', params: { match: { field: 'part', op: 'eq', value: partId } } } } as never)) as number;
 
   function OpenWhenLoaded() {
     return useLibraryLookup().loaded ? <PartsManager /> : null;

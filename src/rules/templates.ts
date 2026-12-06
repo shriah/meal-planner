@@ -272,7 +272,10 @@ export const TEMPLATES: { [T in TemplateId]: RuleTemplate<ParamsOf<T>> } = {
     label: 'Always include',
     summary: 'Every meal in the chosen days and meals includes a matching component.',
     compile: (p) => [slotCount(p.match, p.scope, p.strength, p.min)],
-    describe: (p, n) => `Always include ${p.min > 1 ? `at least ${p.min} ` : ''}${describeMatcher(p.match, n)}${describeScope(p.scope)}${strengthWord(p.strength)}`,
+    // A rule kept switched off after what it asked for was deleted matches nothing: say so, not "include nothing".
+    describe: (p, n) => 'any' in p.match && p.match.any.length === 0
+      ? `Always include a dish (none chosen yet)${describeScope(p.scope)}${strengthWord(p.strength)}`
+      : `Always include ${p.min > 1 ? `at least ${p.min} ` : ''}${describeMatcher(p.match, n)}${describeScope(p.scope)}${strengthWord(p.strength)}`,
     references: (p) => refsOf(p.match),
   },
   limit: {

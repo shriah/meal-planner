@@ -378,12 +378,11 @@ transaction. Nothing else writes rules for a delete.
   | `require_with` | `when` as above; `components` and `categories` lose removed ids, both emptied: delete |
   | `comes_with` | `match` and `of` as above; `when` loses ids, an emptied list or a removed part key: delete |
   | `require` | match left nothing: **ask** (can never be met); left everything: delete |
-  | `only_allow` | match left nothing or everything: delete; `parts` emptied: **ask** |
+  | `only_allow` | `parts` emptied: delete (it compiles to nothing); match left nothing: **ask** (it would forbid the whole part); left everything: delete |
   | `pairs_with` | match left nothing or everything: delete; `categories` emptied: **ask** |
 
   A list that was already empty is left as it is (a rule `id in []` stays); only a list this delete emptied is `'nothing'`. A stock default that sync rewrites
-  from a list of parts to none (`syncStockDefaultsReport` names them) is deleted by `deletePart`, exactly those. `ask` carries the cleaned spec (a vacuous match is stored as `{ any: [] }`; `parts` or `categories` may be `[]`, which no longer parses, so the
-  rule is shown as invalid until edited).
+  from a list of parts to none (`syncStockDefaultsReport` names them) is deleted by `deletePart`, exactly those. `ask` carries the cleaned spec (a vacuous match is stored as `{ any: [] }`; a `pairs_with` may hold `categories: []`, which no longer parses; the Rules page still opens such a rule in the editor so it can be fixed, and a kept-off `require` reads "Always include a dish (none chosen yet)").
 - **A dish's own link** (`withoutOwnedLink`, the code `deleteComponent` and `deleteCategory` used to hold) is cleaned by what it says, not by its stored shape: it loses
   removed dishes or categories from `values` and removed dishes from `when`, is deleted when a list empties or its target part or a waited-for part is removed, and is
   rebuilt with `linkRule`. This keeps "only with" from becoming "never with anything else" when its last value goes. `cleanRules` uses it for every rule with an owner

@@ -171,12 +171,12 @@ export function withoutReferences(spec: RuleSpec, removed: Removed): Cleanup {
       return result({ ...p, match: s.matcher });
     }
     case 'only_allow': {
-      const match = m('match');
-      if (!match) return DELETE;
+      // With no part left it compiles to nothing; with a match that matches nothing it would forbid the whole part.
       const parts = without(spec.params.parts, removed.parts);
-      const next = { ...p, match, parts };
-      if (parts.length === 0) return { kind: 'ask', spec: { template: 'only_allow', params: next } as RuleSpecInput };
-      return result(next);
+      if (parts.length === 0) return DELETE;
+      const s = settle(spec.params.match, removed);
+      if ('vacuous' in s) return s.vacuous === 'everything' ? DELETE : { kind: 'ask', spec: { template: 'only_allow', params: { ...p, match: NOTHING, parts } } as RuleSpecInput };
+      return result({ ...p, match: s.matcher, parts });
     }
     case 'pairs_with': {
       const match = m('match');

@@ -150,7 +150,7 @@ describe('deleting a part cleans the rules that name it', () => {
 
   it('an ask rule honours the decision; previewDeletePart lists it', async () => {
     const P = legacyPartIds(await db.parts.toArray());
-    const id = await add({ name: 'Curry only', spec: { template: 'only_allow', params: { match: { field: 'category', op: 'eq', value: 1 }, parts: [P.curry] } } });
+    const id = await add({ name: 'Curry only', spec: { template: 'require', params: { match: { field: 'part', op: 'eq', value: P.curry } } } });
     expect(await previewDeletePart(P.curry)).toEqual([{ ruleId: id, name: 'Curry only' }]);
     await deletePart(P.curry, { [id]: 'modify' });
     expect(await db.rules.get(id)).toMatchObject({ enabled: false });

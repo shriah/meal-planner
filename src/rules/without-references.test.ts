@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { all, any, is, not, oneOf, type Matcher, type PlannerPart } from '@/planner';
 import { capRules, defaultRules } from './defaults';
 import { linkRule } from './owned';
-import { RuleSpecSchema, type RuleSpecInput } from './templates';
+import { describeSpec, RuleSpecSchema, type RuleSpecInput } from './templates';
 import { withoutInMatcher, withoutOwnedLink, withoutReferences, type Cleanup, type Removed } from './without-references';
 
 const dish = (...ids: number[]): Removed => ({ components: ids });
@@ -195,17 +195,18 @@ describe('withoutReferences: rules that ask', () => {
     expect(clean({ template: 'require', params: { match: oneOf('id', [1, 2]) } }, dish(1)).kind).toBe('rewritten');
     expect(clean({ template: 'require', params: { match: not(is('id', 1)) } }, dish(1))).toEqual(DELETE);
   });
-  it('only_allow asks when its parts empty, and is rewritten when some are left', () => {
+  it('only_allow is deleted when its parts empty, and is rewritten when some are left', () => {
     const spec: RuleSpecInput = { template: 'only_allow', params: { match: is('category', 2), parts: [11, 12] } };
     expect(params(clean(spec, { parts: [11] })).parts).toEqual([12]);
     expect(clean(spec, { parts: [11] }).kind).toBe('rewritten');
-    const c = clean(spec, { parts: [11, 12] });
-    expect(c.kind).toBe('ask');
-    expect(params(c).parts).toEqual([]);
+    expect(clean(spec, { parts: [11, 12] })).toEqual(DELETE);
   });
-  it('only_allow is deleted when its match matches nothing or everything', () => {
+  it('only_allow asks when its match is left matching nothing (it would forbid the whole part), and is deleted when it matches everything', () => {
     const spec = (match: Matcher): RuleSpecInput => ({ template: 'only_allow', params: { match, parts: [11] } });
-    expect(clean(spec(is('category', 2)), { categories: [2] })).toEqual(DELETE);
+    const c = clean(spec(is('category', 2)), { categories: [2] });
+    expect(c.kind).toBe('ask');
+    expect(params(c)).toMatchObject({ match: { any: [] }, parts: [11] });
+    expect(RuleSpecSchema.safeParse(specOf(c)).success).toBe(true);
     expect(clean(spec(not(is('category', 2))), { categories: [2] })).toEqual(DELETE);
   });
   it('pairs_with asks when its categories empty, and is rewritten when some are left', () => {
@@ -290,5 +291,12 @@ describe('withoutOwnedLink: a dish\'s own links keep the behaviour deleteCompone
   it('a link that names nothing removed is the same', () => {
     const l = link({ mode: 'serve', target: { part: 11, kind: 'dish' }, values: [5] });
     expect(out(l, dish(99))).toEqual({ kind: 'same' });
+  });
+});
+
+describe('a kept-off require rule', () => {
+  it('is described without "Always include nothing"', () => {
+    const c = clean({ template: 'require', params: { match: is('id', 1) } }, dish(1));
+    expect(describeSpec(RuleSpecSchema.parse(specOf(c)))).toBe('Always include a dish (none chosen yet)');
   });
 });
