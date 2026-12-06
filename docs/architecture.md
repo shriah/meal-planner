@@ -107,10 +107,15 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
   named by the stored type value and hidden from the category UI. (The kind is gone since v29; see Stage 5.)
 - **Conversion.** `src/db/parts.ts` is a pure converter (`convertLibrary`, `convertDish`; `CONVERTED_PARTS`, `CONVERTED_TAG_GROUPS` fix the
   names and order: Base, Curry, Subzi, Extras; Dietary, Protein, Region, Occasion). The v21 upgrade runs it over stored rows, keeping every dish, rule and plan.
-- **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
-  Since Stage 5 it creates the four starting parts only for a library with no parts and no dishes, and the four starting tag groups
-  only then and when there are no groups; a starting part or group the user deleted is never recreated. The seed itself runs only on a
-  library with no dishes that still holds all four starting parts and groups (it is written over them); otherwise it is skipped.
+- **New databases and the first-run flag (v30).** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
+  "New library" is decided by a stored flag, never by emptiness: the one `app_state` row (`{ id: 'app', initialised: true }`, `src/db/app-state.ts`).
+  `ensurePartsAndTagGroups` creates the four starting parts (and the four starting tag groups when there are none) only while the flag is unset and the
+  library has no parts and no dishes; it never writes the flag. `seed` returns at once when the flag is set, and sets it as the last write of the seed
+  transaction (which therefore includes `db.app_state`; so must any caller's transaction around `ensurePartsAndTagGroups`). Anything the user deletes stays deleted,
+  even a library emptied of every part, tag group and dish. The seed itself runs only on a library with no dishes that still holds all four starting parts and groups
+  (it is written over them); otherwise it is skipped. The v30 upgrade marks a library that has a part or a dish as started and writes nothing else; a library with
+  neither was never used, stays unset and is seeded on first open. No upgrade below v30 may call `ensurePartsAndTagGroups` or `loadConvertLookup` (`app_state` does not exist there).
+  `isInitialised` and `markInitialised` return Dexie promises rather than being `async`: an async wrapper called inside the seed's async chain lost the transaction.
 - **Reading and writing dishes.** A dish is stored as `part_id`, `category_id` and `tags` only; a save writes exactly the fields it is given
   (`saveComponent`/`updateComponent` in `src/services/food-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,
   so renaming is always safe.
@@ -150,7 +155,7 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
   `typePartIds` (`src/rules/legacy-parts.ts`) gives the type-to-part ids only while all four parts remain, and `rulePartsOf` uses it to
   rewrite rules still naming `role`/`componentType` (otherwise such a rule is named as not planned). The strict `legacyPartIds` (throws on a
   missing part) is for the seed, the rule-case library and tests only. A library with no parts plans an empty week with one problem
-  (`NO_PARTS_MESSAGE`, `plan-generation.ts`).
+  (`NO_PARTS_MESSAGE`, `plan-generation.ts`), and the plan page says "Add a part to start planning" with a link to the library.
 - **Rule shapes.** Leaves are `part` and `category` (a category id), not `role`, `componentType`, `base_category_id`, `extra_category_id` or
   `curry_category`. `only_allow`, `skip_when` and `no_repeat` take part ids (`no_repeat` without parts means every part; v24 writes them explicitly).
   Descriptions and the editor read part names from the stored parts. A rule naming a deleted category reads "category #n".
