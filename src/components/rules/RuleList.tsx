@@ -10,6 +10,7 @@ import type { RuleRecord } from '@/db/client'
 import { RuleRow } from './RuleRow'
 import { RuleEmptyState } from './RuleEmptyState'
 import { RuleMigrationNotice } from './RuleMigrationNotice'
+import { RuleCleanupNotice } from '@/components/library/RuleCleanupNotice'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
@@ -93,6 +94,7 @@ export function RuleList() {
         </div>
       </div>
       <RuleMigrationNotice />
+      <RuleCleanupNotice />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         {shown.length > 0 && (
           <p className="text-sm text-muted-foreground">

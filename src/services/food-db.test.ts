@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { is } from '@/planner';
 import {
-  compileRules, readLink as readLinkOver, readOwned as readOwnedOver, dayRule, exclusionRule, pairingCategories, ruleDays,
+  readLink as readLinkOver, readOwned as readOwnedOver, dayRule, exclusionRule, pairingCategories, ruleDays,
   type DishLink, type LinkKind, type RuleRecord,
 } from '@/rules';
-import { db } from '@/db/client';
+import { db, RULE_CLEANUP_NOTICE_ID } from '@/db/client';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import type { PartRecord } from '@/types/part';
@@ -15,6 +15,7 @@ import {
   addCategory,
   deleteCategory,
   getCategoriesByPart,
+  previewDeleteCategory,
   renameCategory,
 } from '@/services/category-db';
 import {
@@ -22,6 +23,7 @@ import {
   addRule,
   deleteComponent,
   deleteRule,
+  previewDeleteComponent,
   getComponentsByPart,
   getOwnedRule,
   getOwnedRules,
@@ -31,7 +33,6 @@ import {
   updateComponent,
   updateRule,
 } from '@/services/food-db';
-import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
 // The stored parts, and the converted part of each type, as the library holds them.
 let PARTS: PartRecord[] = [];
@@ -148,12 +149,9 @@ describe('Phase 14 category services', () => {
     expect(await getOwnedRule(choleId, `with:${P.base}:category`)).toBeUndefined();
     expect(extraComponent).not.toHaveProperty('compatible_base_category_ids');
     expect(extraComponent).not.toHaveProperty('compatible_base_types');
-    // The rule is kept unchanged; compiling it now reports the deleted category instead of applying it.
-    expect(rule.enabled).toBe(true);
-    const known = { components: new Set<number>(), categories: new Set([riceId, condimentId]), parts: new Set([1, 2, 3, 4]), partOf: new Map<number, number>() };
-    expect(compileRules([rule], known, TEST_RULE_PARTS).issues).toEqual([
-      expect.objectContaining({ name: 'Bread dinner', message: `refers to category #${breadId}, which no longer exists` }),
-    ]);
+    // A rule that only applied to the deleted category is removed with it (rule cleanup), not left to be skipped.
+    expect(rule).toBeUndefined();
+    expect((await db.notices.get(RULE_CLEANUP_NOTICE_ID))?.changed).toContainEqual(expect.objectContaining({ name: 'Bread dinner', reason: 'removed' }));
   });
 
   it('rename keeps category-ID compatibility stable; delete removes emptied pairings but keeps never-planned curries', async () => {
@@ -534,5 +532,43 @@ describe('saving a dish writes only what it is given', () => {
     }
     expect(await db.components.get(inRice)).toEqual({ id: inRice, name: 'Rice', part_id: P.base, tags: {}, created_at: NOW });
     expect((await db.components.get(inBread))?.category_id).toBe(bread);
+  });
+});
+
+describe('deleting a dish or category cleans the rules that name it', () => {
+  const addShared = async (rule: object) => (await db.rules.add({ enabled: true, created_at: '', ...rule } as never)) as number;
+  const dish = async (name: string, part_id: number, extra: Partial<ComponentRecord> = {}) =>
+    (await db.components.add({ name, part_id, tags: {}, created_at: '', ...extra } as never)) as number;
+
+  it('a shared rule loses a deleted dish, and is deleted when it names no other', async () => {
+    const a = await dish('Idli', P.base);
+    const b = await dish('Dosa', P.base);
+    const list = await addShared({ name: 'Never', spec: { template: 'exclude', params: { match: { field: 'id', op: 'in', value: [a, b] } } } });
+    const only = await addShared({ name: 'Never idli', spec: { template: 'exclude', params: { match: is('id', a) } } });
+    const result = await deleteComponent(a);
+    expect(((await db.rules.get(list))!.spec.params as { match: { value: number[] } }).match.value).toEqual([b]);
+    expect(await db.rules.get(only)).toBeUndefined();
+    expect(result).toEqual({ changed: [{ id: list, name: 'Never' }], removed: [{ id: only, name: 'Never idli' }], switchedOff: [] });
+  });
+
+  it('a rule that asks follows the decision; previewDeleteComponent lists it but not the dish\'s own rules', async () => {
+    const a = await dish('Idli', P.base);
+    const ask = await addShared({ name: 'Idli every day', spec: { template: 'require', params: { match: is('id', a) } } });
+    await db.rules.add({ name: 'Own', enabled: true, created_at: '', owner_component_id: a, spec: { template: 'require', params: { match: is('id', a) } } } as never);
+    expect(await previewDeleteComponent(a)).toEqual([{ ruleId: ask, name: 'Idli every day' }]);
+    await deleteComponent(a, { [ask]: 'modify' });
+    expect(await db.rules.get(ask)).toMatchObject({ enabled: false });
+    expect(await db.rules.where('owner_component_id').equals(a).count()).toBe(0);
+  });
+
+  it('a shared rule loses a deleted category, and previewDeleteCategory lists a pairing that would ask', async () => {
+    const cat = await addCategory({ part_id: P.base, name: 'rice' });
+    const other = await addCategory({ part_id: P.base, name: 'wheat' });
+    const rule = await addShared({ name: 'No grains', spec: { template: 'exclude', params: { match: { field: 'category', op: 'in', value: [cat, other] } } } });
+    const pair = await addShared({ name: 'Pairs', spec: { template: 'pairs_with', params: { match: { field: 'frequency', op: 'eq', value: 'rare' }, categories: [cat] } } });
+    expect(await previewDeleteCategory(cat)).toEqual([{ ruleId: pair, name: 'Pairs' }]);
+    await deleteCategory(cat, { [pair]: 'modify' });
+    expect(((await db.rules.get(rule))!.spec.params as { match: { value: number[] } }).match.value).toEqual([other]);
+    expect(await db.rules.get(pair)).toMatchObject({ enabled: false });
   });
 });

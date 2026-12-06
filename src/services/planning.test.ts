@@ -127,8 +127,11 @@ describe('loadPlanningInput parts', () => {
       expect(slot.parts[P.base]).toHaveLength(1);
     }
     expect(outcome.problems.filter((p) => p.level === 'hard')).toEqual([]);
-    // The caps on the deleted parts are named as not applied, not planned over a part that is gone.
-    expect(outcome.ruleIssues.map((i) => i.name)).toEqual(expect.arrayContaining(['At most one Curry per meal', 'At most one Subzi per meal']));
+    // The caps on the deleted parts went with the parts (rule cleanup), so nothing is left to name as not applied.
+    expect((await db.rules.toArray()).map((r) => r.name)).not.toContain('At most one Curry per meal');
+    expect((await db.rules.toArray()).map((r) => r.name)).not.toContain('At most one Subzi per meal');
+    expect(outcome.ruleIssues.map((i) => i.name)).not.toContain('At most one Curry per meal');
+    expect(outcome.ruleIssues.map((i) => i.name)).not.toContain('At most one Subzi per meal');
   });
 
   it('a library whose parts were all deleted plans an empty week instead of failing', async () => {

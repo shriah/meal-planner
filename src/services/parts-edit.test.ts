@@ -7,7 +7,7 @@ import type { RuleRecord } from '@/rules';
 import { getParts } from '@/services/parts-db';
 import { runSeed } from '@/db/seed';
 import { markInitialised } from '@/db/app-state';
-import { addPart, deletePart, movePart, renamePart, setPartVaried, syncStockDefaults } from '@/services/parts-edit';
+import { addPart, deletePart, previewDeletePart, movePart, renamePart, setPartVaried, syncStockDefaults } from '@/services/parts-edit';
 
 const partIds = (rule: RuleRecord | undefined) => {
   const match = (rule?.spec.params as { match: { value?: number[] } }).match;
@@ -126,5 +126,75 @@ describe('parts service', () => {
     const after = before.map((p) => (p.legacy === 'extra' ? { ...p, varied: true } : p));
     expect(await syncStockDefaults(before, after)).toBe(2);
     expect(await syncStockDefaults(before, after)).toBe(0);
+  });
+});
+
+describe('deleting a part cleans the rules that name it', () => {
+  const add = async (rule: object) => (await db.rules.add({ enabled: true, created_at: '', ...rule } as never)) as number;
+
+  it('rewrites an edited default over the part, after the unedited ones follow', async () => {
+    const P = legacyPartIds(await db.parts.toArray());
+    const variety = (await stored('variety'))!;
+    const edited = { ...variety.spec, params: { ...variety.spec.params, match: { field: 'part', op: 'in', value: [P.base, P.curry] } } };
+    await db.rules.update(variety.id!, { spec: edited as RuleRecord['spec'] });
+    const result = await deletePart(P.curry);
+    expect(partIds(await stored('variety'))).toEqual([P.base]);
+    expect(partIds(await stored('spacing'))).not.toContain(P.curry);
+    expect(result.changed.map((r) => r.name)).toEqual(['Vary dishes across the week']);
+  });
+
+  it('deletes the cap rule of the part and a rule of it, and the rules that name its categories', async () => {
+    const P = legacyPartIds(await db.parts.toArray());
+    const cap = await add({ name: 'At most one Curry per meal', spec: { template: 'limit', params: { match: { field: 'part', op: 'eq', value: P.curry }, per: 'meal', max: 1, strength: 'must' } } });
+    const lentil = (await db.categories.add({ name: 'lentil', part_id: P.curry, created_at: '' } as never)) as number;
+    const byCategory = await add({ name: 'No lentil', spec: { template: 'exclude', params: { match: { field: 'category', op: 'eq', value: lentil } } } });
+    const result = await deletePart(P.curry);
+    expect(await db.rules.get(cap)).toBeUndefined();
+    expect(await db.rules.get(byCategory)).toBeUndefined();
+    expect(result.removed.map((r) => r.id).sort()).toEqual([cap, byCategory].sort());
+  });
+
+  it('an ask rule honours the decision; previewDeletePart lists it', async () => {
+    const P = legacyPartIds(await db.parts.toArray());
+    const id = await add({ name: 'Curry only', spec: { template: 'require', params: { match: { field: 'part', op: 'eq', value: P.curry } } } });
+    expect(await previewDeletePart(P.curry)).toEqual([{ ruleId: id, name: 'Curry only' }]);
+    await deletePart(P.curry, { [id]: 'modify' });
+    expect(await db.rules.get(id)).toMatchObject({ enabled: false });
+  });
+
+  it('a refused delete changes no rule', async () => {
+    const P = legacyPartIds(await db.parts.toArray());
+    await db.components.add({ name: 'Dal', part_id: P.curry, tags: {}, created_at: '' } as never);
+    const before = await db.rules.toArray();
+    await expect(deletePart(P.curry)).rejects.toThrow();
+    expect(await db.rules.toArray()).toEqual(before);
+  });
+
+  it('a default left over no varied part survives deleting an unrelated part, and returns with varied', async () => {
+    const parts = await db.parts.toArray();
+    for (const p of parts) await setPartVaried(p.id, false);
+    expect(partIds(await stored('variety'))).toEqual([]);
+    const extra = await addPart('Dessert');
+    await setPartVaried(extra, false);
+    await deletePart(extra);
+    expect(await stored('variety')).toBeDefined();
+    expect(await stored('spacing')).toBeDefined();
+    await setPartVaried(parts[0].id, true);
+    expect(partIds(await stored('variety'))).toEqual([parts[0].id]);
+  });
+
+  it('deleting the last varied part deletes the unedited defaults that listed it, and only those', async () => {
+    const parts = await db.parts.toArray();
+    for (const p of parts.slice(1)) await setPartVaried(p.id, false);
+    const result = await deletePart(parts[0].id);
+    expect(await stored('variety')).toBeUndefined();
+    expect(await stored('spacing')).toBeUndefined();
+    expect(await stored('sides-only-when-asked')).toBeDefined();
+    expect(result.removed.map((r) => r.name).sort()).toEqual(['No dish on the same or next day', 'Vary dishes across the week']);
+  });
+
+  it('deleting every part leaves no default over parts that are gone', async () => {
+    for (const p of await db.parts.toArray()) await deletePart(p.id);
+    expect((await db.rules.toArray()).filter((r) => ['variety', 'spacing', 'sides-only-when-asked'].includes(r.default_key ?? ''))).toEqual([]);
   });
 });

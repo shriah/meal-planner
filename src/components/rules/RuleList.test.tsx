@@ -173,3 +173,13 @@ describe('RuleList', () => {
     replace.mockRestore();
   });
 });
+
+describe('RuleList: cleanup notice', () => {
+  it('shows what deletes did to rules, and nothing once dismissed', async () => {
+    await db.notices.put({ id: 'rule-cleanup', kind: 'rule-cleanup', converted: 0, dropped: [], created_at: '', dismissed: false, changed: [{ id: 9, name: 'Fish Fridays', reason: 'rewritten' }] });
+    render(<RuleList />);
+    expect(await screen.findByText('1 rule changed')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss rule cleanup notice' }));
+    await waitFor(() => expect(screen.queryByText('1 rule changed')).toBeNull());
+  });
+});

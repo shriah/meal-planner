@@ -254,7 +254,8 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
   re-adds "At most one X per meal" for a converted Curry or Subzi part that has no cap rule at all (a disabled or edited cap is not duplicated).
 - **Tag rules.** Rules may match any tag group (`tags` leaves with group and value ids) and any part, so a Main/Side/Dessert library with a "Spice level" group plans
   (acceptance rule cases). `missingReferences` (`src/rules/record.ts`) learns `tags` leaves: a rule naming a deleted tag value or group is skipped and named
-  ("refers to tag #5:2, which no longer exists"), as for deleted parts and categories.
+  ("refers to tag #5:2, which no longer exists"), as for deleted parts and categories. A delete cleans these rules itself (see Rule cleanup on delete), so this is now only
+  what planning reports for a rule left over from before, or one the cleanup could not read.
 - **Plan board and meals.** The store and board hold plans by part. Each dish has its own lock and swap, each part row an "Add" (hidden on the first part while it holds a dish). A
   dish under a deleted part shows in an "Other" row. A hand pick replaces one dish of its part, or joins it from "Add". Meals list dishes in part order (`src/services/meal-order.ts`).
 - **Assistant.** `propose_dish` takes a part, category and tags by name or id and stores them; the old dish fields are gone from drafts. It cannot yet write `tags` leaves in rules.
@@ -361,6 +362,47 @@ built-in's label) and a `message` that adds where; links of the form `/rules#rul
 `/library#dish-<id>` scroll to a rule or dish, highlight it and open its editor; a link to a dish
 setting goes to the dish that owns it. A rule being edited is checked against the
 library automatically once editing pauses.
+
+### Rule cleanup on delete
+
+Deleting a part, dish, category, tag group or tag value rewrites or removes the stored rules that name it, in the delete's own
+transaction. Nothing else writes rules for a delete.
+
+- **Pure core** (`src/rules/without-references.ts`). `withoutInMatcher(matcher, removed)` treats a removed reference as matching nothing and simplifies:
+  a leaf loses the removed value (`'nothing'` when none is left; `hasAll` and `eq` on it are `'nothing'`, `neq` on it is `'everything'`), `all` is `'nothing'`
+  if any child is and drops `'everything'` children, `any` is `'everything'` if any child is and drops `'nothing'` ones, `not` swaps the two. The field-to-reference
+  mapping is `refKindOf` in `templates.ts`, shared with `matcherRefs`. A tag value `"g:v"` is removed by `tags` or by `tagGroups` naming `g`.
+  `withoutReferences(spec, removed)` returns `same`, `rewritten`, `delete` or `ask`, per template:
+
+  | Template | Result |
+  |---|---|
+  | `exclude`, `limit`, `allowed_meals`, `allowed_days`, `prefer` | `match` cleaned; left matching nothing or everything: delete |
+  | `no_repeat` | as above; `parts` loses removed parts, emptied: delete (left out it would widen to every part) |
+  | `avoid_with` | `match` or `with` left nothing or everything: delete |
+  | `skip_when` | `when` as above; `skip` loses removed parts, emptied: delete |
+  | `require_with` | `when` as above; `components` and `categories` lose removed ids, both emptied: delete |
+  | `comes_with` | `match` and `of` as above; `when` loses ids, an emptied list or a removed part key: delete |
+  | `require` | match left nothing: **ask** (can never be met); left everything: delete |
+  | `only_allow` | `parts` emptied: delete (it compiles to nothing); match left nothing: **ask** (it would forbid the whole part); left everything: delete |
+  | `pairs_with` | match left nothing or everything: delete; `categories` emptied: **ask** |
+
+  A list that was already empty is left as it is (a rule `id in []` stays); only a list this delete emptied is `'nothing'`. A stock default that sync rewrites
+  from a list of parts to none (`syncStockDefaultsReport` names them) is deleted by `deletePart`, exactly those. `ask` carries the cleaned spec (a vacuous match is stored as `{ any: [] }`; a `pairs_with` may hold `categories: []`, which no longer parses; the Rules page still opens such a rule in the editor so it can be fixed, and a kept-off `require` reads "Always include a dish (none chosen yet)").
+- **A dish's own link** (`withoutOwnedLink`, the code `deleteComponent` and `deleteCategory` used to hold) is cleaned by what it says, not by its stored shape: it loses
+  removed dishes or categories from `values` and removed dishes from `when`, is deleted when a list empties or its target part or a waited-for part is removed, and is
+  rebuilt with `linkRule`. This keeps "only with" from becoming "never with anything else" when its last value goes. `cleanRules` uses it for every rule with an owner
+  whose spec reads as a link, and `withoutReferences` for the rest.
+- **Service** (`src/services/rule-cleanup.ts`). `cleanRules(removed, decisions?, parts?)` applies it to every rule that parses (disabled ones included; a rule that does not
+  parse is left alone, planning names it), writes only rules that change, keeps `id`, `name`, `enabled` and `default_key`, and returns `{ changed, removed, switchedOff }`.
+  An `ask` rule is deleted unless `decisions[ruleId]` is `'modify'`, which keeps it switched off with the references removed. `previewCleanup(removed)` lists the `ask` rules
+  without writing. Both run inside the delete's transaction (tables `rules`, `parts`, `notices`).
+- **The five deletes** (`deleteComponent`, `deleteCategory`, `deletePart`, `deleteTagGroup`, `deleteTagValue`) take an optional `decisions` and return the result; each has
+  a `previewDelete…`. `deletePart` runs `syncStockDefaults` first, then `cleanRules` over the part and its categories (using the parts from before the delete to read links),
+  so an unedited default is rewritten by sync and an edited one cleaned like any rule.
+- **Notice.** A `rule-cleanup` notice (`NoticeRecord.kind`, optional `changed` list of `{ id, name, reason }`; no Dexie version change) accumulates what deletes did
+  and is shown again by a later cleanup (a dismissed notice starts over). `RuleCleanupNotice` shows "N rules changed, M removed, K switched off" with the names, linking
+  rules that still exist to `/rules#rule-<id>`, on the Library and Rules pages. Each delete confirmation (`RuleDecisions`) lists the `ask` rules with "Delete rule" (default) or
+  "Modify rule".
 
 ## Planner (`src/planner`)
 

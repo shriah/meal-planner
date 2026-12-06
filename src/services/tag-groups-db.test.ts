@@ -6,7 +6,7 @@ import { runSeed } from '@/db/seed';
 import type { ComponentRecord } from '@/types/component';
 import { getTagGroups } from '@/services/parts-db';
 import {
-  addTagGroup, addTagValue, deleteTagGroup, deleteTagValue, renameTagGroup, renameTagValue, setTagGroupMultiple,
+  addTagGroup, addTagValue, deleteTagGroup, deleteTagValue, previewDeleteTagGroup, previewDeleteTagValue, renameTagGroup, renameTagValue, setTagGroupMultiple,
 } from '@/services/tag-groups-db';
 
 const dish = (id: number, extra: Partial<ComponentRecord> = {}) =>
@@ -135,5 +135,52 @@ describe('tag groups', () => {
     await deleteTagValue(dietary.id, last.id);
     const id = await addTagValue(dietary.id, 'Pescatarian-ish');
     expect(id).toBeGreaterThan(dietary.values.length);
+  });
+});
+
+describe('deleting a tag group or value cleans the rules that name it', () => {
+  const tagRule = (name: string, value: string[]) =>
+    ({ name, enabled: true, created_at: '', spec: { template: 'exclude', params: { match: { field: 'tags', op: 'hasAny', value } } } }) as never;
+  const matchOf = async (id: number) => ((await db.rules.get(id))!.spec.params as { match: { value: string[] } }).match.value;
+
+  beforeEach(async () => {
+    await Promise.all([db.rules.clear(), db.notices.clear()]);
+  });
+
+  it('a tag group takes every value of it out of a rule, and deletes a rule left with none', async () => {
+    const g = await addTagGroup({ name: 'Spice level', multiple: true });
+    const mixed = (await db.rules.add(tagRule('Mixed', [`${g}:1`, `${g}:2`, '1:1']))) as number;
+    const only = (await db.rules.add(tagRule('Only', [`${g}:1`, `${g}:3`]))) as number;
+    const result = await deleteTagGroup(g);
+    expect(await matchOf(mixed)).toEqual(['1:1']);
+    expect(await db.rules.get(only)).toBeUndefined();
+    expect(result).toEqual({ changed: [{ id: mixed, name: 'Mixed' }], removed: [{ id: only, name: 'Only' }], switchedOff: [] });
+  });
+
+  it('a tag value takes only that value out', async () => {
+    const g = await addTagGroup({ name: 'Spice level', multiple: true });
+    await addTagValue(g, 'Mild');
+    await addTagValue(g, 'Hot');
+    const id = (await db.rules.add(tagRule('Heat', [`${g}:1`, `${g}:2`]))) as number;
+    await deleteTagValue(g, 1);
+    expect(await matchOf(id)).toEqual([`${g}:2`]);
+  });
+
+  it('an ask rule honours the decision, and previewDeleteTagGroup lists it first', async () => {
+    const g = await addTagGroup({ name: 'Spice level', multiple: true });
+    const id = (await db.rules.add({ name: 'Needs hot', enabled: true, created_at: '', spec: { template: 'require', params: { match: { field: 'tags', op: 'has', value: `${g}:1` } } } } as never)) as number;
+    expect(await previewDeleteTagGroup(g)).toEqual([{ ruleId: id, name: 'Needs hot' }]);
+    const result = await deleteTagGroup(g, { [id]: 'modify' });
+    expect(result.switchedOff).toEqual([{ id, name: 'Needs hot' }]);
+    expect((await db.rules.get(id))!.enabled).toBe(false);
+  });
+
+  it('a value delete lists its ask rules too, and deleting with no decision deletes them', async () => {
+    const g = await addTagGroup({ name: 'Spice level', multiple: true });
+    await addTagValue(g, 'Mild');
+    const id = (await db.rules.add({ name: 'Needs mild', enabled: true, created_at: '', spec: { template: 'require', params: { match: { field: 'tags', op: 'has', value: `${g}:1` } } } } as never)) as number;
+    expect(await previewDeleteTagValue(g, 1)).toEqual([{ ruleId: id, name: 'Needs mild' }]);
+    await deleteTagValue(g, 1);
+    expect(await db.rules.get(id)).toBeUndefined();
   });
 });

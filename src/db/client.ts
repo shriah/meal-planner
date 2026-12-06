@@ -26,12 +26,17 @@ import {
 
 export type { RuleRecord };
 
-/** One-time messages for the user, e.g. which old rules could not be converted. */
+/** What a delete did to one rule: `rewritten` (references removed), `removed`, or `switched off` (kept, disabled). */
+export interface RuleCleanupEntry { id: number; name: string; reason: 'rewritten' | 'removed' | 'switched off' }
+
+/** One-time messages for the user, e.g. which old rules could not be converted, or which rules a delete cleaned. */
 export interface NoticeRecord {
   id: string;
-  kind: 'rule-migration';
+  kind: 'rule-migration' | 'rule-cleanup';
   converted: number;
   dropped: DroppedRule[];
+  /** `rule-cleanup` only: the rules deletes have changed since the notice was last dismissed. */
+  changed?: RuleCleanupEntry[];
   created_at: string;
   dismissed: boolean;
 }
@@ -762,6 +767,8 @@ db.version(13).stores({
 // v14: rules move from compiled_filter to rule templates. Rules are converted by the meaning the old
 // form stated; any that cannot be converted faithfully are dropped and listed in a notice.
 export const RULE_MIGRATION_NOTICE_ID = 'rule-migration-v14';
+/** The one notice that reports what deletes did to rules. */
+export const RULE_CLEANUP_NOTICE_ID = 'rule-cleanup';
 /** The rules v27 could not move to `tags`; written only when there are some. */
 export const RULE_MIGRATION_NOTICE_V27_ID = 'rule-migration-v27';
 
