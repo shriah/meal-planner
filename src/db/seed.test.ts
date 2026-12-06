@@ -9,6 +9,11 @@ import { resolveSeededCurryCompatibilityIds } from '@/db/seed-data';
 import { getCategoriesByPart } from '@/services/category-db';
 import { getComponentsByPart, getOwnedRule, getOwnedRules } from '@/services/food-db';
 import { getParts } from '@/services/parts-db';
+import { deleteCategory } from '@/services/category-db';
+import { deleteComponent } from '@/services/food-db';
+import { deletePart } from '@/services/parts-edit';
+import { deleteTagGroup } from '@/services/tag-groups-db';
+import { loadPlanningInput } from '@/services/planning';
 import type { ComponentRecord } from '@/types/component';
 import type { ConvertedPartKey } from '@/types/part';
 
@@ -375,6 +380,30 @@ describe('runSeed', () => {
 
       expect(await db.parts.count()).toBe(4);
       expect(await db.tag_groups.count()).toBe(4);
+    });
+
+    it('leaves everything deleted after the database is closed and opened again', async () => {
+      await runSeed();
+      for (const c of await db.components.toArray()) await deleteComponent(c.id);
+      for (const c of await db.categories.toArray()) await deleteCategory(c.id);
+      for (const p of await getParts()) await deletePart(p.id);
+      for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
+      // Deleting does not yet rewrite the rules that named the deleted things (the rule cleanup does), so rules are only counted.
+      const rules = await db.rules.count();
+
+      db.close();
+      await db.open();
+      await runSeed();
+      const input = await loadPlanningInput();
+
+      expect(input.parts).toEqual([]);
+      expect(input.library).toEqual([]);
+      expect(input.categories).toEqual([]);
+      expect(await db.tag_groups.count()).toBe(0);
+      expect(await db.parts.count()).toBe(0);
+      expect(await db.components.count()).toBe(0);
+      expect(await db.categories.count()).toBe(0);
+      expect(await db.rules.count()).toBe(rules);
     });
   });
 });
