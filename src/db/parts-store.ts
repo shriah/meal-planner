@@ -1,4 +1,5 @@
 import { db } from '@/db/client';
+import { isInitialised } from '@/db/app-state';
 import { CONVERTED_PARTS, CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS, tagValueIds, type ConvertLookup } from '@/db/parts';
 import { typePartIds } from '@/rules/legacy-parts';
 import type { CurryCategory } from '@/types/component';
@@ -11,18 +12,19 @@ const partTypes = Object.keys(CONVERTED_PARTS) as ConvertedPartKey[];
 const byPosition = <T extends { position: number }>(rows: T[]) => [...rows].sort((a, b) => a.position - b.position);
 
 /**
- * The library's parts and tag groups, sorted by position. A new library (no parts and no dishes) is given the four
- * starting parts, and the four starting tag groups too when it has none. Nothing is ever created for a library that
- * has a part or a dish, so a starting part or group the user deleted stays deleted; a library whose dishes and parts
- * were all deleted is new again and gets the starting parts back (a library with no parts cannot plan).
+ * The library's parts and tag groups, sorted by position. A new library (the first-run flag unset, and no parts and no
+ * dishes) is given the four starting parts, and the four starting tag groups too when it has none. It never writes the
+ * flag (the seed does, as its last write), and nothing is created once the flag is set, so anything the user deleted
+ * stays deleted, even a library emptied of every part and dish.
  * Reads then one bulk add per table, so it runs inside a caller's transaction (which must include `db.parts`,
- * `db.tag_groups` and `db.components`), or on its own.
+ * `db.tag_groups`, `db.components` and `db.app_state`), or on its own.
  */
 export async function ensurePartsAndTagGroups(): Promise<{ parts: PartRecord[]; tagGroups: TagGroupRecord[] }> {
   const created_at = new Date().toISOString();
   const parts = await db.parts.toArray();
   const tagGroups = await db.tag_groups.toArray();
-  const isNew = parts.length === 0 && (await db.components.count()) === 0;
+  const initialised = await isInitialised();
+  const isNew = !initialised && parts.length === 0 && (await db.components.count()) === 0;
   if (!isNew) return { parts: byPosition(parts), tagGroups: byPosition(tagGroups) };
 
   const newParts = partTypes.map((t) => ({ ...CONVERTED_PARTS[t], legacy: t, created_at }));

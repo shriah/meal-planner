@@ -154,27 +154,26 @@ describe('loadPlanningInput parts', () => {
     expect(await db.rules.count()).toBe(rules);
   });
 
-  it('a library with no parts, tag groups or dishes gets the starting parts and tag groups again', async () => {
+  it('a library with no parts, tag groups or dishes stays empty: deleted things never come back', async () => {
     await runSeed();
     await db.components.clear();
     for (const p of await getParts()) await deletePart(p.id);
     for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
     await runSeed();
-    expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
-    expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Dietary', 'Protein', 'Region', 'Occasion']);
-    expect(await db.components.count()).toBeGreaterThan(0);
+    expect(await getParts()).toEqual([]);
+    expect(await db.tag_groups.toArray()).toEqual([]);
+    expect(await db.components.count()).toBe(0);
   });
 
-  it('a library whose dishes and parts were all deleted gets the starting parts back, but not a deleted tag group', async () => {
+  it('a library whose dishes and parts were all deleted gets no starting parts back, and keeps a deleted tag group deleted', async () => {
     await runSeed();
     await db.components.clear();
     for (const p of await getParts()) await deletePart(p.id);
     const dietary = (await db.tag_groups.toArray()).find((g) => g.legacy === 'dietary')!;
     await deleteTagGroup(dietary.id);
     await runSeed();
-    expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
+    expect(await getParts()).toEqual([]);
     expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']);
-    // The seed needs every starting tag group, so the library stays empty rather than half seeded.
     expect(await db.components.count()).toBe(0);
   });
 

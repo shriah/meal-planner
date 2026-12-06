@@ -37,6 +37,7 @@ describe('runSeed', () => {
     await db.rules.clear();
     await db.parts.clear();
     await db.tag_groups.clear();
+    await db.app_state.clear();
   });
 
   it('seeds once when two calls overlap', async () => {
@@ -45,6 +46,7 @@ describe('runSeed', () => {
     await db.categories.clear();
     await db.components.clear();
     await db.rules.clear();
+    await db.app_state.clear(); // the first-run flag is what says the library is new
 
     await Promise.all([runSeed(), runSeed()]);
 
@@ -329,6 +331,50 @@ describe('runSeed', () => {
 
       expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Dietary', 'Protein', 'Occasion']);
       expect(await db.components.count()).toBe(0);
+    });
+    it('recreates nothing when every dish, part and tag group was deleted and the seed runs again', async () => {
+      await runSeed();
+      await db.components.clear();
+      await db.categories.clear();
+      await db.rules.clear();
+      await db.parts.clear();
+      await db.tag_groups.clear();
+
+      await runSeed();
+
+      expect(await db.parts.count()).toBe(0);
+      expect(await db.tag_groups.count()).toBe(0);
+      expect(await db.components.count()).toBe(0);
+      expect(await db.rules.count()).toBe(0);
+      expect(await db.categories.count()).toBe(0);
+    });
+
+    it('does not seed a started library that has parts and no dishes', async () => {
+      await ensurePartsAndTagGroups();
+      await db.app_state.put({ id: 'app', initialised: true });
+
+      await runSeed();
+
+      expect(await db.components.count()).toBe(0);
+      expect(await db.rules.count()).toBe(0);
+      expect(await db.parts.count()).toBe(4);
+    });
+
+    it('seeds a new library as before and ends started', async () => {
+      expect(await db.app_state.get('app')).toBeUndefined();
+
+      await runSeed();
+
+      expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true });
+      expect(await db.parts.count()).toBe(4);
+      expect(await db.components.count()).toBeGreaterThan(0);
+    });
+
+    it('creates one set of starting parts when two calls overlap', async () => {
+      await Promise.all([runSeed(), runSeed()]);
+
+      expect(await db.parts.count()).toBe(4);
+      expect(await db.tag_groups.count()).toBe(4);
     });
   });
 });

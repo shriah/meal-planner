@@ -47,6 +47,7 @@ beforeEach(async () => {
   await db.preferences.clear();
   await db.rules.clear();
   await db.categories.clear();
+  await db.app_state.clear(); // a seed in an earlier test marked the library started
 });
 
 describe('Phase 14 category services', () => {

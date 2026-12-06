@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react';
+import { isInitialised, markInitialised } from '@/db/app-state';
 import { db, type RuleRecord } from '@/db/client';
 import { is, type Matcher, type Meal } from '@/planner';
 import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/rules';
@@ -30,21 +31,23 @@ async function ensureSeedCategories({ BUILT_IN_BASE_SEED_NAMES, BUILT_IN_EXTRA_S
 
 let seeding: Promise<void> | undefined;
 
-/** Seeds an empty library. React runs effects twice in development, so overlapping calls share one run. */
+/** Seeds a new library (first-run flag unset). React runs effects twice in development, so overlapping calls share one run. */
 export function runSeed(): Promise<void> {
   seeding ??= (async () => {
     const data = await import('@/db/seed-data');
-    await db.transaction('rw', db.categories, db.components, db.rules, db.parts, db.tag_groups, () => seed(data));
+    await db.transaction('rw', [db.categories, db.components, db.rules, db.parts, db.tag_groups, db.app_state], () => seed(data));
   })().finally(() => { seeding = undefined; });
   return seeding;
 }
 
 async function seed(data: SeedData): Promise<void> {
+  // Starting data is created only while the first-run flag is unset: a library the user emptied stays empty.
+  if (await isInitialised()) return;
   // A new library gets its starting parts and tag groups; planning reads them without writing.
   const { parts: storedParts } = await ensurePartsAndTagGroups();
   const count = await db.components.count();
-  if (count > 0) return; // Already seeded
   // The seed is written over the four starting parts and tag groups; a library that deleted one is not seeded.
+  if (count > 0) return; // Already seeded
   const starting = await loadConvertLookup();
   if (!starting) return;
 
@@ -111,6 +114,7 @@ async function seed(data: SeedData): Promise<void> {
     ];
   });
   await db.rules.bulkAdd(owned.map((r) => ({ ...r, enabled: true, created_at: now })));
+  await markInitialised();
 }
 
 export function SeedBootstrap({ children }: { children: React.ReactNode }) {
