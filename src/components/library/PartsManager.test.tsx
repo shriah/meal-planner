@@ -196,3 +196,51 @@ describe('PartsManager', () => {
     });
   });
 });
+
+describe('PartsManager: rules a delete would break', () => {
+  const askRule = async (partId: number) =>
+    (await db.rules.add({ name: 'Dessert only', enabled: true, created_at: '', spec: { template: 'only_allow', params: { match: { field: 'frequency', op: 'eq', value: 'rare' }, parts: [partId] } } } as never)) as number;
+
+  function OpenWhenLoaded() {
+    return useLibraryLookup().loaded ? <PartsManager /> : null;
+  }
+
+  it.each([
+    ['before the library has loaded', () => <PartsManager />],
+    ['once the library has loaded', () => <LibraryLookupProvider><OpenWhenLoaded /></LibraryLookupProvider>],
+  ])('lists a rule it would leave unable to work, and deletes it by default, %s', async (_when, view) => {
+    const dessert = await addPart('Dessert');
+    const rule = await askRule(dessert);
+    render(view());
+    await screen.findByRole('button', { name: 'Manage Parts' });
+    const sheet = await open();
+    await userEvent.click(within(row(sheet, 'Dessert')).getByRole('button', { name: 'Delete Dessert' }));
+
+    const asked = await sheet.findByRole('group', { name: 'Dessert only' });
+    expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
+    await userEvent.click(sheet.getByRole('button', { name: 'Delete part Dessert' }));
+    await waitFor(async () => expect((await getParts()).map((p) => p.name)).not.toContain('Dessert'));
+    expect(await db.rules.get(rule)).toBeUndefined();
+  });
+
+  it('passes "Modify rule" as the decision, keeping the rule switched off', async () => {
+    const dessert = await addPart('Dessert');
+    const rule = await askRule(dessert);
+    render(<PartsManager />);
+    const sheet = await open();
+    await userEvent.click(within(row(sheet, 'Dessert')).getByRole('button', { name: 'Delete Dessert' }));
+    await userEvent.click(within(await sheet.findByRole('group', { name: 'Dessert only' })).getByRole('radio', { name: 'Modify rule' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Delete part Dessert' }));
+    await waitFor(async () => expect((await getParts()).map((p) => p.name)).not.toContain('Dessert'));
+    expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
+  });
+
+  it('shows no extra choices when no rule is ambiguous', async () => {
+    await addPart('Dessert');
+    render(<PartsManager />);
+    const sheet = await open();
+    await userEvent.click(within(row(sheet, 'Dessert')).getByRole('button', { name: 'Delete Dessert' }));
+    await sheet.findByRole('button', { name: 'Delete part Dessert' });
+    expect(sheet.queryByRole('radio')).toBeNull();
+  });
+});

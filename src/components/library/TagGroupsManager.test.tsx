@@ -231,3 +231,42 @@ describe('TagGroupsManager', () => {
     });
   });
 });
+
+describe('TagGroupsManager: rules a delete would break', () => {
+  const requireTag = async (value: string) =>
+    (await db.rules.add({ name: 'Needs mild', enabled: true, created_at: '', spec: { template: 'require', params: { match: { field: 'tags', op: 'has', value } } } } as never)) as number;
+
+  function OpenWhenLoaded() {
+    return useLibraryLookup().loaded ? <TagGroupsManager /> : null;
+  }
+
+  it.each([
+    ['before the library has loaded', () => <TagGroupsManager />],
+    ['once the library has loaded', () => <LibraryLookupProvider><OpenWhenLoaded /></LibraryLookupProvider>],
+  ])('asks about a rule even for a value no dish holds, and deletes it by default, %s', async (_when, view) => {
+    const { id, mild } = await spiceGroup();
+    const rule = await requireTag(`${id}:${mild}`);
+    render(view());
+    await screen.findByRole('button', { name: 'Manage Tag Groups' });
+    const sheet = await open();
+    await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level value Mild' }));
+
+    const asked = await sheet.findByRole('group', { name: 'Needs mild' });
+    expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
+    await userEvent.click(sheet.getByRole('button', { name: 'Remove Mild' }));
+    await waitFor(async () => expect((await getTagGroups()).find((g) => g.id === id)?.values.map((v) => v.name)).toEqual(['Hot']));
+    expect(await db.rules.get(rule)).toBeUndefined();
+  });
+
+  it('passes "Modify rule" when deleting a group', async () => {
+    const { id, mild } = await spiceGroup();
+    const rule = await requireTag(`${id}:${mild}`);
+    render(<TagGroupsManager />);
+    const sheet = await open();
+    await userEvent.click(section(sheet, 'Spice level').getByRole('button', { name: 'Delete Spice level' }));
+    await userEvent.click(within(await sheet.findByRole('group', { name: 'Needs mild' })).getByRole('radio', { name: 'Modify rule' }));
+    await userEvent.click(sheet.getByRole('button', { name: 'Remove Spice level' }));
+    await waitFor(async () => expect((await getTagGroups()).some((g) => g.id === id)).toBe(false));
+    expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
+  });
+});

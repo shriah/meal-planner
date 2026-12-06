@@ -202,3 +202,33 @@ describe('CategoryManager', () => {
     expect(screen.getByText('Add a category to make it available in components, rules, and generator matching.')).toBeInTheDocument();
   });
 });
+
+describe('CategoryManager: rules a delete would break', () => {
+  it('lists a pairing rule that would be left empty, and keeps it switched off when asked to modify', async () => {
+    await seedCategories();
+    const liquid = (await db.categories.toArray()).find((c) => c.name === 'Liquid')!.id;
+    const rule = (await db.rules.add({ name: 'Liquid only', enabled: true, created_at: '', spec: { template: 'pairs_with', params: { match: { field: 'frequency', op: 'eq', value: 'rare' }, categories: [liquid] } } } as never)) as number;
+    render(<><ComponentLibrary /><Toaster /></>);
+    const sheet = await openManager();
+    await userEvent.click(await sheet.findByRole('tab', { name: 'Extras' }));
+    await userEvent.click(within(await screen.findByRole('listitem', { name: 'Liquid' })).getByRole('button', { name: 'Delete Category' }));
+
+    const asked = await screen.findByRole('group', { name: 'Liquid only' });
+    expect(within(asked).getByRole('radio', { name: 'Delete rule' })).toBeChecked();
+    await userEvent.click(within(asked).getByRole('radio', { name: 'Modify rule' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Liquid cleanup is automatic' }));
+
+    await waitFor(async () => expect((await getCategoriesByPart(P.extra)).map((c) => c.name)).not.toContain('Liquid'));
+    expect(await db.rules.get(rule)).toMatchObject({ enabled: false });
+  });
+
+  it('shows no extra choices when no rule is ambiguous', async () => {
+    await seedCategories();
+    render(<><ComponentLibrary /><Toaster /></>);
+    const sheet = await openManager();
+    await userEvent.click(await sheet.findByRole('tab', { name: 'Extras' }));
+    await userEvent.click(within(await screen.findByRole('listitem', { name: 'Liquid' })).getByRole('button', { name: 'Delete Category' }));
+    await screen.findByRole('button', { name: 'Delete Liquid cleanup is automatic' });
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+});

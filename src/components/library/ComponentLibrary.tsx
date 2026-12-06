@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CategoryManager } from './CategoryManager'
 import { ComponentTab } from './ComponentTab'
 import { PartsManager } from './PartsManager'
+import { RuleCleanupNotice } from './RuleCleanupNotice'
 import { TagGroupsManager } from './TagGroupsManager'
 
 export function ComponentLibrary() {
@@ -40,6 +41,7 @@ export function ComponentLibrary() {
           <TagGroupsManager />
         </div>
       </div>
+      <RuleCleanupNotice />
       {parts && tab !== undefined && (
         <Tabs value={String(tab)} onValueChange={(value) => setPicked({ forHash: hash, part: Number(value) })}>
           <TabsList>

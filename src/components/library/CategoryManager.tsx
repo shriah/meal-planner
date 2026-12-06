@@ -19,10 +19,12 @@ import {
   addCategory,
   deleteCategory,
   getAllCategories,
+  previewDeleteCategory,
   renameCategory,
 } from '@/services/category-db';
 import { getParts } from '@/services/parts-db';
 import type { CategoryRecord } from '@/types/category';
+import { RuleDecisions, useAskedRules, useDecisions } from './RuleDecision';
 
 type DraftState = {
   partId: number;
@@ -70,6 +72,9 @@ export function CategoryManager() {
   const [draft, setDraft] = useState<DraftState | null>(null);
   const [renameState, setRenameState] = useState<RenameState | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  // Rules the open delete would leave unable to work, and what to do with each (delete unless chosen otherwise).
+  const asked = useAskedRules(deleteId === null ? null : () => previewDeleteCategory(deleteId), [deleteId]);
+  const [decisions, decide] = useDecisions(deleteId);
   const [saving, setSaving] = useState(false);
 
   const parts = useLiveQuery(getParts, [], undefined);
@@ -142,7 +147,7 @@ export function CategoryManager() {
 
     setSaving(true);
     try {
-      await deleteCategory(id);
+      await deleteCategory(id, decisions);
       setDeleteId(null);
     } catch {
       toast.error('Could not save category changes. Check the name and try again.');
@@ -245,6 +250,7 @@ export function CategoryManager() {
           </div>
         </div>
         {isDeleting && (
+          <>
           <Alert variant="destructive" className="flex items-center justify-between gap-2">
             <span className="text-xs">
               {`Delete category: Delete “${category.name}”? Components and rules that use it will be cleaned up automatically.`}
@@ -270,6 +276,8 @@ export function CategoryManager() {
               </Button>
             </div>
           </Alert>
+          <RuleDecisions rules={asked} decisions={decisions} onChange={decide} />
+          </>
         )}
       </div>
     );
