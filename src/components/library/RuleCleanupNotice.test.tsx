@@ -57,6 +57,13 @@ describe('RuleCleanupNotice', () => {
     expect(screen.queryByRole('link', { name: 'Dosa daily' })).toBeNull();
   });
 
+  it('does not link a rule the notice says was removed, even if an earlier entry changed it', async () => {
+    await db.notices.put(notice({ changed: [{ id: 4, name: 'Later removed', reason: 'rewritten' }, { id: 4, name: 'Later removed', reason: 'removed' }] }));
+    render(<RuleCleanupNotice />);
+    await screen.findAllByText('Later removed');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
   it('is dismissed through the notices table', async () => {
     await db.notices.put(notice());
     const { container } = render(<RuleCleanupNotice />);

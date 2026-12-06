@@ -128,7 +128,7 @@ describe('loadPlanningInput parts', () => {
     }
     expect(outcome.problems.filter((p) => p.level === 'hard')).toEqual([]);
     // The caps on the deleted parts went with the parts (rule cleanup), so nothing is left to name as not applied.
-    expect((await db.rules.toArray()).map((r) => r.name)).not.toEqual(expect.arrayContaining(['At most one Curry per meal']));
+    expect((await db.rules.toArray()).map((r) => r.name)).not.toContain('At most one Curry per meal');
     expect((await db.rules.toArray()).map((r) => r.name)).not.toContain('At most one Subzi per meal');
     expect(outcome.ruleIssues.map((i) => i.name)).not.toContain('At most one Curry per meal');
     expect(outcome.ruleIssues.map((i) => i.name)).not.toContain('At most one Subzi per meal');

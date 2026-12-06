@@ -27,6 +27,8 @@ export function RuleCleanupNotice() {
   const notice = useLiveQuery(() => db.notices.get(RULE_CLEANUP_NOTICE_ID))
   const entries = notice?.changed ?? []
   if (!notice || notice.dismissed || entries.length === 0) return null
+  // A rule the notice says was removed is gone, whatever else was said of it earlier.
+  const gone = new Set(entries.filter((e) => e.reason === 'removed').map((e) => e.id))
 
   return (
     <div role="status" className="mb-4 flex items-start gap-3 rounded-md border border-border bg-muted/40 px-4 py-3 text-sm">
@@ -37,7 +39,7 @@ export function RuleCleanupNotice() {
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {entries.map((entry, i) => (
               <li key={`${entry.id}-${i}`}>
-                {entry.reason === 'removed'
+                {gone.has(entry.id)
                   ? <span className="font-medium">{entry.name}</span>
                   : <Link href={`/rules#rule-${entry.id}`} className="font-medium underline">{entry.name}</Link>}
                 {' '}— {REASON_TEXT[entry.reason]}
