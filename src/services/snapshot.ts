@@ -59,17 +59,25 @@ export async function checkSnapshot(value: unknown, target: VersionedDexie = db)
 
 /**
  * Replaces everything stored with a snapshot, in one transaction: it fully succeeds or changes nothing. The snapshot is
- * checked first, so any value may be passed. Open tabs still hold the old data: see `announceRestored`.
+ * checked first, so any value may be passed. With `replacing`, nothing is changed unless those are still the rows stored,
+ * and the answer is false when they are not. Open tabs still hold the old data: see `announceRestored`.
  */
-export async function restoreSnapshot(value: unknown, into: VersionedDexie = db): Promise<void> {
+export async function restoreSnapshot(value: unknown, into: VersionedDexie = db, replacing?: Tables): Promise<boolean> {
   await openCurrent(into);
   const { tables } = await checkSnapshot(value, into);
   try {
-    await writeTables(into, tables);
+    return await into.transaction('rw', into.tables, async () => {
+      if (replacing && !sameTables(await readTables(into), replacing)) return false;
+      await writeTables(into, tables);
+      return true;
+    });
   } catch (error) {
     throw isOutOfRoom(error) ? new SnapshotError('no-room', { cause: error }) : error;
   }
 }
+
+/** Whether two sets of tables hold the same rows. */
+export const sameTables = (a: Tables, b: Tables): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Opens the database, refusing one that a newer version of the app has already upgraded: this code does not know its tables. */
 async function openCurrent(database: VersionedDexie): Promise<void> {

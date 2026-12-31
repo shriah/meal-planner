@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useAssistantOn } from '@/assistant/setting'
 import { AssistantButton } from '@/components/assistant/AssistantButton'
+import { SyncIndicator } from '@/components/account/SyncIndicator'
 import { SettingsLink } from '@/components/settings/SettingsLink'
 
 export function AppNav() {
@@ -21,6 +22,7 @@ export function AppNav() {
           Rules
         </Link>
         {assistantOn && <AssistantButton />}
+        <SyncIndicator />
         <SettingsLink />
       </div>
     </nav>

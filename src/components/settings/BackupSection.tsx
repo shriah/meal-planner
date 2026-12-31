@@ -4,22 +4,17 @@ import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { holds, when } from '@/lib/describe-snapshot'
+import { useStoredValue } from '@/lib/stored-value'
 import { readBackupFile, restoreBackup, saveBackupFile, useLastBackup } from '@/services/backup'
 import { announceRestored, forgetJustRestored, wasJustRestored } from '@/services/restored'
-import { SnapshotError, summariseSnapshot, takeSnapshot, type Snapshot } from '@/services/snapshot'
+import { SnapshotError, takeSnapshot, type Snapshot } from '@/services/snapshot'
+import { SYNC_ACCOUNT } from '@/services/sync-account'
 import { SettingsSection } from './SettingsSection'
-
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
-
-function holds(snapshot: Snapshot): string {
-  const { dishes, rules, weeks } = summariseSnapshot(snapshot)
-  return `${count(dishes, 'dish', 'dishes')}, ${count(rules, 'rule', 'rules')} and ${count(weeks, 'planned week', 'planned weeks')}`
-}
-
-const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function BackupSection() {
   const lastBackup = useLastBackup()
+  const signedIn = useStoredValue(SYNC_ACCOUNT) !== null
   const here = useLiveQuery(() => takeSnapshot().then(holds))
   const fileInput = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -54,7 +49,9 @@ export function BackupSection() {
   return (
     <SettingsSection title="Backup">
       <p className="text-muted-foreground">
-        Your dishes, rules and plans are kept only in this browser. Clearing its data deletes them, so save a copy now and then.
+        {signedIn
+          ? 'Your account holds only the latest copy of your dishes, rules and plans. A file is a copy from an earlier day, and one you can open without your password.'
+          : 'Your dishes, rules and plans are kept only in this browser. Clearing its data deletes them, so save a copy now and then.'}
       </p>
       <p>{lastBackup ? `Last backup: ${when(lastBackup)}` : 'No backup yet.'}</p>
       {restored && <p role="status" className="font-medium">Your backup was restored.</p>}

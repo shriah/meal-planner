@@ -4,6 +4,7 @@ import { Geist, Geist_Mono, Outfit, Noto_Sans } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
 import { DatabaseGate } from "@/components/DatabaseGate";
+import { SyncNotice } from "@/components/account/SyncNotice";
 import { AppNav } from "@/components/plan/AppNav";
 import { ReloadAfterRestore } from "@/components/settings/ReloadAfterRestore";
 import { Toaster } from "sonner";
@@ -44,6 +45,7 @@ export default function RootLayout({
       <body className="min-h-full flex flex-col">
         <DatabaseGate>
           <AppNav />
+          <SyncNotice />
           <main className="flex-1">
             {children}
           </main>
