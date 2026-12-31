@@ -1,14 +1,10 @@
 import { logFailure } from '@/server/log'
 import { Resvg } from '@resvg/resvg-js'
 import satori from 'satori'
-import { readFileSync } from 'fs'
-import { join } from 'path'
 import { RequestRefused, createRateLimit, readJson, refusalResponse } from '@/server/request-guard'
 import { EXPORT_LIMITS, exportPlanSchema } from '@/services/export-schema'
 import { buildPlanElement } from '@/services/export-template'
-
-// Load font once at module scope (cached across requests)
-const fontData = readFileSync(join(process.cwd(), 'public/fonts/inter-regular.woff'))
+import { fontsFor } from './fonts'
 
 const checkRate = createRateLimit({ perClient: 10, perInstance: 60 })
 
@@ -20,7 +16,7 @@ export async function POST(request: Request) {
     // No height: Satori measures the content.
     const svg = await satori(buildPlanElement(payload), {
       width: 390,
-      fonts: [{ name: 'Inter', data: fontData, weight: 400, style: 'normal' }],
+      fonts: fontsFor(payload.slots.map((s) => s.text).join(' ')),
     })
     const png = new Resvg(svg).render().asPng()
 
