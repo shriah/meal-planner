@@ -47,18 +47,26 @@ earlier weeks, several people editing one plan.
 
 ## For the owner to do
 
-None of this is done yet; the steps are in the README under "Put it online".
+None of this is done yet; the steps are in the README. The launch can be in two stages, and nobody loses a planner in between.
 
-- [ ] Fill in `src/app/privacy/operator.ts` (name, contact, hosting company, database company) and review the privacy text. Until
-  then the public page shows highlighted placeholders.
-- [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address.
-- [ ] Have a domain of your own, add it at Resend (Free) with its DNS records and DMARC, and make a send-only key limited to it (README,
-  "Email: Resend"). Without a domain Resend delivers only to your own address, so nobody else can make an account.
-- [ ] Create the Vercel project (Hobby), choose its region next to the database, and set `DATABASE_URL` (pooled),
-  `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `RESEND_API_KEY` and `EMAIL_FROM` for Production.
-- [ ] Deploy, then try the whole flow on a real iPhone and a real Android phone: the release check used desktop Chrome at phone size only.
-- [ ] Sign up and use "Forgot password?" with addresses at two mail companies, and look whether the emails land in spam. No email was really
-  sent while building.
+**Stage 1: the planner alone, no domain needed** (README, "Put it online without accounts")
+
+- [ ] Fill in the name, contact and hosting company in `src/app/privacy/operator.ts` and review the privacy text. Until then the
+  public page shows highlighted placeholders.
+- [ ] Create the Vercel project (Hobby), set `NEXT_PUBLIC_ACCOUNTS` to `off`, and deploy.
+- [ ] Try the whole flow on a real iPhone and a real Android phone: the checks so far used desktop Chrome at phone size only.
+
+**Stage 2: accounts, sync and share links** (README, "Put it online: Vercel and Neon" and "Email: Resend")
+
+- [ ] Have a domain of your own, add it at Resend (Free) with its DNS records and DMARC, and make a send-only key limited to it.
+  Without a domain Resend delivers only to your own address, so nobody else can make an account.
+- [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address. Fill in the database company.
+- [ ] In Vercel, choose the region next to the database, set `DATABASE_URL` (pooled), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
+  `RESEND_API_KEY` and `EMAIL_FROM` for Production, remove `NEXT_PUBLIC_ACCOUNTS`, and deploy again.
+- [ ] Sign up and use "Forgot password?" with addresses at two mail companies, and look whether the emails land in spam. No email was
+  really sent while building.
+- [ ] Before opening it widely, decide on finding 18 in `docs/security-audit.md`: a stranger can use up the email limits and stop
+  sign-ups and password resets for a day. A challenge such as Turnstile, or a paid email plan, prevents it.
 
 Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
 charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.
