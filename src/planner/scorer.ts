@@ -185,6 +185,11 @@ interface ScoringState {
   condMatchers: Int32Array;
   /** Per matcher, while one slot is scored: how many of its assignments meet it (condition matchers only). */
   condCount: Int32Array;
+  /**
+   * Dishes of one part that each always bring the other (`a * N + b`, both ways): neither is there because the other
+   * asked, so neither makes the other's rules give way. Usually empty.
+   */
+  mutual: ReadonlySet<number>;
   /** Per library index: 1 if a free pick of the dish can be charged a hard limit (`freePickLimited`), 0 if not, -1 not yet known. */
   freeLimited: Int8Array;
 }
@@ -308,6 +313,7 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
   }
 
   const capped = new Set(capParts);
+  const mutual = mutualPairs(library, pairs, matchers);
   return {
     library,
     byId: new Map(library.map((c) => [c.id, c])),
@@ -317,7 +323,7 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
     state: {
       idIndex,
       partIndex: new Map(parts.map((p, k) => [p.id, k])),
-      capParts, capped,
+      capParts, capped, mutual,
       counts, matchers, prefers, pairs,
       memo: new Array(N * parts.length * SLOT_COUNT),
       bufCi: new Int32Array(MAX_ASSIGNMENTS),
@@ -335,6 +341,20 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
       freeLimited: new Int8Array(N).fill(-1),
     },
   };
+}
+
+/** Pairs of dishes of one part that each always bring the other (see `ScoringState.mutual`), triggers read at the first slot as candidates are. */
+function mutualPairs(library: readonly ComponentLike[], pairs: readonly CompiledPair[], matchers: readonly MatchFn[]): Set<number> {
+  const N = library.length;
+  const brings = new Set<number>();
+  for (const p of pairs) {
+    if (!p.must || p.inMeal.length) continue;
+    library.forEach((c, a) => {
+      if (p.isCandidate[a] || !matchers[p.when]({ c, part: c.part_id, day: slotDay(0), meal: slotMeal(0) })) return;
+      for (const b of p.cis) if (library[b].part_id === c.part_id) brings.add(a * N + b);
+    });
+  }
+  return new Set([...brings].filter((key) => brings.has((key % N) * N + Math.floor(key / N))));
 }
 
 /** Whether the count's time group holding slot `t` is in its scope. */
@@ -754,6 +774,15 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
     return -1;
   };
 
+  /** Whether every dish in [start, end) that triggers pair `pk` is one the dish at `k` brings in turn (see `ScoringState.mutual`). */
+  const onlyMutual = (pk: number, k: number, start: number, end: number): boolean => {
+    if (!st.mutual.size) return false;
+    for (let i = start; i < end; i++) {
+      if (bufMemo[i].pairs.includes(pk << 1) && !st.mutual.has(bufCi[i] * m.library.length + bufCi[k])) return false;
+    }
+    return true;
+  };
+
   // Pairs triggered in one meal (assignments [start, end)): flag the sides they bring and score the
   // missing ones. A pair triggered by several dishes is enforced if any of them enforces it.
   const pairSlot = (slot: number, start: number, end: number) => {
@@ -786,7 +815,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       const p = pairs[pk];
       if (!p.must || pairState[pk] !== 2) continue;
       const k = present(p, start, end);
-      if (k >= 0) {
+      if (k >= 0 && !onlyMutual(pk, k, start, end)) {
         bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED | UNIT;
         pairUnit[pk] = 1;
       }
@@ -835,7 +864,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       pairState[pk] = 0;
       const k = present(p, start, end);
       if (k >= 0) {
-        if (enforced) bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED;
+        if (enforced && !onlyMutual(pk, k, start, end)) bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED;
         continue;
       }
       // A missing conditional pair is never hard: it gives way to whatever kept its dish out of the meal.

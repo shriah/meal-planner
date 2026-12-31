@@ -353,10 +353,13 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
     const inMeal = inMealOf(s);
     return someDish(s, (d, k) => mealBringsAt(m, s, i, d, k).wants.some((w) => w.cond && !w.of.some(inMeal)));
   };
-  /** Whether `id` is in slot `i` as a unit member: another dish there must be served with it. */
+  /**
+   * Whether `id` is in slot `i` as a unit member: another dish there must be served with it. Two dishes of one part that
+   * bring each other hold neither: either may go, and the other goes with it (`bring`).
+   */
   const isUnit = (s: SlotState, i: number, id: number | undefined): boolean => {
     if (!hasPairs || id === undefined) return false;
-    return someDish(s, (d, k) => d !== id && broughtBy(s, d, k, i, true).includes(id));
+    return someDish(s, (d, k) => d !== id && broughtBy(s, d, k, i, true).includes(id) && !broughtBy(s, id, ownPart(id), i, true).includes(d));
   };
   const timesPlanned = (id: number) => plan.reduce((n, s) => (s.parts.some((d) => d.includes(id)) ? n + 1 : n), 0);
   /**
@@ -477,12 +480,11 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
     fill(true);
   };
   /**
-   * Whether dish `id` in part `k` of meal `s` at slot `i` brings something into another part there: a dish of a
-   * many-dish part (a curry on a library with no cap on curries) can bring the dishes served with it. Only such a
-   * dish's add or removal runs `bring`. A dish whose links all stay in its own part (an extra that comes with
-   * another extra) is added and removed alone, as before, so its weeks do not change.
+   * Whether dish `id` in part `k` of meal `s` at slot `i` brings something, into another part or its own (a subzi that
+   * comes with another subzi, where a meal may hold two). Only such a dish's add, removal or replacement in a many-dish
+   * part runs `bring`: moved alone, it would break its own link whenever it met another rule, so no step would improve.
    */
-  const bringsAcross = (s: SlotState, id: number, k: number, i: number): boolean => broughtBy(s, id, k, i).some((c) => ownPart(c) !== k);
+  const bringsAny = (s: SlotState, id: number, k: number, i: number): boolean => broughtBy(s, id, k, i).length > 0;
   /** Sides brought by the dishes in two parts, for `bring`'s `prev`. */
   const both = (a: readonly number[], b: readonly number[]): readonly number[] => (!a.length ? b : !b.length ? a : [...a, ...b]);
 
@@ -551,7 +553,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
         const add = (id: number) => {
           restore(s, meal);
           s.parts[k] = [...before, id];
-          if (bringsAcross(s, id, k, i)) bring(i, NOTHING);
+          if (bringsAny(s, id, k, i)) bring(i, NOTHING);
         };
         const current = evaluate(plan);
         const improving = sample(pool[k].filter((e) => !before.includes(e))).filter((id) => {
@@ -665,7 +667,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
         const x = Math.floor(rng() * old.length);
         // Nor does a side a pair waiting for the meal's curry or subzi brought: the search does not see it.
         if (isUnit(s, i, old[x]) || condOnly(s, i, old[x])) continue;
-        if (bringsAcross(s, old[x], k, i)) {
+        if (bringsAny(s, old[x], k, i)) {
           const prev = broughtBy(s, old[x], k, i);
           const gone = conditionalSides(s, i);
           then = () => bring(i, prev, gone);
@@ -675,7 +677,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
         const e = pick(pool[k]);
         if (old.includes(e)) continue;
         s.parts[k] = [...old, e];
-        if (bringsAcross(s, e, k, i)) then = () => bring(i, NOTHING);
+        if (bringsAny(s, e, k, i)) then = () => bring(i, NOTHING);
       }
       const snap = snapshot(s);
       snap.parts[k] = old;
@@ -707,7 +709,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
   // count drops. `on` is the plan the kind changes: `plan`, or `bestPlan` (polish); `repair` copies it to the
   // other after the kind kept something, so every kind starts from the same week.
   type Accept = 'better' | 'notWorse' | 'fewerHard';
-  type MoveKind = { name: 'descent' | 'replace' | 'repick' | 'sweep' | 'polish' | 'retry'; accept: Accept; on: 'plan' | 'best' }
+  type MoveKind = { name: 'descent' | 'add' | 'replace' | 'repick' | 'sweep' | 'polish' | 'retry'; accept: Accept; on: 'plan' | 'best' }
     & ({ runMeal(i: number): boolean; runWeek?: never } | { runWeek(): boolean; runMeal?: never });
   /** One pass of `kind` over the week. Whether it kept a change. */
   const runWeek = (kind: MoveKind): boolean => {
@@ -756,6 +758,36 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
     },
   };
 
+  // Add: a part with no cap is filled only by random steps, each trying one dish at one meal, so a dish a rule names at
+  // a meal can go untried in a library with many (rule case `three-courses-in-one-lunch`), and the other kinds only
+  // change, swap or remove a dish. Meals in order, parts in order, candidates in library order: add each dish of the
+  // part the meal does not hold, with what it brings, and keep it if it strictly improves the score. One pass per
+  // round of the repair loop; further passes are further rounds. Uses no randomness.
+  const add: MoveKind = {
+    name: 'add', accept: 'better', on: 'plan',
+    runMeal(i) {
+      const s = plan[i];
+      let improved = false;
+      for (const k of many) {
+        if (!isFree(i, k)) continue;
+        for (const id of pool[k]) {
+          if (s.parts[k].includes(id)) continue;
+          const before = snapshot(s);
+          withDish(s, k, id, false);
+          if (bringsAny(s, id, k, i)) bring(i, NOTHING);
+          const next = evaluate(plan);
+          if (compareScore(next, best) < 0) {
+            best = next;
+            improved = true;
+          } else {
+            restore(s, before);
+          }
+        }
+      }
+      return improved;
+    },
+  };
+
   // Replace: in a part with no cap (one holding many dishes: on a converted library, the extras), the random moves
   // only add or remove a dish and descent changes only one-dish parts, so a costly dish stays when removing it
   // alone breaks a rule (a part a rule requires) and adding a cheaper one first costs more than the costly one
@@ -779,11 +811,11 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
             if (isUnit(s, i, cur) || condOnly(s, i, cur)) break;
             if (old.includes(y)) continue;
             const before = snapshot(s);
-            const across = bringsAcross(s, cur, k, i);
-            const prev = across ? broughtBy(s, cur, k, i) : NOTHING;
-            const gone = across ? conditionalSides(s, i) : NOTHING;
+            const curBrings = bringsAny(s, cur, k, i);
+            const prev = curBrings ? broughtBy(s, cur, k, i) : NOTHING;
+            const gone = curBrings ? conditionalSides(s, i) : NOTHING;
             s.parts[k] = old.map((d, j) => (j === x ? y : d));
-            if (across || bringsAcross(s, y, k, i)) bring(i, prev, gone);
+            if (curBrings || bringsAny(s, y, k, i)) bring(i, prev, gone);
             const next = evaluate(plan);
             if (compareScore(next, best) < 0) {
               best = next;
@@ -960,7 +992,7 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
     }
   }
   // Sweep and retry only matter when a pair waits for a curry or subzi.
-  repair(hasConditional ? [descent, replace, repick, sweep, polish, retry] : [descent, replace, repick, polish], opts.repairRounds ?? REPAIR_ROUNDS);
+  repair(hasConditional ? [descent, add, replace, repick, sweep, polish, retry] : [descent, add, replace, repick, polish], opts.repairRounds ?? REPAIR_ROUNDS);
 
   return {
     plan: bestPlan,

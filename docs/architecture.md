@@ -181,8 +181,7 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
 - **Wrong-way links.** After a reorder (Stage 4) a comes link whose target is not below its owner, or a serve link whose target is not above it, is skipped by
   `compileRules` and named as a rule issue; the link list shows the same notice. Nothing is deleted.
 - **Solver.** A dish placed in any part brings its pairings: a base brings Sambar, Sambar's serve link brings Papad (chained, up to `BRING_ROUNDS`). Adding or
-  removing a dish in a many-dish part brings or takes its pairings in other parts. A link within one part keeps the old add-and-remove-alone path, and a dish
-  that brings nothing across parts takes the old path.
+  removing a dish in a many-dish part brings or takes its pairings, in other parts or its own.
 - **Rule-case runner.** A case may carry its own parts (`PlanCase.library`, `CaseWeeks.parts`), so cases run on any parts (Main, Side, Dessert); the default rules
   are built over the parts the library has, but a custom library gets no default cap rules (they exist only for the converted Curry and Subzi), so a case that
   needs a cap writes it as a rule. A case may declare `issues` it expects (rule issues such as a wrong-way link); unexpected issues still fail it. Helpers that read the
@@ -413,7 +412,7 @@ flowchart TD
     C --> D["Local search (late acceptance): change, swap, first part + joint part, add/remove a dish of a many-dish part"]
     D --> E{"No hard violations and no improvement for N iterations, or the step budget (or time cap) reached?"}
     E -->|no| D
-    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, replace, re-pick, polish; sweep and retry only with a conditional link"]
+    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, add, replace, re-pick, polish; sweep and retry only with a conditional link"]
     H --> F["Best plan found"]
     F --> G["Best plan + score (hard, soft) + justification per violated group"]
 ```
@@ -442,14 +441,14 @@ Every step that places a dish brings its pairings with it (see below), so a base
   `when-curry-lock-nudge`). A locked dish no base brings pulls nowhere. Rule cases: `locked-side-pulls-to-*`,
   `locked-side-no-link-brings-it`, `locked-side-base-already-brings-it`.
 - The **repair loop** runs after the random search: a round runs the move kinds in a fixed order, each over the whole week
-  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; replace: in a free part with
+  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; add: in a free part with no cap, every dish the meal does not hold, with what it brings, kept if it strictly improves, since random steps can miss a dish a rule names at one meal (`three-courses-in-one-lunch`); replace: in a free part with
   no cap (on a converted library, the extras), every swap of one held dish for a candidate of its part the meal does not
   hold, kept if it strictly improves, so an avoided dish in a part a rule requires gives way to a cheaper one (unit
   members and sides only a conditional link brought stay); re-pick of a link's dish;
   sweep of conditional sides that break a hard rule; polish: drop a side whose removal improves; retry of a refused
   conditional side). Polish keeps its own part-major order over the week: part by part, in order (on a converted library: curry, subzi, then
   extras, the extras last dish to first). Sweep and retry run only when a link waits for a curry or subzi (a
-  conditional link); without one the kinds are descent, replace, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
+  conditional link); without one the kinds are descent, add, replace, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
   not-worse changes, so each remembers across rounds what it already tried. The safety cap does not cut it short.
 - **Search budget** (`src/planner/budget.ts`): the random search runs `searchBudget` iterations, where
   `clamp(36000 + 150 * dishes + 400 * pairs, 36000, 200000)`, and stops earlier on a plateau (3000 iterations with no
@@ -494,7 +493,7 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   Nothing is stored: plans, `explainPlan`, `slotConflicts` and draft checks
   all see the same result as the solver.
 - **Solving.** Placing a dish (construction and every move) brings its pairings in the same step, into free parts only and
-  never over a pin, then their own pairings (up to `BRING_ROUNDS`). This holds in every part: a dish served with a curry follows that curry whether a base brought it or the search placed it, and adding or removing a dish of a many-dish part (a curry, where curries have no cap) brings or takes its pairings when one of them is in another part (a link within the part, such as an extra that comes with another extra, leaves the dish added and removed alone). Among a pairing's several dishes `chooseCandidate` ranks each candidate, scored with its own sides brought, by hard score, then
+  never over a pin, then their own pairings (up to `BRING_ROUNDS`). This holds in every part: a dish served with a curry follows that curry whether a base brought it or the search placed it, and adding, removing or replacing a dish of a many-dish part (a curry, where curries have no cap) brings or takes its pairings, a dish of the same part too (rule cases `another-subzi-beside-one-the-children-refuse`, `veg-curry-beside-every-non-veg-curry`: moved alone, such a dish broke its own link and was never planned). Two dishes of one part that bring each other do not exempt or hold each other (`mutual`), so nothing keeps them in a week that does not ask for them. Among a pairing's several dishes `chooseCandidate` ranks each candidate, scored with its own sides brought, by hard score, then
   the candidate's own `dish` limits it overrides (`ownRulesOverridden`: its days, meals and never-auto, which give way to a unit member),
   then the `frequency` limits it breaks as a freed pick, then soft score. `broughtScore` returns these as separate components
   (`BroughtScore { hard, overrides, limits, soft }`), compared in that order by `compareBrought`, not folded into one weighted sum; ties go to the lowest weighted use `(times planned + o) × 2^w`, where `w` is the weight of the prefer rules that
