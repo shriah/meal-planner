@@ -54,7 +54,8 @@ None of this is done yet; the steps are in the README. The launch can be in two 
 - [ ] Fill in the name, contact and hosting company in `src/app/privacy/operator.ts` and review the privacy text. Until then the
   public page shows highlighted placeholders.
 - [ ] Create the Vercel project (Hobby), set `NEXT_PUBLIC_ACCOUNTS` to `off`, and deploy.
-- [ ] Try the whole flow on a real iPhone and a real Android phone: the checks so far used desktop Chrome at phone size only.
+- [ ] Try the whole flow on a real iPhone and a real Android phone. So far it was walked in Chrome, and in the engines of Safari
+  (at iPhone size) and Firefox. Not seen anywhere: the real share sheet, copying to the clipboard, and adding the app to the home screen.
 
 **Stage 2: accounts, sync and share links** (README, "Put it online: Vercel and Neon" and "Email: Resend")
 
