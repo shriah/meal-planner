@@ -1,6 +1,6 @@
 import type { z } from 'zod'
 import { shareLinkSchema, type MakeLink } from './share-link-protocol'
-import { accountCopySchema, accountSnapshotSchema, type AccountCopy, type AccountSnapshot, type SaveRequest } from './sync-protocol'
+import { accountCopySchema, accountSnapshotSchema, MAX_SYNC_BYTES, type AccountCopy, type AccountSnapshot, type SaveRequest } from './sync-protocol'
 
 // The browser's side of the account routes.
 
@@ -21,7 +21,8 @@ export class Refused extends Error {
 
 const TIMEOUT_MS = 30_000
 
-async function call(method: string, path: string, body?: unknown): Promise<Response> {
+/** Sends `body` as JSON; a string is JSON already. */
+async function call(method: string, path: string, body?: object | string): Promise<Response> {
   // Better Auth's own refusals carry a code that says more than the status: see `callAuth`.
   const isAuth = path.startsWith('/api/auth/')
   let response: Response
@@ -29,7 +30,7 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
     response = await fetch(path, {
       method,
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: typeof body === 'object' ? JSON.stringify(body) : body,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch (cause) {
@@ -64,9 +65,17 @@ export async function readAccountSnapshot(): Promise<AccountSnapshot> {
   return read(response, accountSnapshotSchema)
 }
 
+const megabytes = (bytes: number) => (bytes / 1024 / 1024).toFixed(1)
+const tooBig = (size: number) => `Your planner is too big for an account: ${megabytes(size)} MB, and the most is ${megabytes(MAX_SYNC_BYTES)} MB. It stays in this browser and is no longer saved to your account. Keep a backup file instead.`
+
 /** `kept` is false when the account holds a copy this one was not made from; `copy` says which. */
 export async function saveToAccount(save: SaveRequest): Promise<{ kept: boolean; copy: AccountCopy }> {
-  const response = await call('PUT', '/api/sync/snapshot', save)
+  const text = JSON.stringify(save)
+  // Said here rather than by the server: some hosts cut off a large request without a reason.
+  const size = new Blob([text]).size
+  if (size > MAX_SYNC_BYTES) throw new Refused(tooBig(size))
+  const response = await call('PUT', '/api/sync/snapshot', text)
+  if (response.status === 413) throw new Refused(tooBig(size))
   if (!response.ok && response.status !== 409) throw await refusal(response)
   return { kept: response.ok, copy: await read(response, accountCopySchema) }
 }

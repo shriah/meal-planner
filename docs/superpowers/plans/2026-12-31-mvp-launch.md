@@ -32,8 +32,8 @@ honest and works end to end. Integration branch: `feat/mvp` (current main plus t
 
 ## Accounts, the first cut
 
-Better Auth with email and password, Drizzle, and libSQL: a local SQLite file in development, a hosted libSQL database by
-environment variable in production. The browser copy stays the working copy and the app works without an account. The
+Better Auth with email and password, Drizzle, and Postgres: PGlite inside the server in development and tests, any hosted
+Postgres by environment variable in production. The browser copy stays the working copy and the app works without an account. The
 server keeps one snapshot per account with a revision number; a save against an old revision is refused and the person
 chooses which copy to keep. No merging of two copies.
 

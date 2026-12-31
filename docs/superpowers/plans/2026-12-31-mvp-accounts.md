@@ -21,7 +21,7 @@ current week. Without an account the app works as before and makes no request ab
 
 ## Design
 
-- **Server** (`src/server`): Better Auth over Drizzle and libSQL. Only the endpoints we use are reachable. Two tables of our
+- **Server** (`src/server`): Better Auth over Drizzle and Postgres. Only the endpoints we use are reachable. Two tables of our
   own, both keyed by account and removed with it: `planner_snapshot` and `share_link`.
 - **Revision.** A save names the revision it was based on and is one conditional write, so two saves cannot both win. It also
   names the account it is for, and an id: if the reply is lost, the browser recognises its own save instead of asking.
@@ -33,10 +33,15 @@ current week. Without an account the app works as before and makes no request ab
 - **Shared view** is built on the server from the stored snapshot and holds only day, meal and dish names.
 - **Production** refuses to start without its secrets. The build does not need them. Migrations are Drizzle's:
   `npm run db:generate` after a schema change, `npm run db:migrate` to apply. Development applies them on start.
+- **Postgres**, because free hosts with it are many and a database moves between them. The driver is `pg` over the host's pooled
+  address: plain Postgres, so no host's own client. Every write is one statement, which any pooler allows, so no transactions are
+  needed. Development and tests run PGlite in the process, with the same schema and migrations; production builds leave it out.
+- **Made for a small free database.** It is asked when the page opens, on return, when the network comes back, and after changes
+  settle, never by the clock. The revision is compared before a planner is sent. No answer is retried three times, then waits.
 
 ## Tests
 
-Route handlers against a real libSQL file: two accounts, stale and concurrent saves, wrong origin, size and shape, rate limits,
+Route handlers against PGlite, and against a real Postgres with `TEST_DATABASE_URL`: two accounts, stale and concurrent saves, wrong origin, size and shape, rate limits,
 a deleted account. The sync client against those same handlers with two browsers. Then two real browser sessions.
 
 ## Left out

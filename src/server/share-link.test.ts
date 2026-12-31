@@ -46,7 +46,7 @@ async function signedUp({ planned = true } = {}) {
   return { browser, link, make }
 }
 
-let stop: () => void
+let stop: () => Promise<void>
 beforeAll(async () => { stop = await startServer() })
 afterAll(() => stop())
 beforeEach(async () => { await forgetAttempts() })

@@ -26,7 +26,7 @@ async function signedUp() {
   return { browser, email, accountId, save, dish }
 }
 
-let stop: () => void
+let stop: () => Promise<void>
 let logged: ReturnType<typeof vi.spyOn>
 beforeAll(async () => { stop = await startServer() })
 afterAll(() => stop())
@@ -174,11 +174,11 @@ describe('deleting the account', () => {
 
 it('logs a failure without the values it was about', async () => {
   const { save, email } = await signedUp()
-  await serverDb().run('alter table planner_snapshot rename to away')
+  await serverDb().execute('alter table planner_snapshot rename to away')
   try {
     expect((await save(0, 'Secret dish')).status).toBe(500)
   } finally {
-    await serverDb().run('alter table away rename to planner_snapshot')
+    await serverDb().execute('alter table away rename to planner_snapshot')
   }
   const text = JSON.stringify(logged.mock.calls)
   expect(text).toContain('Saving a planner failed')

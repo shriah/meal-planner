@@ -1,18 +1,17 @@
 // The tables Better Auth keeps, as `npx auth@<installed version> generate` writes them for our options (without the
 // `relations`, which only its join option reads). Compare with a fresh run when upgrading Better Auth.
-import { sql } from 'drizzle-orm'
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { bigint, boolean, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 
-const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`
-const time = (name: string) => integer(name, { mode: 'timestamp_ms' })
-const createdAt = () => time('created_at').default(now).notNull()
-const updatedAt = () => time('updated_at').default(now).$onUpdate(() => new Date()).notNull()
+// With the time zone, unlike the generated file, so the server's own zone never matters.
+const time = (name: string) => timestamp(name, { withTimezone: true })
+const createdAt = () => time('created_at').defaultNow().notNull()
+const updatedAt = () => time('updated_at').defaultNow().$onUpdate(() => new Date()).notNull()
 
-export const user = sqliteTable('user', {
+export const user = pgTable('user', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   email: text('email').notNull().unique(),
-  emailVerified: integer('email_verified', { mode: 'boolean' }).default(false).notNull(),
+  emailVerified: boolean('email_verified').default(false).notNull(),
   image: text('image'),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -20,7 +19,7 @@ export const user = sqliteTable('user', {
 
 const userId = () => text('user_id').notNull().references(() => user.id, { onDelete: 'cascade' })
 
-export const session = sqliteTable('session', {
+export const session = pgTable('session', {
   id: text('id').primaryKey(),
   expiresAt: time('expires_at').notNull(),
   token: text('token').notNull().unique(),
@@ -31,7 +30,7 @@ export const session = sqliteTable('session', {
   userId: userId(),
 }, (table) => [index('session_userId_idx').on(table.userId)])
 
-export const account = sqliteTable('account', {
+export const account = pgTable('account', {
   id: text('id').primaryKey(),
   accountId: text('account_id').notNull(),
   providerId: text('provider_id').notNull(),
@@ -47,7 +46,7 @@ export const account = sqliteTable('account', {
   updatedAt: updatedAt(),
 }, (table) => [index('account_userId_idx').on(table.userId)])
 
-export const verification = sqliteTable('verification', {
+export const verification = pgTable('verification', {
   id: text('id').primaryKey(),
   identifier: text('identifier').notNull(),
   value: text('value').notNull(),
@@ -56,9 +55,9 @@ export const verification = sqliteTable('verification', {
   updatedAt: updatedAt(),
 }, (table) => [index('verification_identifier_idx').on(table.identifier)])
 
-export const rateLimit = sqliteTable('rate_limit', {
+export const rateLimit = pgTable('rate_limit', {
   id: text('id').primaryKey(),
   key: text('key').notNull().unique(),
   count: integer('count').notNull(),
-  lastRequest: integer('last_request').notNull(),
+  lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
 })

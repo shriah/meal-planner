@@ -19,7 +19,7 @@ function createAuth() {
     secret: authSecret,
     // With an https address the cookies are marked secure. Only this origin may change anything.
     ...(origin && { baseURL: origin }),
-    database: drizzleAdapter(serverDb(), { provider: 'sqlite', schema }),
+    database: drizzleAdapter(serverDb(), { provider: 'pg', schema }),
     emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD_LENGTH },
     // Kept alive by use, so a phone opened every few weeks stays signed in.
     session: { expiresIn: 60 * DAY, updateAge: DAY },

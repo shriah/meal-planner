@@ -56,3 +56,12 @@ it('saves a few changes in a row once they settle, as one save', async () => {
   await wait(200)
   expect(saves()).toBe(1)
 }, 10_000)
+
+it('tries again a few seconds after no answer', async () => {
+  SYNC_ACCOUNT.write({ accountId: 'a', email: 'a@example.com', revision: 0, savedAt: null, fingerprint: null, sent: null, fromOtherAccount: false })
+  fetched.mockImplementationOnce(async () => Response.json({}, { status: 503 }))
+  stop = startSyncing()
+  await vi.waitFor(() => expect(useSyncStatus.getState().status.kind).toBe('offline'))
+  await vi.waitFor(() => expect(useSyncStatus.getState().status.kind).toBe('saved'), { timeout: 8000 })
+  expect(fetched).toHaveBeenCalledTimes(2)
+}, 10_000)

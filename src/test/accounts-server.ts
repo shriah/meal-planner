@@ -1,13 +1,11 @@
-// The real account routes over a database file of their own, called without a network, for tests.
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+// The real account routes over a Postgres database of their own (PGlite, in memory), called without a network, for tests.
 import * as authRoute from '@/app/api/auth/[...all]/route'
 import * as shareLinkRoute from '@/app/api/share-link/route'
 import * as syncRoute from '@/app/api/sync/route'
 import * as snapshotRoute from '@/app/api/sync/snapshot/route'
-import { migrateServerDb, serverDb } from '@/server/db/client'
-import { rateLimit } from '@/server/db/schema'
+import { serverDb } from '@/server/db/client'
+import { openLocalDb } from '@/server/db/local'
+import { rateLimit, user } from '@/server/db/schema'
 
 const ORIGIN = 'http://localhost'
 type Handler = (request: Request) => Promise<Response>
@@ -19,12 +17,16 @@ export const routes: Routes = {
   '/api/sync/snapshot': snapshotRoute,
 }
 
-/** Points the server at a new empty database. Call it before anything else; returns the clean-up. */
-export async function startServer(): Promise<() => void> {
-  const folder = mkdtempSync(join(tmpdir(), 'food-planner-accounts-'))
-  process.env.DATABASE_URL = `file:${join(folder, 'test.db')}`
-  await migrateServerDb()
-  return () => rmSync(folder, { recursive: true, force: true })
+/**
+ * Gives the server a new empty database, in memory. Call it before anything else; returns the clean-up. With
+ * `TEST_DATABASE_URL` it is a real Postgres instead, already migrated and yours to fill.
+ */
+export async function startServer(): Promise<() => Promise<void>> {
+  const url = process.env.TEST_DATABASE_URL
+  if (!url) return openLocalDb('memory://')
+  process.env.DATABASE_URL = url
+  await serverDb().delete(user)
+  return async () => {}
 }
 
 /** Forgets the sign-in attempts counted so far. */

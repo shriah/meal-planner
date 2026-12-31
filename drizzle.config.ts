@@ -1,14 +1,15 @@
 import { loadEnvConfig } from '@next/env'
 import { defineConfig } from 'drizzle-kit'
-import { readServerConfig } from './src/server/config'
 
-// The same env files and defaults as the app, so migrations go to the database the app reads.
+// `npm run db:generate` writes a migration from the schema and needs no database. `npm run db:migrate` applies them to the
+// one in DATABASE_URL; the development database applies them by itself when the server starts.
 loadEnvConfig(process.cwd(), process.env.NODE_ENV !== 'production')
-const { databaseUrl, databaseToken } = readServerConfig()
+const url = process.env.DATABASE_URL
+if (process.argv.includes('migrate') && !url) throw new Error('Set DATABASE_URL to the database to migrate. See .env.example.')
 
 export default defineConfig({
-  dialect: 'turso',
+  dialect: 'postgresql',
   schema: './src/server/db/schema.ts',
   out: './drizzle',
-  dbCredentials: { url: databaseUrl, authToken: databaseToken },
+  ...(url && { dbCredentials: { url } }),
 })

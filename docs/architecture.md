@@ -68,7 +68,7 @@ flowchart TD
 
 ## Server routes, errors and headers
 
-- **`src/server/request-guard.ts`** is what every public POST route goes through: JSON only, a body limit counted as it is read, a
+- **`src/server/request-guard.ts`** is what every public route goes through: JSON only, a body limit counted as it is read, a
   Zod schema, and a rate limit per client and per server instance. The limit is in memory: a restart forgets it and each
   instance counts on its own, so it stops accidents and simple abuse only. It trusts the last `x-forwarded-for` address,
   which is right behind exactly one proxy.
@@ -575,7 +575,8 @@ Everything stored can be taken as one **snapshot**, a plain JSON value that know
 
 - `takeSnapshot()` reads it. `parseSnapshot(text)` reads one from text, with the size limit. `checkSnapshot(value)` checks one from
   outside and returns it at today's version, touching nothing stored. `restoreSnapshot(value)` checks, then replaces every table
-  in one transaction: it fully succeeds or changes nothing. A refusal is a `SnapshotError` with a `reason` and a plain message.
+  in one transaction: it fully succeeds or changes nothing. The envelope and its checks are in `snapshot-format.ts`, which the
+  server uses too. A refusal is a `SnapshotError` with a `reason` and a plain message.
 - **Older versions.** `db` is a `VersionedDexie` (`src/db/versioned-dexie.ts`): it remembers the versions declared on it and can
   declare them on a copy. `checkSnapshot` loads the rows into a temporary `FoodPlannerDB-restore` at the snapshot's version and
   opens it at today's, so the upgrades in `client.ts` are the only ones. An upgrade must therefore use only its `tx`.
@@ -583,12 +584,39 @@ Everything stored can be taken as one **snapshot**, a plain JSON value that know
   revision, a key). Add a schema for its rows to `src/db/row-schemas.ts` if the app cannot run with a malformed one, and change
   a schema there when an upgrade changes a row's shape. Rule specs are not checked: planning names and skips a bad one.
 - **Backup files** (`src/services/backup.ts`) are a snapshot saved from `/settings` (`BackupSection`). The date of the last backup is
-  in `localStorage`; without one, `SettingsLink` shows a dot once a week is planned. Saving or restoring asks the browser to keep the data.
+  in `localStorage`; without one, and without an account, `SettingsLink` shows a dot once a week is planned. Saving or restoring asks the browser to keep the data.
 - **After a restore** call `announceRestored()` (`src/services/restored.ts`): every open tab reloads, which also drops a plan still
   being generated or an open form that would write old data back.
 - `/settings` is a list of section components, each inside `SettingsSection`.
 - **Known limit.** IndexedDB does not tell its next id. On another browser a new dish can get the id of the newest dish deleted
   before the snapshot, and a past week that still names that dish would show the new one.
+
+## Accounts, sync and the share link (`src/server`, `src/services/sync.ts`)
+
+An account is optional. It adds one stored copy of the planner (the snapshot above) and a read-only link. Without one the app
+makes no request about accounts.
+
+- **Server.** Better Auth (email and password) over Drizzle and Postgres. `auth.ts` has the settings; its route opens only the
+  endpoints in `OPEN` and sets the caller's address itself. Every other account route runs in `handle`, takes the account id from
+  `requireAccount` (never from the request), and calls `requireSameOrigin` before a change. `log.ts` logs the kind of error and
+  where, never its message: a database error quotes the values, which are people's plans and share tokens.
+- **Database.** `db/client.ts` holds one database a process: `pg` in production, PGlite in development (opened by
+  `src/instrumentation.ts`) and tests (`src/test/accounts-server.ts`), with the same `drizzle/` migrations. Everything about an
+  account hangs on its `user` row and is deleted with it. `planner_snapshot.data` is text, not `jsonb`, which reorders keys.
+- **Saving** names the revision the copy was made from and is one conditional statement, so an older copy never replaces a newer
+  one: the answer is 409. A save also has an id, so a browser whose reply was lost knows the copy as its own.
+- **The browser** (`sync.ts`) compares a fingerprint of all rows with the one at the last sync. Only here changed: upload. Only there:
+  `restoreSnapshot` with `replacing`, then every tab reloads. Both: a `Choice`, and nothing is written until the person picks.
+  Equal rows are never a choice. Do not add a "dirty" flag; the rows are the truth. Everything runs under one browser-wide lock.
+- **When** (`sync-runner.ts`): on opening, on return, on coming online, and 3 s after a change; never by the clock, as the free database
+  sleeps when nobody asks. A copy is loaded by itself only when the page is unused or the board is at rest; otherwise "Load them".
+- **An untouched starting library** (`starting-library.ts`) is replaced without asking and never uploaded. `app_state` and `notices` do
+  not count as work.
+- **Sync state** (account, revision, fingerprint) is in `localStorage` (`sync-account.ts`). After signing out it is kept aside, so the
+  same account carries on, and another account is asked before it takes this planner.
+- **The shared page** (`/share/[token]`) is rendered on the server from `shared-plan.ts`, the only place that decides what leaves a
+  planner. `AppFrame` gives it no menu and does not open the database. "This week" is in the time zone the link was made in.
+- **Limits.** A copy is at most 4 MB both ways, for serverless hosts. The starting library with three weeks is 47 KB, about 8 KB as stored.
 
 ## Rule case library (`src/rule-cases`)
 

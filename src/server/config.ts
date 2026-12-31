@@ -1,35 +1,35 @@
-// The settings the server reads from its environment. In production every one it needs must be set; development has
-// defaults, so accounts work after `npm run dev` with nothing to set up. `.env.example` describes them.
+// The settings the server reads from its environment. In production every one it needs must be set; development needs
+// none, so accounts work after `npm run dev` with nothing to set up. `.env.example` describes them.
 import { z } from 'zod'
 
-const localHost = (url: URL) => url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+/** Session cookies are marked secure on https only, so a server open to the world has to be reached that way. */
+function isSafeAddress(text: string): boolean {
+  if (!URL.canParse(text)) return false
+  const { protocol, hostname } = new URL(text)
+  return protocol === 'https:' || (protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1'))
+}
+
+const databaseUrl = z.string().regex(/^postgres(ql)?:\/\//, 'must start with postgres:// or postgresql://')
 
 const production = z.object({
-  DATABASE_URL: z.string().regex(/^(libsql|https|file):/, 'must start with libsql:, https: or file:'),
-  DATABASE_AUTH_TOKEN: z.string().min(1).optional(),
+  DATABASE_URL: databaseUrl,
   BETTER_AUTH_SECRET: z.string().min(32, 'must be at least 32 characters; make one with `openssl rand -base64 32`'),
-  BETTER_AUTH_URL: z.url().refine((text) => {
-    const url = new URL(text)
-    return url.protocol === 'https:' || localHost(url)
-  }, 'must be the https address people open'),
-}).refine((env) => env.DATABASE_URL.startsWith('file:') || env.DATABASE_AUTH_TOKEN, {
-  path: ['DATABASE_AUTH_TOKEN'],
-  error: 'is needed for a hosted database',
+  BETTER_AUTH_URL: z.string().refine(isSafeAddress, 'must be the https address people open'),
 })
 
 const development = z.object({
-  DATABASE_URL: z.string().default('file:.data/food-planner.db'),
-  DATABASE_AUTH_TOKEN: z.string().optional(),
+  /** Unset, a Postgres inside this process is used, stored in `.data` (`db/local.ts`). */
+  DATABASE_URL: databaseUrl.optional(),
   BETTER_AUTH_SECRET: z.string().default('for development only, never used in production'),
   /** Unset, the address of each request is used. */
   BETTER_AUTH_URL: z.url().optional(),
 })
 
 export interface ServerConfig {
-  databaseUrl: string
-  databaseToken?: string
+  /** Always set in production, like `origin`. */
+  databaseUrl?: string
   authSecret: string
-  /** The address people open the app at, without a path. Always set in production. */
+  /** The address people open the app at, without a path. */
   origin?: string
 }
 
@@ -42,10 +42,9 @@ export function readServerConfig(env: Record<string, string | undefined> = proce
     const problems = parsed.error.issues.map(({ path, code, message }) => `  ${path.join('.')} ${code === 'invalid_type' ? 'is not set' : message}`)
     throw new Error(`The server's settings are not complete. See .env.example.\n${problems.join('\n')}`)
   }
-  const { DATABASE_URL, DATABASE_AUTH_TOKEN, BETTER_AUTH_SECRET, BETTER_AUTH_URL } = parsed.data
+  const { DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL } = parsed.data
   return {
-    databaseUrl: DATABASE_URL,
-    ...(DATABASE_AUTH_TOKEN && { databaseToken: DATABASE_AUTH_TOKEN }),
+    ...(DATABASE_URL && { databaseUrl: DATABASE_URL }),
     authSecret: BETTER_AUTH_SECRET,
     ...(BETTER_AUTH_URL && { origin: new URL(BETTER_AUTH_URL).origin }),
   }

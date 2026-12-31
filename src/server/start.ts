@@ -1,13 +1,21 @@
+import { mkdirSync } from 'node:fs'
 import { readServerConfig } from './config'
-import { migrateServerDb } from './db/client'
 
+const LOCAL_DATABASE = '.data/accounts'
+
+/** Checks the settings, and in development opens the database that needs none. */
 export async function prepareServer(): Promise<void> {
+  let databaseUrl: string | undefined
   try {
-    readServerConfig()
+    ({ databaseUrl } = readServerConfig())
   } catch (error) {
     // Next would log this and go on answering every request with an error, which a host takes for a running server.
     console.error(error instanceof Error ? error.message : error)
     process.exit(1)
   }
-  if (process.env.NODE_ENV !== 'production') await migrateServerDb()
+  // The build drops this branch, and with it the development database, from what production runs.
+  if (process.env.NODE_ENV !== 'production' && !databaseUrl) {
+    mkdirSync(LOCAL_DATABASE, { recursive: true })
+    await (await import('./db/local')).openLocalDb(LOCAL_DATABASE)
+  }
 }

@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { SnapshotSchema } from './snapshot-format'
 
-/** The largest planner an account holds: about eight years of planned weeks. Hosts often refuse requests over 4.5 MB. */
+/** The largest planner an account holds, either way. Serverless hosts refuse requests and answers over about 4.5 MB. */
 export const MAX_SYNC_BYTES = 4 * 1024 * 1024
 
 /** The copy an account holds. Revision 0 means none yet. */

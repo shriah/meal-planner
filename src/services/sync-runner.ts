@@ -1,6 +1,5 @@
 import Dexie from 'dexie'
 import { db } from '@/db/client'
-import { watchStoredValues } from '@/lib/stored-value'
 import { usePlanStore } from '@/stores/plan-store'
 import { syncNow, useSyncStatus } from './sync'
 import { CHANGED_AT, SYNC_ACCOUNT } from './sync-account'
@@ -9,11 +8,13 @@ import { CHANGED_AT, SYNC_ACCOUNT } from './sync-account'
 
 /** Long enough for a few edits in a row to go up as one save. */
 const SETTLE_MS = 3_000
-const RETRY_MS = 30_000
-/** How often a page left open looks for changes made on another device. */
-const LOOK_MS = 5 * 60_000
+/** After no answer: a database that went to sleep needs a few seconds. Then it waits for the person or the network. */
+const RETRIES_MS = [5_000, 30_000, 120_000]
 
-/** Syncs when the page opens, after changes, when the person or the network comes back, and now and then. */
+/**
+ * Syncs when the page opens, after changes, and when the person or the network comes back. Never by the clock: a page left
+ * open would keep the server's database awake for nothing.
+ */
 export function startSyncing(): () => void {
   // Loading another device's changes reloads the app, so it must not happen under someone's hands.
   let used = false
@@ -21,9 +22,16 @@ export function startSyncing(): () => void {
   const boardAtRest = () => window.location.pathname === '/' && !document.querySelector('[role="dialog"]') && !usePlanStore.getState().isGenerating
 
   let settling: ReturnType<typeof setTimeout> | undefined
-  const sync = (mayReload = !used) => {
+  let retrying: ReturnType<typeof setTimeout> | undefined
+  const sync = async (mayReload = !used, retries = RETRIES_MS) => {
     clearTimeout(settling)
-    void syncNow({ mayReload })
+    clearTimeout(retrying)
+    settling = undefined
+    await syncNow({ mayReload })
+    const [wait, ...later] = retries
+    if (wait === undefined || useSyncStatus.getState().status.kind !== 'offline') return
+    clearTimeout(retrying)
+    retrying = setTimeout(() => void sync(!used, later), wait)
   }
 
   const ownTables = `idb://${db.name}/`
@@ -31,43 +39,40 @@ export function startSyncing(): () => void {
     if (!Object.keys(parts).some((part) => part.startsWith(ownTables))) return
     CHANGED_AT.write(new Date().toISOString())
     clearTimeout(settling)
-    settling = setTimeout(sync, SETTLE_MS)
+    settling = setTimeout(() => void sync(), SETTLE_MS)
   }
-  // Coming back to the page is a moment when a reload loses nothing on the board, where every change is stored at once.
-  // Leaving it is the last good moment to save.
-  const onVisibility = () => sync(document.visibilityState === 'visible' && (!used || boardAtRest()))
-  const onOnline = () => sync()
+  const onVisibility = () => {
+    // Coming back is a moment when a reload loses nothing on the board, where every change is stored at once.
+    if (document.visibilityState === 'visible') void sync(!used || boardAtRest())
+    // Leaving is the last good moment to save what has not settled yet.
+    else if (settling !== undefined) void sync(false)
+  }
+  const onOnline = () => void sync()
 
-  // Another tab signed in or out, or settled a choice.
-  let account = SYNC_ACCOUNT.read()
-  const stopWatching = watchStoredValues(() => {
-    const now = SYNC_ACCOUNT.read()
-    if (now?.accountId !== account?.accountId || now?.revision !== account?.revision) sync()
-    account = now
-  })
-
-  let looked = Date.now()
-  const timer = setInterval(() => {
-    const due = useSyncStatus.getState().status.kind === 'offline' || (document.visibilityState === 'visible' && Date.now() - looked >= LOOK_MS)
-    if (!due) return
-    looked = Date.now()
-    sync()
-  }, RETRY_MS)
+  // Another tab signed in or out, or settled what this tab is still showing.
+  let accountId = SYNC_ACCOUNT.read()?.accountId
+  const onOtherTab = ({ key }: StorageEvent) => {
+    if (key !== SYNC_ACCOUNT.key) return
+    const now = SYNC_ACCOUNT.read()?.accountId
+    if (now !== accountId || useSyncStatus.getState().status.kind !== 'saved') void sync()
+    accountId = now
+  }
 
   Dexie.on('storagemutated', onStored)
   window.addEventListener('pointerdown', onUse, true)
   window.addEventListener('keydown', onUse, true)
+  window.addEventListener('storage', onOtherTab)
   window.addEventListener('online', onOnline)
   document.addEventListener('visibilitychange', onVisibility)
-  sync()
+  void sync()
 
   return () => {
     clearTimeout(settling)
-    clearInterval(timer)
-    stopWatching()
+    clearTimeout(retrying)
     Dexie.on('storagemutated').unsubscribe(onStored)
     window.removeEventListener('pointerdown', onUse, true)
     window.removeEventListener('keydown', onUse, true)
+    window.removeEventListener('storage', onOtherTab)
     window.removeEventListener('online', onOnline)
     document.removeEventListener('visibilitychange', onVisibility)
   }

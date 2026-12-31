@@ -6,6 +6,7 @@ export const OPERATOR = {
   name: '[your name or company]',
   contact: '[your email address]',
   host: '[your hosting company]',
+  databaseHost: '[your database company]',
 }
 
 export const isPlaceholder = (value: string) => /^\[.*\]$/.test(value)

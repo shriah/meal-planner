@@ -18,7 +18,8 @@ const contentSecurityPolicy = Object.entries({
 }).map(([directive, sources]) => `${directive} ${sources}`).join("; ");
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@resvg/resvg-js"],
+  // PGlite is only used in development, as the accounts' database.
+  serverExternalPackages: ["@resvg/resvg-js", "@electric-sql/pglite"],
   poweredByHeader: false,
   experimental: {
     agentUpgrade: "security",

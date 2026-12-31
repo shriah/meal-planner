@@ -43,7 +43,7 @@ export function storedValue<T>(key: string, parse: (text: string) => T | null, f
 export const storedText = (key: string) => storedValue<string>(key, (text) => text, (value) => value)
 
 /** Calls back when a stored value changes, in this tab or another. Returns the function that stops it. */
-export function watchStoredValues(onChange: () => void): () => void {
+function watchStoredValues(onChange: () => void): () => void {
   window.addEventListener(CHANGED, onChange)
   window.addEventListener('storage', onChange)
   return () => {

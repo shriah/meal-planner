@@ -7,7 +7,7 @@ export function statusText(status: SyncStatus, savedAt: string | null): string {
     case 'off': return 'Checking your account…'
     case 'saved': return savedAt ? `Everything is saved to your account. Last saved ${when(savedAt)}.` : 'Nothing to save yet. What you change is saved to your account.'
     case 'saving': return 'Saving to your account…'
-    case 'offline': return 'Your account cannot be reached. Changes are kept here and saved as soon as it can.'
+    case 'offline': return 'Your account cannot be reached. Changes are kept here and saved when it answers again.'
     case 'newer': return 'There are newer changes from another device.'
     case 'signed-out': return 'You have been signed out. Changes are kept only in this browser until you sign in again.'
     case 'choice': return 'This browser and your account hold different planners. Choose which one to keep.'

@@ -1,26 +1,40 @@
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
-import { createClient } from '@libsql/client'
-import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql'
-import { migrate } from 'drizzle-orm/libsql/migrator'
+import { drizzle } from 'drizzle-orm/node-postgres'
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core'
+import { Pool } from 'pg'
 import { readServerConfig } from '../config'
+import { logFailure } from '../log'
 import * as schema from './schema'
 
-export type ServerDb = LibSQLDatabase<typeof schema>
+/** Postgres, whichever driver reaches it. */
+export type ServerDb = PgDatabase<PgQueryResultHKT, typeof schema>
 
-let opened: ServerDb | undefined
+// One database a process. Next bundles the start-up code and each route on their own, so a variable here would be several.
+const held = globalThis as { foodPlannerDb?: ServerDb }
 
-/** The server's database, opened on first use so that building the app needs no settings. */
+/** The server's database, reached on first use so that building the app needs no settings. */
 export function serverDb(): ServerDb {
-  if (!opened) {
-    const { databaseUrl, databaseToken } = readServerConfig()
-    if (databaseUrl.startsWith('file:')) mkdirSync(dirname(databaseUrl.slice('file:'.length)), { recursive: true })
-    opened = drizzle(createClient({ url: databaseUrl, authToken: databaseToken }), { schema })
-  }
-  return opened
+  held.foodPlannerDb ??= connect()
+  return held.foodPlannerDb
 }
 
-/** Brings the database's tables up to date. Development and tests only: in production it is `npm run db:migrate`. */
-export function migrateServerDb(): Promise<void> {
-  return migrate(serverDb(), { migrationsFolder: 'drizzle' })
+/** Uses another database from now on: the one inside this process, in development and tests. */
+export function setServerDb(db: ServerDb | undefined): void {
+  held.foodPlannerDb = db
+}
+
+function connect(): ServerDb {
+  const { databaseUrl } = readServerConfig()
+  if (!databaseUrl) throw new Error('The development database was not opened. It is opened when the server starts.')
+  // A plain Postgres connection, so any host will do. The host's pooler shares its connections between server instances:
+  // every write here is one statement and `pg` keeps no named statements, which is what such poolers ask for.
+  const pool = new Pool({
+    connectionString: databaseUrl,
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    // A database that went to sleep takes a few seconds to wake.
+    connectionTimeoutMillis: 15_000,
+  })
+  // An idle connection the host closes would otherwise end the process.
+  pool.on('error', (error) => logFailure('A database connection was lost', error))
+  return drizzle(pool, { schema })
 }

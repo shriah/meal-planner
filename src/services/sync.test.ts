@@ -54,7 +54,7 @@ let emails = 0
 let email = ''
 let phone: Device
 let laptop: Device
-let stop: () => void
+let stop: () => Promise<void>
 beforeAll(async () => { stop = await startServer() })
 afterAll(() => stop())
 beforeEach(async () => {
@@ -242,6 +242,15 @@ describe('a bad connection', () => {
     await sync()
     expect(kind()).toBe('saved')
     expect(SYNC_ACCOUNT.read()).toMatchObject({ revision: 3, sent: null })
+  })
+
+  it('says plainly when the planner is too big, without sending it', async () => {
+    const sent = vi.fn(phone.browser.fetch)
+    vi.stubGlobal('fetch', sent)
+    await db.components.add({ name: 'x'.repeat(5 * 1024 * 1024), part_id: 1 } as never)
+    await sync()
+    expect(useSyncStatus.getState().status).toMatchObject({ kind: 'problem', message: expect.stringContaining('too big for an account: 5.') })
+    expect(sent.mock.calls.filter(([, init]) => init?.method === 'PUT')).toEqual([])
   })
 
   it('treats a sign-in page in between, or a broken server, as no connection', async () => {

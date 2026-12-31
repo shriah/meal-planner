@@ -22,10 +22,40 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
           are the app’s notices and the assistant’s on or off setting and Gemini key, if you use it. The key is stored as plain text.
         </p>
         <p>
-          We do not have a copy. Clearing this site’s data in your browser’s settings deletes all of it, and we cannot bring
-          it back. Anyone who uses this browser can see it.
+          Without an account we do not have a copy. Clearing this site’s data in your browser’s settings then deletes all of
+          it, and we cannot bring it back. Anyone who uses this browser can see it.
         </p>
       </>
+    ),
+  },
+  {
+    title: 'If you make an account',
+    body: (
+      <>
+        <p>
+          An account is optional. With one, our server keeps your email address, your password in a scrambled form that cannot be
+          read back, and the latest copy of your planner: dishes, rules, plans, notes and the rest of what this browser stores for it.
+          The Gemini key is not part of it. The copy is not encrypted in a way that hides it from us, but we do not use it for
+          anything except giving it back to your devices and showing your share link.
+        </p>
+        <p>
+          The data is stored by <Operator field="databaseHost" />. We send no email, so we cannot reset a forgotten password.
+        </p>
+        <p>
+          You can delete the account in Settings. Your email, password, the stored planner and the share link are deleted at once;
+          the database company’s own backups may hold them a little longer. The planner in your browser stays.
+        </p>
+      </>
+    ),
+  },
+  {
+    title: 'If you share a link',
+    body: (
+      <p>
+        A share link shows the day, meal and dish names of this week and the next to anyone who has the address. It does not show
+        your email, rules, notes or other dishes. It asks search engines not to list it. It works until you replace it, switch it off
+        or delete your account. Opening one stores nothing in the reader’s browser.
+      </p>
     ),
   },
   {
@@ -69,10 +99,12 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
       <>
         <p>
           Like any website, our server receives your network address when your browser asks it for something. The app holds
-          the address in memory for about a minute after an export or an error report, to stop one visitor making too many.
-          It does not write it down. <Operator field="host" />, which runs the server, may keep its own logs of visits.
+          the address in memory for about a minute when you use an export, an error report, your account or a share link, to stop one
+          visitor making too many requests. When someone signs up, signs in, changes a password or deletes an account, it is also
+          stored with a count of the tries, to stop password guessing. Such an entry is
+          deleted an hour or more later, as other people sign in, and is not linked to an account. <Operator field="host" />, which runs the server, may keep its own logs of visits.
         </p>
-        <p>There are no ads, no visitor tracking and no cookies.</p>
+        <p>There are no ads and no visitor tracking. The only cookie keeps you signed in, and is set only if you sign in.</p>
       </>
     ),
   },
