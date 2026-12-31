@@ -511,6 +511,35 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   (`slotConflicts`) places a candidate base with its unit before counting problems. `explain_plan_slot` reports paired sides, naming the bringing rule in `pairedWith.how` ("Idiyappam comes with Kerala Stew (Veg)",
   "Sambar is served with Pongal"), and never gives a missing pairing as the reason a base is left out; the prompt tells the assistant to give only reasons a tool returned.
 
+## Snapshot, backup and restore (`src/services/snapshot.ts`)
+
+Everything stored can be taken as one **snapshot**, a plain JSON value that knows nothing of files or the interface:
+
+| Field | Holds |
+|---|---|
+| `format` | always `food-planner-snapshot` |
+| `formatVersion` | the shape of this envelope (1); table changes do not raise it |
+| `databaseVersion` | the Dexie version the rows are stored at |
+| `createdAt` | ISO time it was taken |
+| `tables` | every table of the Dexie schema, by name, with its rows (read in one transaction) |
+
+- `takeSnapshot()` reads it. `parseSnapshot(text)` reads one from text, with the size limit. `checkSnapshot(value)` checks one from
+  outside and returns it at today's version, touching nothing stored. `restoreSnapshot(value)` checks, then replaces every table
+  in one transaction: it fully succeeds or changes nothing. A refusal is a `SnapshotError` with a `reason` and a plain message.
+- **Older versions.** `db` is a `VersionedDexie` (`src/db/versioned-dexie.ts`): it remembers the versions declared on it and can
+  declare them on a copy. `checkSnapshot` loads the rows into a temporary `FoodPlannerDB-restore` at the snapshot's version and
+  opens it at today's, so the upgrades in `client.ts` are the only ones. An upgrade must therefore use only its `tx`.
+- **A new table** is in the snapshot with no change here, so do not store in Dexie what belongs to one device or is secret (a sync
+  revision, a key). Add a schema for its rows to `src/db/row-schemas.ts` if the app cannot run with a malformed one, and change
+  a schema there when an upgrade changes a row's shape. Rule specs are not checked: planning names and skips a bad one.
+- **Backup files** (`src/services/backup.ts`) are a snapshot saved from `/settings` (`BackupSection`). The date of the last backup is
+  in `localStorage`; without one, `SettingsLink` shows a dot once a week is planned. Saving or restoring asks the browser to keep the data.
+- **After a restore** call `announceRestored()` (`src/services/restored.ts`): every open tab reloads, which also drops a plan still
+  being generated or an open form that would write old data back.
+- `/settings` is a list of section components, each inside `SettingsSection`.
+- **Known limit.** IndexedDB does not tell its next id. On another browser a new dish can get the id of the newest dish deleted
+  before the snapshot, and a past week that still names that dish would show the new one.
+
 ## Rule case library (`src/rule-cases`)
 
 Design: `docs/superpowers/specs/2026-11-08-rule-cases-design.md`. A catalogue of situations, each with its dishes, rules
