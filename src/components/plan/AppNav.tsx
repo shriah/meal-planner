@@ -10,6 +10,9 @@ export function AppNav() {
         Food Planner
       </Link>
       <div className="flex items-center gap-4">
+        <Link href="/shopping" className="text-sm text-muted-foreground hover:text-foreground">
+          Shopping
+        </Link>
         <Link href="/library" className="text-sm text-muted-foreground hover:text-foreground">
           Meal Library
         </Link>
