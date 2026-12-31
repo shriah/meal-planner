@@ -5,6 +5,7 @@ import { db } from '@/db/client';
 import { runSeed } from '@/db/seed';
 import { VersionedDexie } from '@/db/versioned-dexie';
 import { parseSpec } from '@/rules';
+import { addOwnLine, getShoppingList, setIngredientGroup, setTicked } from './shopping-db';
 import { ALL_DAYS, type WeeklyPlan } from '@/types/plan';
 import { getActivePlan, getWeekPlan, saveWeekPlan } from './plan-db';
 import { checkSnapshot, MAX_SNAPSHOT_BYTES, parseSnapshot, restoreSnapshot, summariseSnapshot, takeSnapshot, type Snapshot } from './snapshot';
@@ -72,6 +73,21 @@ describe('snapshot', () => {
     expect(snapshot.tables.components.map((c) => c.id)).not.toContain(added);
   });
 
+  it('keeps ingredients, their shop groups, and what was ticked and added to the shopping list', async () => {
+    await setIngredientGroup('Ghee', 'dairy');
+    await setTicked('2026-01-05', 'onion', true);
+    await addOwnLine('2026-01-05', 'Dish soap');
+    const snapshot = throughJson(await takeSnapshot());
+    await emptyDatabase();
+
+    await restoreSnapshot(snapshot);
+
+    expect(await getShoppingList('2026-01-05')).toEqual({ week_start: '2026-01-05', ticked: ['onion'], own: ['Dish soap'] });
+    expect((await db.ingredients.get('ghee'))?.group).toBe('dairy');
+    expect((await db.components.toArray())[0].ingredients).toEqual(['wheat flour', 'oil']);
+    expect(await contents()).toEqual(snapshot.tables);
+  });
+
   it('replaces what is there: rows added since the snapshot are gone, deleted ones are back', async () => {
     const snapshot = await takeSnapshot();
     await db.components.clear();
@@ -127,6 +143,20 @@ describe('snapshot', () => {
       expect((await getWeekPlan('2026-01-05'))?.slots).toEqual({ slots });
     });
 
+    it('gives starter dishes their ingredients (v30: before the shopping list)', async () => {
+      const dish = { part_id: 1, tags: {}, created_at: now };
+      await restoreSnapshot(envelope(30, {
+        parts: [{ id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now }],
+        components: [{ ...dish, id: 1, name: 'Idli' }, { ...dish, id: 2, name: 'Khichdi' }],
+        categories: [], rules: [], tag_groups: [], notices: [], preferences: [], active_plan: [], saved_plans: [],
+        app_state: [{ id: 'app', initialised: true }],
+      }));
+
+      expect((await db.components.toArray()).map((c) => c.ingredients)).toEqual([['Idli rice', 'Urad dal', 'Methi seeds'], undefined]);
+      expect((await db.ingredients.get('uraddal'))?.group).toBe('grains');
+      expect(await db.shopping_lists.count()).toBe(0);
+    });
+
     it('goes through every upgrade since (v13: rules, dishes and plans of the old shape)', async () => {
       await restoreSnapshot(envelope(13, {
         categories: [{ id: 1, kind: 'base', name: 'rice-based', created_at: now }],
@@ -162,6 +192,8 @@ describe('snapshot', () => {
       ['a duplicate key', /damaged/, (s) => ({ ...s, tables: { ...s.tables, rules: [...s.tables.rules, s.tables.rules[0]] } })],
       ['a row without its key', /damaged/, (s) => ({ ...s, tables: { ...s.tables, notices: [{ kind: 'rule-cleanup' }] } })],
       ['a dish without a name', /damaged/, (s) => ({ ...s, tables: { ...s.tables, components: [{ ...s.tables.components[0], name: undefined }] } })],
+      ['an ingredient in a shop group that does not exist', /damaged/, (s) => ({ ...s, tables: { ...s.tables, ingredients: [{ key: 'salt', name: 'Salt', group: 'moon' }] } })],
+      ['a shopping list without its ticks', /damaged/, (s) => ({ ...s, tables: { ...s.tables, shopping_lists: [{ week_start: '2026-01-05', own: [] }] } })],
       ['a plan without meals', /damaged/, (s) => ({ ...s, tables: { ...s.tables, active_plan: [{ id: 'current', plan: {}, locks: {}, updated_at: now }] } })],
     ];
 
