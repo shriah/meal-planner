@@ -5,6 +5,7 @@ import { isInitialised, markInitialised } from '@/db/app-state';
 import { db, type RuleRecord } from '@/db/client';
 import { is, type Matcher, type Meal } from '@/planner';
 import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/rules';
+import { mealSetupKey } from '@/setup/keys';
 import type { OldDish } from '@/db/old-dish';
 import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, storedDish } from '@/db/parts';
 import { ensurePartsAndTagGroups, loadConvertLookup } from '@/db/parts-store';
@@ -90,17 +91,19 @@ async function seed(data: SeedData): Promise<void> {
   const now = new Date().toISOString();
   await db.rules.bulkAdd([...defaultRules(storedParts, { breakfast: 2, lunch: 3, dinner: 3 }), ...capRules(storedParts)].map((r) => ({ ...r, enabled: true, created_at: now })));
 
-  // Default rules: which meals each kind of base suits.
-  const onlyAt = (name: string, match: Matcher, meals: Meal[]): Omit<RuleRecord, 'id'> => ({
+  // Default rules: which meals each kind of base suits. The ones about a category are the starting answer to guided
+  // setup's "what is each meal", so they carry its key and setup may replace them.
+  const onlyAt = (name: string, match: Matcher, meals: Meal[], setup_key?: string): Omit<RuleRecord, 'id'> => ({
     name,
+    ...(setup_key !== undefined && { setup_key }),
     enabled: true,
     spec: { template: 'allowed_meals', params: { match, meals, strength: 'must' } },
     created_at: now,
   });
   await db.rules.bulkAdd([
-    onlyAt('Other: breakfast and dinner', is('category', categoryLookup.base.other), ['breakfast', 'dinner']),
-    onlyAt('Rice-based: lunch only', is('category', categoryLookup.base['rice-based']), ['lunch']),
-    onlyAt('Bread-based: dinner only', is('category', categoryLookup.base['bread-based']), ['dinner']),
+    onlyAt('Other: breakfast and dinner', is('category', categoryLookup.base.other), ['breakfast', 'dinner'], mealSetupKey(categoryLookup.base.other)),
+    onlyAt('Rice-based: lunch only', is('category', categoryLookup.base['rice-based']), ['lunch'], mealSetupKey(categoryLookup.base['rice-based'])),
+    onlyAt('Bread-based: dinner only', is('category', categoryLookup.base['bread-based']), ['dinner'], mealSetupKey(categoryLookup.base['bread-based'])),
     onlyAt('Poori: breakfast only', is('id', pooriId), ['breakfast']),
   ]);
 
@@ -117,6 +120,8 @@ async function seed(data: SeedData): Promise<void> {
     ];
   });
   await db.rules.bulkAdd(owned.map((r) => ({ ...r, enabled: true, created_at: now })));
+  // Only a library that was just given its starting dishes is offered guided setup.
+  await db.app_state.update('app', { setup: 'pending' });
 }
 
 export function SeedBootstrap({ children }: { children: React.ReactNode }) {

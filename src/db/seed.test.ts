@@ -370,7 +370,8 @@ describe('runSeed', () => {
 
       await runSeed();
 
-      expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true });
+      // Guided setup waits for a library that was just given its dishes.
+      expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true, setup: 'pending' });
       expect(await db.parts.count()).toBe(4);
       expect(await db.components.count()).toBeGreaterThan(0);
     });
