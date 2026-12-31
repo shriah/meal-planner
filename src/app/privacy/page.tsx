@@ -18,8 +18,8 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Your dishes, categories, parts, tags, rules, weekly plans and locks are stored in this browser, on this device. So
-          are the app’s notices and the assistant’s on or off setting and Gemini key, if you use it. The key is stored as plain text.
+          Your dishes with their ingredients, categories, parts, tags, rules, weekly plans, locks and shopping lists are stored
+          in this browser, on this device. So are the app’s notices and the assistant’s on or off setting and Gemini key, if you use it. The key is stored as plain text.
         </p>
         <p>
           Without an account we do not have a copy. Clearing this site’s data in your browser’s settings then deletes all of
