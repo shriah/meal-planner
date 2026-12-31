@@ -4,6 +4,8 @@ import { db } from '@/db/client';
 export interface AppStateRecord {
   id: 'app';
   initialised: boolean;
+  /** Guided setup: `pending` on a library just created; absent on one that existed before setup did. */
+  setup?: 'pending' | 'done' | 'skipped';
 }
 
 /**
