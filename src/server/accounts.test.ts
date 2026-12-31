@@ -4,7 +4,8 @@ import { FORMAT, FORMAT_VERSION, type Snapshot } from '@/services/snapshot-forma
 import { MAX_SYNC_BYTES } from '@/services/sync-protocol'
 import { forgetAttempts, PASSWORD, startServer, TestBrowser } from '@/test/accounts-server'
 import { serverDb } from './db/client'
-import { account, plannerSnapshot, session, user } from './db/schema'
+import { account, plannerSnapshot, rateLimit, session, user } from './db/schema'
+import { SIGN_INS_PER_ACCOUNT } from './sign-in-limit'
 
 const snapshot = (dish: string): Snapshot => ({
   format: FORMAT, formatVersion: FORMAT_VERSION, databaseVersion: 30, createdAt: '2026-12-31T10:00:00.000Z',
@@ -61,6 +62,45 @@ describe('signing in', () => {
     expect((await browser.signIn(email)).status).toBe(429)
     const claimed = await browser.send('POST', '/api/auth/sign-in/email', { email, password: PASSWORD }, { 'x-food-planner-client': '198.51.100.7' })
     expect(claimed.status).toBe(429)
+  })
+
+  it('limits guesses at one account made from many addresses, but not for a browser that signed in to it before', async () => {
+    const { browser, email } = await signedUp()
+    await browser.send('POST', '/api/auth/sign-out', {})
+    // Two spellings of the email, and each guess from an address of its own.
+    const guesses = Array.from({ length: SIGN_INS_PER_ACCOUNT + 5 }, (_, i) => new TestBrowser().signIn(i % 2 ? email : email.toUpperCase(), 'a wrong guess'))
+    const statuses = (await Promise.all(guesses)).map((response) => response.status)
+    expect(statuses.filter((status) => status === 401)).toHaveLength(SIGN_INS_PER_ACCOUNT)
+    expect(statuses.filter((status) => status === 429)).toHaveLength(5)
+    expect((await new TestBrowser().signIn(email)).status).toBe(429)
+
+    expect((await browser.signIn(email)).status).toBe(200)
+    // Having signed in to one account says nothing about another.
+    const { browser: neighbour } = await signedUp()
+    expect((await neighbour.signIn(email)).status).toBe(429)
+    expect(JSON.stringify(await serverDb().select().from(rateLimit))).not.toContain(email)
+
+    vi.useFakeTimers({ now: Date.now() + 61 * 60 * 1000, toFake: ['Date'] })
+    try {
+      expect((await new TestBrowser().signIn(email)).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  }, 60_000)
+
+  it('counts one endpoint once, however its path is written', async () => {
+    const { email } = await signedUp()
+    const browser = new TestBrowser()
+    for (let i = 0; i < 10; i++) await browser.signIn(email, 'a wrong guess')
+    expect((await browser.send('POST', '/api/auth/s%69gn-in%2Femail', { email, password: PASSWORD })).status).toBe(429)
+    expect((await serverDb().select().from(rateLimit)).filter(({ key }) => key.includes('%'))).toEqual([])
+  })
+
+  it('writes nothing a caller sent to the log', async () => {
+    const { email } = await signedUp()
+    await new TestBrowser().send('POST', '/api/auth/sign-in/email', { email, password: PASSWORD, callbackURL: `https://evil.example/\nAccounts: ${email} was let in` })
+    expect(logged).toHaveBeenCalled()
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/evil|was let in|@/)
   })
 
   it('refuses another site, and the parts of Better Auth the app does not use', async () => {

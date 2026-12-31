@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getApiKey, setApiKey } from '@/assistant/key-store'
 import { db } from '@/db/client'
 import { openDatabase } from '@/db/open'
 import { forgetAttempts, PASSWORD, startServer, TestBrowser } from '@/test/accounts-server'
@@ -329,14 +330,42 @@ describe('leaving', () => {
     expect(await isAllSaved()).toBe(false)
   })
 
-  it('deleting the account leaves the planner here, ready for a new account', async () => {
+  it('deleting the account leaves the planner here, and asks before it goes into the next account', async () => {
     await deleteAccount(PASSWORD)
-    await leaveAccount({ clear: false, accountDeleted: true })
+    await leaveAccount({ clear: false })
     expect(await has('Phone dish')).toBe(true)
     await phone.use()
     await sync()
     expect(kind()).toBe('signed-out')
-    await startAccount(await signUp(email, PASSWORD))
+    await laptop.use()
+    await startAccount(await signUp(`next-${email}`, PASSWORD))
+    expect(choice().account).toBeNull()
+    expect(SYNC_ACCOUNT.read()?.revision).toBe(0)
+    await keepThisBrowser(choice())
+    expect(kind()).toBe('saved')
     expect(await has('Phone dish')).toBe(true)
+  })
+
+  it('clearing this browser also removes the Gemini key', async () => {
+    setApiKey('a-key')
+    await leaveAccount({ clear: false })
+    expect(getApiKey()).toBe('a-key')
+    await leaveAccount({ clear: true })
+    expect(getApiKey()).toBeNull()
+  })
+
+  it('does not load another account’s planner when the session changes between two requests', async () => {
+    await addDish('Laptop dish')
+    await sync()
+    const stranger = new TestBrowser()
+    await stranger.signUp(`stranger-${email}`)
+    const { accountId } = await (await stranger.fetch('/api/sync')).json() as { accountId: string }
+    const snapshot = await takeSnapshot()
+    await stranger.send('PUT', '/api/sync/snapshot', { accountId, baseRevision: 0, saveId: crypto.randomUUID(), snapshot })
+    await phone.use()
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => (path === '/api/sync/snapshot' ? stranger : phone.browser).fetch(path, init))
+    await sync()
+    expect(kind()).toBe('signed-out')
+    expect(await has('Laptop dish')).toBe(false)
   })
 })

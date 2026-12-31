@@ -10,11 +10,14 @@ export function POST(request: Request, { params }: RouteContext<'/api/auth/[...a
   return handle('Accounts', async () => {
     requireSameOrigin(request)
     const { all } = await params
-    if (!OPEN.has(all.join('/'))) return answer({ message: 'Not found' }, { status: 404 })
+    const endpoint = all.join('/')
+    if (!OPEN.has(endpoint)) return answer({ message: 'Not found' }, { status: 404 })
     const body = await readText(request, MAX_BODY_BYTES)
     const headers = new Headers(request.headers)
     headers.set(CLIENT_ADDRESS_HEADER, clientAddress(request))
-    const response = await auth().handler(new Request(request.url, { method: 'POST', headers, body: body || null }))
+    // The endpoint as we read it, not as it was written: Better Auth counts tries by the path's exact letters.
+    const url = new URL(`/api/auth/${endpoint}`, request.url)
+    const response = await auth().handler(new Request(url, { method: 'POST', headers, body: body || null }))
     response.headers.set('Cache-Control', 'no-store')
     return response
   })
