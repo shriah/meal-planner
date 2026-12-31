@@ -7,11 +7,13 @@ import { usePlanStore } from '@/stores/plan-store'
 import { singleParts } from '@/rules'
 import { ShareLibraryLookup, useLibraryLookup } from '@/components/library/LibraryLookup'
 import { eatenAgainAt } from '@/services/leftovers'
-import { useThisWeek } from '@/lib/this-week'
+import { useThisWeek, useToday } from '@/lib/this-week'
+import { cn } from '@/lib/utils'
 import { ALL_DAYS } from '@/types/plan'
 import type { DayOfWeek, MealKey } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
 import { DayColumnHeader } from './DayColumnHeader'
+import { DayPicker } from './DayPicker'
 import { SlotRowLabel } from './SlotRowLabel'
 import { MealCell } from './MealCell'
 import { PlanActionBar } from './PlanActionBar'
@@ -55,6 +57,11 @@ export function PlanBoard() {
   const single = useMemo(() => singleParts(lookup.parts, lookup.rules), [lookup.parts, lookup.rules])
 
   const thisWeek = useThisWeek()
+
+  // A phone shows one day at a time: the one picked in the week on screen, else today, or Monday in any other week.
+  const today = useToday()
+  const [picked, setPicked] = useState<{ week: string; day: DayOfWeek } | null>(null)
+  const shownDay = picked?.week === currentWeekStart ? picked.day : currentWeekStart === thisWeek ? today : ALL_DAYS[0]
 
   // Until the parts have loaded every dish would land under "Other", so the board waits for them.
   if (!hydrated || !lookup.loaded) {
@@ -149,48 +156,56 @@ export function PlanBoard() {
             )}
           </>
         ) : (
-          <div className="overflow-x-auto mt-4">
-            <div
-              // As wide as its columns: a box narrower than them would take the meal names away with it when scrolled.
-              className="grid min-w-[976px] gap-2"
-              style={{ gridTemplateColumns: '80px repeat(7, minmax(120px, 1fr))' }}
-            >
-              {/* Header row: empty corner + 7 day headers */}
-              <div className="sticky left-0 z-10 bg-background" /> {/* empty corner */}
-              {ALL_DAYS.map(day => (
-                <DayColumnHeader key={day} day={day} />
-              ))}
+          <>
+            <DayPicker
+              value={shownDay}
+              onChange={day => setPicked({ week: currentWeekStart, day })}
+              broken={new Set(problems.flatMap(p => (p.level === 'hard' && p.day ? [p.day] : [])))}
+            />
+            <div className="mt-4 md:overflow-x-auto">
+              {/* One column for the day shown on a phone. Wider, as wide as its columns: a box narrower than them would take
+                  the meal names away with it when scrolled. */}
+              <div className="grid grid-cols-1 gap-2 md:min-w-[976px] md:grid-cols-[80px_repeat(7,minmax(120px,1fr))]">
+                {/* Header row: empty corner + 7 day headers */}
+                <div className="sticky left-0 z-10 bg-background max-md:hidden" /> {/* empty corner */}
+                {ALL_DAYS.map(day => (
+                  <div key={day} className={cn(day !== shownDay && 'max-md:hidden')}>
+                    <DayColumnHeader day={day} />
+                  </div>
+                ))}
 
-              {/* 3 slot rows */}
-              {ALL_SLOTS.map(slot => (
-                <Fragment key={slot}>
-                  <SlotRowLabel slot={slot} />
-                  {ALL_DAYS.map(day => {
-                    const planSlot = plan.slots.find(
-                      s => s.day === day && s.meal_slot === slot
-                    )
-                    return (
-                      <MealCell
-                        key={`${day}-${slot}`}
-                        day={day}
-                        slot={slot}
-                        planSlot={planSlot}
-                        parts={lookup.parts}
-                        componentsMap={componentsMap}
-                        problems={problems.filter(p => p.level === 'hard' && p.day === day && p.meal === slot)}
-                        paired={paired.filter(p => p.day === day && p.meal === slot)}
-                        onPickerOpen={isReadOnly ? undefined : (part, replacing) => setPickerState({ day, slot, part, replacing })}
-                        onHaveAgain={isReadOnly ? undefined : dishId => setAgain({ from: `${day}-${slot}`, dishId })}
-                        againAt={dishId => eatenAgainAt(plan, `${day}-${slot}`, dishId)}
-                        single={single}
-                        skipRule={lookup.rules.find(r => r.id === planSlot?.skippedBy)?.name}
-                      />
-                    )
-                  })}
-                </Fragment>
-              ))}
+                {/* 3 slot rows */}
+                {ALL_SLOTS.map(slot => (
+                  <Fragment key={slot}>
+                    <SlotRowLabel slot={slot} />
+                    {ALL_DAYS.map(day => {
+                      const planSlot = plan.slots.find(
+                        s => s.day === day && s.meal_slot === slot
+                      )
+                      return (
+                        <div key={`${day}-${slot}`} className={cn('grid min-w-0', day !== shownDay && 'max-md:hidden')}>
+                          <MealCell
+                            day={day}
+                            slot={slot}
+                            planSlot={planSlot}
+                            parts={lookup.parts}
+                            componentsMap={componentsMap}
+                            problems={problems.filter(p => p.level === 'hard' && p.day === day && p.meal === slot)}
+                            paired={paired.filter(p => p.day === day && p.meal === slot)}
+                            onPickerOpen={isReadOnly ? undefined : (part, replacing) => setPickerState({ day, slot, part, replacing })}
+                            onHaveAgain={isReadOnly ? undefined : dishId => setAgain({ from: `${day}-${slot}`, dishId })}
+                            againAt={dishId => eatenAgainAt(plan, `${day}-${slot}`, dishId)}
+                            single={single}
+                            skipRule={lookup.rules.find(r => r.id === planSlot?.skippedBy)?.name}
+                          />
+                        </div>
+                      )
+                    })}
+                  </Fragment>
+                ))}
+              </div>
             </div>
-          </div>
+          </>
         )}
 
         {!isReadOnly && again && <HaveAgainSheet from={again.from} dishId={again.dishId} onClose={() => setAgain(null)} />}
