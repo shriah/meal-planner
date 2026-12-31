@@ -42,6 +42,7 @@ let mockRuleIssues: RuleIssue[] = []
 let mockPaired: PairedSide[] = []
 let mockStoppedEarly = false
 let mockDroppedLocks = 0
+let mockWeekStart = '2026-03-23'
 let mockLookupLoaded = true
 let mockNoParts = false
 const mockDismissDroppedLocks = vi.fn()
@@ -61,7 +62,7 @@ vi.mock('@/stores/plan-store', () => ({
       hydrated: true,
       isGenerating: false,
       isReadOnly: false,
-      currentWeekStart: '2026-03-23',
+      currentWeekStart: mockWeekStart,
       problemsDismissed: false,
       locks: {},
       droppedLocks: mockDroppedLocks,
@@ -106,6 +107,7 @@ describe('PlanBoard', () => {
     mockPaired = []
     mockStoppedEarly = false
     mockDroppedLocks = 0
+    mockWeekStart = '2026-03-23'
     mockLookupLoaded = true
     mockNoParts = false
     mockDismissDroppedLocks.mockClear()
@@ -316,5 +318,48 @@ describe('PlanBoard', () => {
     render(<PlanBoard />)
     expect(screen.getAllByText('with Pongal').length).toBe(1)
     expect(screen.getByText('with Pongal').parentElement?.textContent).toBe('Vadawith Pongal')
+  })
+
+  describe('on a phone, one day at a time', () => {
+    const HIDDEN = 'max-md:hidden'
+    /** The days whose meals a phone shows. */
+    const shown = () => [...new Set(screen.getAllByRole('button', { name: /^Skip \w+ (breakfast|lunch|dinner)$/ })
+      .filter((b) => !b.closest(`.${CSS.escape(HIDDEN)}`)).map((b) => b.getAttribute('aria-label')!.split(' ')[1]))]
+    const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent)
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date(2026, 2, 26, 9, 0)) // Thursday of the week of 23 March
+      mockPlan = buildFullPlan()
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('opens on today, and shows the day picked', () => {
+      render(<PlanBoard />)
+      expect(shown()).toEqual(['Thursday'])
+      expect(pressed()).toEqual(['Thu'])
+      fireEvent.click(screen.getByRole('button', { name: 'Saturday' }))
+      expect(shown()).toEqual(['Saturday'])
+      expect(pressed()).toEqual(['Sat'])
+      // Pressing the day already shown does not leave the board without one.
+      fireEvent.click(screen.getByRole('button', { name: 'Saturday' }))
+      expect(shown()).toEqual(['Saturday'])
+    })
+
+    it('opens another week on its Monday, whatever was picked in this one', () => {
+      const { rerender } = render(<PlanBoard />)
+      fireEvent.click(screen.getByRole('button', { name: 'Saturday' }))
+      mockWeekStart = '2026-03-30'
+      rerender(<PlanBoard />)
+      expect(shown()).toEqual(['Monday'])
+    })
+
+    it('marks a day with a broken rule, which may not be the one shown', () => {
+      mockProblems = [{ level: 'hard', reason: 'No fish', message: 'No fish — Monday lunch', day: 'monday', meal: 'lunch' }]
+      render(<PlanBoard />)
+      expect(shown()).toEqual(['Thursday'])
+      expect(screen.getByRole('button', { name: 'Monday, rule broken' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Tuesday' })).toBeTruthy()
+    })
   })
 })
