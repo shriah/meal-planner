@@ -67,7 +67,7 @@ describe('AssistantPanel: key', () => {
     render(<AssistantPanel gemini={gemini} />);
 
     expect(screen.getByText(/kept in this browser in plain text/)).toBeInTheDocument();
-    expect(screen.getByText(/sent to Google with each question/)).toBeInTheDocument();
+    expect(screen.getByText(/go to Google with your own Gemini key/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Ask the assistant' })).not.toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
