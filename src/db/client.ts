@@ -11,6 +11,8 @@ import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 import type { AppStateRecord } from '@/db/app-state';
+import type { IngredientRecord, ShoppingListRecord } from '@/types/ingredient';
+import { STARTER_INGREDIENTS, withStarterIngredients } from '@/db/starter-ingredients';
 import {
   CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, offListDishNames, tagValueIds, withoutCategoryKind, withoutOldFields,
   withTagValues, type ConvertLookup, type TagValueGroups,
@@ -106,6 +108,8 @@ const db = new Dexie('FoodPlannerDB') as Dexie & {
   parts: EntityTable<PartRecord, 'id'>;
   tag_groups: EntityTable<TagGroupRecord, 'id'>;
   app_state: EntityTable<AppStateRecord, 'id'>;
+  ingredients: EntityTable<IngredientRecord, 'key'>;
+  shopping_lists: EntityTable<ShoppingListRecord, 'week_start'>;
 };
 
 db.version(1).stores({
@@ -1570,6 +1574,19 @@ db.version(30).stores({
       return;
     }
   }
+});
+
+// v31 adds the shopping list: `ingredients` (an ingredient's shop group) and `shopping_lists` (what was ticked and added,
+// by week). The starting ingredients are stored, and a dish that has no ingredients and still has a starter dish's name
+// is given that dish's; every other dish, and every other table, is left as it was. A database created at this version
+// gets the same rows from the seed. Only the new tables are listed: Dexie carries the others over.
+db.version(31).stores({
+  ingredients: 'key',
+  shopping_lists: 'week_start',
+}).upgrade(async (tx) => {
+  await tx.table('ingredients').bulkPut(STARTER_INGREDIENTS);
+  const dishes = await tx.table('components').toArray() as ComponentRecord[];
+  await tx.table('components').bulkPut(dishes.map(withStarterIngredients).filter((dish, i) => dish !== dishes[i]));
 });
 
 export { db };
