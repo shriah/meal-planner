@@ -5,7 +5,7 @@ import { getISOWeekStart, addWeeks, formatWeekLabel } from '@/services/week-util
 import { generatePlan, loadPlanningInput } from '@/services/planning'
 import { pairedSides, type PlanningOutcome, type PlanProblem, type PairedSide } from '@/services/plan-generation'
 import { mealPins, pinsForMeal, pinsFromLocks, settleMeal, type MealPick } from '@/services/pins'
-import { getActivePlan, getWeekPlan, saveWeekPlan } from '@/services/plan-db'
+import { getWeekPlan, saveWeekPlan } from '@/services/plan-db'
 import { getParts } from '@/services/parts-db'
 import { mealDishIds } from '@/services/meal-order'
 import { singleParts, type RuleIssue } from '@/rules'
@@ -65,9 +65,10 @@ function keptLocks(pins: WeekPartPins): DishLocks {
 }
 
 export const usePlanStore = create<PlanStore>((set, get) => {
-  function applyOutcome(outcome: PlanningOutcome, weekStart: string, locks: DishLocks, droppedLocks: number) {
+  /** Shows a generated week and saves it; a caller that leaves the page waits for the save. */
+  async function applyOutcome(outcome: PlanningOutcome, weekStart: string, locks: DishLocks, droppedLocks: number): Promise<void> {
     set({ plan: outcome.plan, locks, droppedLocks, problems: outcome.problems, ruleIssues: outcome.ruleIssues, paired: outcome.paired, stoppedEarly: outcome.stoppedEarly, isGenerating: false })
-    saveWeekPlan(weekStart, outcome.plan, locks)
+    await saveWeekPlan(weekStart, outcome.plan, locks)
   }
 
   function saveLocks(locks: DishLocks) {
@@ -164,9 +165,9 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     exportError: null,
 
     initFromDB: async () => {
-      const record = await getActivePlan()
       const currentWeekStart = getISOWeekStart(new Date())
-      const plan = record?.plan ?? null
+      const record = await getWeekPlan(currentWeekStart)
+      const plan = record?.slots ?? null
       const locks = record?.locks ?? {}
       set({
         plan,
@@ -231,7 +232,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
         const outcome = await generatePlan({ pins })
         // A lock changed meanwhile stays as the user left it.
         const now = get().locks
-        applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
+        await applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
       } catch {
         set({ isGenerating: false })
       }
@@ -242,7 +243,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       set({ isGenerating: true, problemsDismissed: false })
       try {
         const outcome = await generatePlan()
-        applyOutcome(outcome, currentWeekStart, {}, 0)
+        await applyOutcome(outcome, currentWeekStart, {}, 0)
       } catch {
         set({ isGenerating: false })
       }
@@ -260,11 +261,9 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     navigateToWeek: async (weekStart: string) => {
       const thisWeek = getISOWeekStart(new Date())
       const isReadOnly = weekStart < thisWeek
-      // The current week loads from active_plan for fast hydration (D-09); past and future weeks from saved_plans.
-      const record = weekStart === thisWeek ? await getActivePlan() : undefined
-      const saved = weekStart === thisWeek ? undefined : await getWeekPlan(weekStart)
-      const plan = record?.plan ?? saved?.slots ?? null
-      const locks = record?.locks ?? saved?.locks ?? {}
+      const saved = await getWeekPlan(weekStart)
+      const plan = saved?.slots ?? null
+      const locks = saved?.locks ?? {}
       set({
         plan,
         locks,

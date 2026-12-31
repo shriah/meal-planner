@@ -15,6 +15,10 @@ export interface RuleRecord {
   default_key?: string;
   /** Component whose form manages this rule (a curry's base pairing). Such rules are edited there. */
   owner_component_id?: number;
+  /** Set on the rules guided setup made (and the seed's meal rules, which setup may replace): what the rule answers. */
+  setup_key?: string;
+  /** The person changed this setup rule's name or meaning since, so setup leaves it alone (`updateRule`). */
+  setup_edited?: boolean;
 }
 
 /** Ids that currently exist, so rules pointing at deleted components, categories or parts are caught. */
@@ -49,6 +53,12 @@ export function parseSpec(spec: unknown): { ok: true; spec: RuleSpec } | { ok: f
   if (parsed.success) return { ok: true, spec: parsed.data };
   const issue = parsed.error.issues[0];
   return { ok: false, message: `${issue.path.join('.') || 'rule'}: ${issue.message}` };
+}
+
+/** Whether two stored specs mean the same rule: compared as validated, so defaults and key order do not matter. */
+export function sameSpec(a: RuleSpecInput, b: RuleSpecInput): boolean {
+  const [x, y] = [parseSpec(a), parseSpec(b)];
+  return JSON.stringify(x.ok ? x.spec : a) === JSON.stringify(y.ok ? y.spec : b);
 }
 
 /** Names of references that no longer exist, e.g. ["component #12", "category #3", "part #5", "tag #2:1"]. */

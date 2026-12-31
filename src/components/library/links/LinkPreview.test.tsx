@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { ownedChanges } from '@/rules';
-import { saveActivePlan as savePartPlan } from '@/services/plan-db';
+import { saveWeekPlan } from '@/services/plan-db';
+import { getISOWeekStart } from '@/services/week-utils';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { upgradeSlot, type LegacyWeeklyPlan as WeeklyPlan } from '@/db/plan-upgrade';
 import type { PlanningInput, PlanningOptions, PlanningOutcome } from '@/services/plan-generation';
@@ -33,9 +34,9 @@ function stubRun() {
 }
 
 /** Stores a legacy week by part, with its locks by dish. */
-const saveActivePlan = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) => {
+const saveThisWeek = async (data: { plan: WeeklyPlan; locks: Record<string, number[]> }) => {
   const legacy = legacyPartIds(await db.parts.toArray());
-  return savePartPlan({ plan: { slots: data.plan.slots.map((s) => upgradeSlot(s, legacy)) }, locks: data.locks });
+  return saveWeekPlan(getISOWeekStart(new Date()), { slots: data.plan.slots.map((s) => upgradeSlot(s, legacy)) }, data.locks);
 };
 
 const NONE = { days: [], meals: [], neverAuto: false };
@@ -49,7 +50,7 @@ beforeEach(async () => {
   await db.tag_groups.clear();
   const { parts } = await db.transaction('rw', db.parts, db.tag_groups, db.components, db.app_state, () => ensurePartsAndTagGroups()); // the app creates them at start
   const P = legacyPartIds(parts);
-  await db.active_plan.clear();
+  await db.saved_plans.clear();
   // The plan store is a module singleton; start every test unhydrated.
   usePlanStore.setState({ plan: null, locks: {}, hydrated: false });
   await db.components.bulkAdd([dish(1, 'Pulao', 'base', P), dish(2, 'Paneer', 'curry', P), dish(3, 'Dal', 'curry', P)]);
@@ -57,7 +58,7 @@ beforeEach(async () => {
 
 describe('LinkPreview', () => {
   it('shows the week before and after the unsaved changes, planned around the locks', async () => {
-    await saveActivePlan({ plan: week(2), locks: { 'monday-lunch': [1] } });
+    await saveThisWeek({ plan: week(2), locks: { 'monday-lunch': [1] } });
     const { run, calls } = stubRun();
     const changes = ownedChanges(0, [], { ...NONE, neverAuto: true });
     render(<LinkPreview dishId={2} dishName="Paneer" changes={changes} run={run} />);
@@ -73,7 +74,7 @@ describe('LinkPreview', () => {
   });
 
   it('says so when the changes would not change the week', async () => {
-    await saveActivePlan({ plan: week(2), locks: {} });
+    await saveThisWeek({ plan: week(2), locks: {} });
     const { run } = stubRun();
     render(<LinkPreview dishId={2} dishName="Paneer" changes={{}} run={run} />);
 
@@ -84,7 +85,7 @@ describe('LinkPreview', () => {
   });
 
   it('is absent in add mode', async () => {
-    await saveActivePlan({ plan: week(2), locks: {} });
+    await saveThisWeek({ plan: week(2), locks: {} });
     render(<LinkPreview dishId={undefined} dishName="New" changes={{}} run={stubRun().run} />);
     await waitFor(() => expect(usePlanStore.getState().hydrated).toBe(true));
     expect(screen.queryByRole('button', { name: 'Preview on this week' })).not.toBeInTheDocument();

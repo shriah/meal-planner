@@ -11,6 +11,7 @@ import type { TagGroupRecord } from '@/types/tags';
 import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
 import type { OldCategory } from '@/db/old-category';
 import { runSeed } from '@/db/seed';
+import { STARTER_DISH_INGREDIENTS, STARTER_INGREDIENTS } from '@/db/starter-ingredients';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
   pairingRule as newPairingRule, parseSpec, readLink as newReadLink, RuleSpecSchema, type RuleRecord,
@@ -33,6 +34,10 @@ async function occasionTags() {
   const group = (await db.tag_groups.toArray()).find((g) => g.legacy === 'occasion')!;
   return { of: (c: { tags?: Record<number, number[]> } | undefined) => (c?.tags?.[group.id] ?? []).map((id) => group.values.find((v) => v.id === id)!.name) };
 }
+
+/** The stored dishes without the ingredients v31 gives the ones named as starter dishes: for tests of earlier versions. */
+const withoutIngredients = <T extends object>(row: T): T => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'ingredients')) as T;
+const dishesBeforeV31 = async () => (await db.components.orderBy('id').toArray()).map(withoutIngredients);
 
 const oldRule = (name: string, compiled_filter: unknown, enabled = true) =>
   ({ name, enabled, compiled_filter, created_at: '2026-01-01T00:00:00.000Z' });
@@ -922,7 +927,7 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
   it('gives a dish with no part its part, category and tags, and leaves the others alone', async () => {
     await openRealistic();
 
-    const dishes = await db.components.orderBy('id').toArray();
+    const dishes = await dishesBeforeV31();
     const valueId = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number], name: string) => CONVERTED_TAG_GROUPS[k].values.indexOf(name as never) + 1;
     const group = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => CONVERTED_TAG_GROUP_KEYS.indexOf(k) + 1;
     // v28 then drops the old fields every dish was stored with.
@@ -1334,7 +1339,7 @@ describe('v28 dishes keep only their part, category and tags', () => {
   it('strips the old fields from every dish, keeping part, category and tags as stored', async () => {
     await openAt(27);
 
-    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+    expect(await dishesBeforeV31()).toEqual(EXPECTED);
   });
 
   // The converter's lookup over the fixture, as v28 builds it from the stored parts, categories and tag groups.
@@ -1350,7 +1355,7 @@ describe('v28 dishes keep only their part, category and tags', () => {
     expect(withoutOldFields(once as unknown as OldDish[], LOOKUP)).toEqual([]);
     await openAt(27);
     const written = new Map(once.map((r) => [r.id, r]));
-    for (const row of await db.components.orderBy('id').toArray()) if (written.has(row.id)) expect(row).toEqual(written.get(row.id));
+    for (const row of await dishesBeforeV31()) if (written.has(row.id)) expect(row).toEqual(written.get(row.id));
   });
 
   it('fills no category from the old fields of a dish moved out of its type\'s part', () => {
@@ -1360,10 +1365,10 @@ describe('v28 dishes keep only their part, category and tags', () => {
 
   it('upgrades a v24 and a v25 database to the same dishes', async () => {
     await openAt(24);
-    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+    expect(await dishesBeforeV31()).toEqual(EXPECTED);
 
     await openAt(25);
-    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+    expect(await dishesBeforeV31()).toEqual(EXPECTED);
   });
 
   it('leaves a dish it cannot give a part exactly as it was', async () => {
@@ -1465,7 +1470,7 @@ describe('a v25 database upgrades to today in one open', () => {
     expect(await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID)).toBeUndefined();
 
     const withoutOld = (c: object) => Object.fromEntries(Object.entries(c).filter(([k]) => !(OLD_DISH_KEYS as readonly string[]).includes(k)));
-    expect(await db.components.orderBy('id').toArray()).toEqual([
+    expect(await dishesBeforeV31()).toEqual([
       withoutOld(COMPONENTS[0]),
       { ...withoutOld(COMPONENTS[1]), category_id: 3, tags: { 1: [1], 2: [6], 3: [1], 4: [] } },
       withoutOld(COMPONENTS[2]),
@@ -1749,7 +1754,7 @@ describe('v29 saved meals are dropped', () => {
     await db.open();
   }
   const snapshot = async (d: Dexie) => JSON.stringify(await Promise.all(
-    ['parts', 'components', 'rules', 'active_plan', 'saved_plans', 'tag_groups'].map((t) => d.table(t).toArray()),
+    ['parts', 'components', 'rules', 'active_plan', 'saved_plans', 'tag_groups'].map(async (t) => (await d.table(t).toArray()).map(withoutIngredients)),
   ));
   const fillRealistic = async (v28: Dexie) => {
     await v28.table('parts').bulkAdd(PARTS);
@@ -1913,5 +1918,66 @@ describe('v30 a used library is marked as started', () => {
     });
 
     expect(await rows(db)).toBe(before);
+  });
+});
+
+describe('v31 starter dishes get their ingredients', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const dish = (id: number, name: string, more: object = {}) => ({ id, name, part_id: 2, category_id: 1, tags: { 1: [2] }, frequency: 'rare', notes: 'mild', created_at: now, ...more });
+  const RULE = { id: 1, name: 'Rule', enabled: true, spec: { template: 'exclude', params: { match: { field: 'id', op: 'eq', value: 1 } } }, created_at: now };
+  const PLAN = { id: 'current', plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 2: [1] } }] }, locks: {}, updated_at: now };
+
+  async function openV30(dishes: object[]) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v30 = new Dexie('FoodPlannerDB');
+    v30.version(30).stores({ ...V29_STORES, app_state: 'id' });
+    await v30.open();
+    await v30.table('app_state').add({ id: 'app', initialised: true });
+    await v30.table('components').bulkAdd(dishes);
+    await v30.table('rules').add(RULE);
+    await v30.table('active_plan').add(PLAN);
+    v30.close();
+    await db.open();
+  }
+
+  it('fills a dish that still has a starter name and no ingredients, and leaves the rest of it as it was', async () => {
+    await openV30([dish(1, 'Dal Tadka'), dish(2, 'dal  makhani')]);
+
+    expect(await db.components.toArray()).toEqual([
+      dish(1, 'Dal Tadka', { ingredients: STARTER_DISH_INGREDIENTS['Dal Tadka'] }),
+      dish(2, 'dal  makhani', { ingredients: STARTER_DISH_INGREDIENTS['Dal Makhani'] }),
+    ]);
+  });
+
+  it('leaves a renamed dish, a dish of the user and a dish that has ingredients as they were', async () => {
+    const dishes = [dish(1, 'Dal Tadka (ours)'), dish(2, 'Khichdi'), dish(3, 'Rajma', { ingredients: ['Red beans'] })];
+    await openV30(dishes);
+
+    expect(await db.components.toArray()).toEqual(dishes);
+  });
+
+  it('stores the shop group of each starting ingredient, no list, and changes no other table', async () => {
+    await openV30([dish(1, 'Dal Tadka')]);
+
+    expect(await db.ingredients.count()).toBe(STARTER_INGREDIENTS.length);
+    expect(await db.ingredients.get('toordal')).toEqual({ key: 'toordal', name: 'Toor dal', group: 'grains' });
+    expect(await db.shopping_lists.count()).toBe(0);
+    expect(await db.rules.toArray()).toEqual([RULE]);
+    expect(await db.active_plan.toArray()).toEqual([PLAN]);
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+  });
+
+  it('leaves an unused database new, for the seed to fill', async () => {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    await db.open();
+    expect(await db.ingredients.count()).toBe(0);
+
+    await runSeed();
+
+    expect(await db.ingredients.count()).toBe(STARTER_INGREDIENTS.length);
+    expect((await db.components.toArray()).filter((c) => !c.ingredients?.length)).toEqual([]);
   });
 });

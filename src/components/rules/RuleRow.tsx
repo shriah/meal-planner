@@ -79,13 +79,14 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
     >
       <div
         className={cn(
-          'flex min-h-[48px] items-center gap-4 px-4 py-3',
+          // On a phone the name takes its own line, with the controls below it.
+          'flex min-h-[48px] flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap sm:px-4',
           !rule.enabled && 'text-muted-foreground',
         )}
       >
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
           <div className="flex items-center gap-2 min-w-0">
-            <p className="text-sm font-medium truncate">{rule.name}</p>
+            <p className="text-sm font-medium sm:truncate">{rule.name}</p>
             {level && (
               <TooltipProvider>
                 <Tooltip>
@@ -97,7 +98,7 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
               </TooltipProvider>
             )}
           </div>
-          <p className="text-sm text-muted-foreground truncate">{summary}</p>
+          <p className="text-sm text-muted-foreground sm:truncate">{summary}</p>
         </div>
         {problem ? (
           <TooltipProvider>

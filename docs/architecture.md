@@ -25,7 +25,6 @@ flowchart TD
         Comps[("components")]
         Cats[("categories")]
         RulesT[("rules: { name, enabled, spec }")]
-        Active[("active_plan")]
         Saved[("saved_plans")]
         Notices[("notices")]
     end
@@ -61,7 +60,7 @@ flowchart TD
     Worker -->|compileRules| RulesMod
     Worker -->|planWeek| Planner
     Worker -->|plan + problems + skipped rules| Gen
-    Gen -->|save| Active
+    Gen -->|save| Saved
     Nav --> Saved
     Exp --> API
     RulesT -.->|v14 upgrade converts old rules, lists dropped ones| Notices
@@ -381,6 +380,23 @@ built-in's label) and a `message` that adds where; links of the form `/rules#rul
 setting goes to the dish that owns it. A rule being edited is checked against the
 library automatically once editing pauses.
 
+### Guided setup
+
+`/setup` turns a few answers into ordinary stored rules (plan: `docs/superpowers/plans/2026-12-31-mvp-setup.md`).
+
+- **Questions are data** (`src/setup/questions.ts`). A question's choices come from the library and the earlier answers; one with no choices is not
+  asked, so a deleted part, category or tag takes its question with it. An answer is a list of choice ids. The first part and the varied parts after it are the meal
+  and its sides; diet, fish and region tags are found by the group's `legacy` marker and value id (`convertedTag` in `src/db/parts.ts`).
+- **Answers to rules** (`src/setup/rules.ts`): one maker per kind of answer, each result validated by `validateDraft`. A region is a preferred weekly count
+  (`REGION_SHARE`), not a `prefer` rule, which would leave no other region.
+- **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name
+  or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
+  key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the
+  starting answer.
+- **State** is on the `app_state` row: `setup` (`pending` is written only by the seed) and `setup_answers`, the starting point of the next run. `SetupGate` sends `/` to `/setup` while
+  pending. The review plans a trial week (`trySetup`) and names what it could not keep.
+- **Checked by** `src/setup/households.test.ts`: real households over the seeded library on eight seeds, read from the dishes rather than the rules.
+
 ### Rule cleanup on delete
 
 Deleting a part, dish, category, tag group or tag value rewrites or removes the stored rules that name it, in the delete's own
@@ -528,6 +544,22 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   paired sides with the candidates and the rule that brought them (`SlotPair`, `PairedSide`; `bringsWith` returns `{ wants }`), and the plan board labels such a side "with <base>", also on a reloaded plan. The meal picker
   (`slotConflicts`) places a candidate base with its unit before counting problems. `explain_plan_slot` reports paired sides, naming the bringing rule in `pairedWith.how` ("Idiyappam comes with Kerala Stew (Veg)",
   "Sambar is served with Pongal"), and never gives a missing pairing as the reason a base is left out; the prompt tells the assistant to give only reasons a tool returned.
+
+## Shopping list
+
+`/shopping` lists what the week shown on the plan board needs (the store's `currentWeekStart`), read from
+`saved_plans`. The list is never stored: `buildShoppingList`
+(`src/services/shopping-list.ts`, pure) works it out from the plan, the dishes' `ingredients` and two tables added in Dexie v31.
+
+- `ingredients` (`key`, `name`, `group`): the shop group of an ingredient. Groups are the fixed list `SHOP_GROUPS`; an ingredient
+  without a row is under Other, and `staples` ("Usually at home") is shown apart, collapsed. Moving a line writes its row.
+- `shopping_lists` (by `week_start`): the keys ticked and the lines the person added. A tick belongs to the ingredient, so it
+  survives planning the week again.
+
+Names compare by `ingredientKey` (`src/lib/ingredients.ts`: case and spaces ignored). A skipped meal is ignored, and a dish in a
+slot's `leftovers` is not counted for that meal. A planned dish without ingredients is named, with a link to its form. The
+starting ingredients are data in `src/db/starter-ingredients.ts`, given by the seed and by the v31 upgrade through
+`withStarterIngredients`: only to a dish that has none and still has a starter dish's name.
 
 ## Snapshot, backup and restore (`src/services/snapshot.ts`)
 
