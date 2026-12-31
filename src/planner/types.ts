@@ -74,6 +74,8 @@ export interface PartSlot {
 }
 /** Meals the caller decides: skipped, or planned even where a rule skips them. A meal not named follows the rules. */
 export type MealChoices = Partial<Record<`${Day}-${Meal}`, 'skip' | 'plan'>>;
+/** Dish ids by meal: those eaten there but cooked for an earlier meal. A limit on how often a dish is made leaves them out. */
+export type LeftoverDishes = Partial<Record<`${Day}-${Meal}`, readonly number[]>>;
 /** Locked parts of one meal: a part id present is locked to exactly that list (`[]` = locked empty); absent = free. */
 export type PartPins = Readonly<Record<number, readonly number[]>>;
 export type WeekPartPins = Partial<Record<`${Day}-${Meal}`, PartPins>>;

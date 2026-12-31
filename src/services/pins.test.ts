@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanSlot, WeeklyPlan } from '@/types/plan';
-import { mealChoices, mealsAsPlanned, pinsForMeal, pinsFromLocks, settleMeal } from './pins';
+import { keptLocks, mealChoices, mealsAsPlanned, pinsAround, pinsForMeal, pinsFromLocks, settleMeal } from './pins';
 
 // Parts in meal order: the converted Base 1, Curry 2, Subzi 3 and Extras 4.
 const parts = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
@@ -171,5 +171,29 @@ describe('mealChoices and mealsAsPlanned', () => {
 
   it('checking a plan takes every meal as it is', () => {
     expect(mealsAsPlanned(week)).toEqual({ 'monday-breakfast': 'skip', 'monday-lunch': 'skip', 'monday-dinner': 'plan', 'tuesday-breakfast': 'plan' });
+  });
+});
+
+describe('leftovers', () => {
+  // Dish 2 is cooked for Monday lunch and eaten again on Tuesday dinner.
+  const again: WeeklyPlan = { slots: [plan.slots[0], { ...plan.slots[1], parts: { ...plan.slots[1].parts, 2: [2] }, leftovers: { 2: 'monday-lunch' } }] };
+
+  it('are pinned with the dish they come from, beside the locks, and are not locks themselves', () => {
+    expect(pinsFromLocks(again, { 'tuesday-dinner': [4] }, dishes, parts))
+      .toEqual({ pins: { 'monday-lunch': { 2: [2] }, 'tuesday-dinner': { 2: [2], 3: [4] } }, dropped: 0 });
+    expect(keptLocks(again, { 'tuesday-dinner': [4, 99] }, dishes, parts)).toEqual({ 'tuesday-dinner': [4] });
+  });
+
+  it('of a dish gone from the library are not pinned, and not counted as a dropped lock', () => {
+    expect(pinsFromLocks(again, {}, dishes.filter((d) => d.id !== 2), parts)).toEqual({ pins: {}, dropped: 0 });
+  });
+
+  it('stay when another first dish is picked in either meal', () => {
+    expect(pinsForMeal(again, {}, dishes, parts, 'monday-lunch', { part: 1, id: 9, replacing: 1 })['monday-lunch']).toEqual({ 1: [9], 2: [2] });
+    expect(pinsForMeal(again, {}, dishes, parts, 'tuesday-dinner', { part: 1, id: 9, replacing: 3 })['tuesday-dinner']).toEqual({ 1: [9], 2: [2] });
+  });
+
+  it('pinsAround frees only the empty parts of the meal', () => {
+    expect(pinsAround(plan, parts, 'tuesday-dinner')).toEqual({ 'monday-lunch': { 1: [1], 2: [2], 3: [], 4: [5] }, 'tuesday-dinner': { 1: [3], 3: [4] } });
   });
 });

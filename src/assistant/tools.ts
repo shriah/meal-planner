@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MEALS, type Meal } from '@/planner';
 import { bringMode, describeLink, describeWhen, offersLink, pluralNoun, readLink, describeSpec, linkSlotOf, linkWarnings, missingReferences, parseSpec, partsOfDishes, tagIdsOf, readOwned, RuleSpecSchema, singleParts, singularNoun, STRENGTH_WORDS, HAND_TEMPLATE_IDS, OWNED_ONLY_TEMPLATES, TYPE_FIELDS, validateDraft, type DishLink, type KnownIds, type LinkStrength, type RuleRecord, type RuleSpec } from '@/rules';
 import { explainPlan, mealsPlannedAgainst, missingDishIds, broughtByBase, pairedSides, slotConflicts, type PlanProblem } from '@/services/plan-generation';
+import { mealName } from '@/services/leftovers';
 import { mealDishIds, mealRows } from '@/services/meal-order';
 import { FREQUENCIES, type ComponentRecord } from '@/types/component';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
@@ -254,6 +255,12 @@ export function problemsForSlot(problems: PlanProblem[], day: DayOfWeek, meal: M
 
 const dishLabel = (id: number, data: AssistantData) => data.library.find((d) => d.id === id)?.name ?? `#${id} (deleted)`;
 
+/** A dish of a meal, with the meal it was cooked for when it is a leftover: "Sambar (left over from Tuesday lunch)". */
+function dishInMeal(id: number, slot: PlanSlot, data: AssistantData): string {
+  const from = slot.leftovers?.[id];
+  return `${dishLabel(id, data)}${from ? ` (left over from ${mealName(from)})` : ''}`;
+}
+
 /** Where `slotDishes` lists the dishes stored under a part that has been deleted since. */
 const OTHER_PARTS = '(deleted part)';
 
@@ -262,8 +269,8 @@ export function slotDishes(slot: PlanSlot | undefined, data: AssistantData): Rec
   if (!slot) return null;
   const parts = mealParts(data);
   const { rows, other } = mealRows(slot, parts);
-  const named = rows.flatMap((r) => (r.ids.length ? [[parts.find((p) => p.id === r.part)!.name, r.ids.map((id) => dishLabel(id, data))] as const] : []));
-  return Object.fromEntries([...named, ...(other.length ? [[OTHER_PARTS, other.map((id) => dishLabel(id, data))] as const] : [])]);
+  const named = rows.flatMap((r) => (r.ids.length ? [[parts.find((p) => p.id === r.part)!.name, r.ids.map((id) => dishInMeal(id, slot, data))] as const] : []));
+  return Object.fromEntries([...named, ...(other.length ? [[OTHER_PARTS, other.map((id) => dishInMeal(id, slot, data))] as const] : [])]);
 }
 
 /** What a skipped meal reads as, in place of its dishes. */
@@ -276,7 +283,7 @@ function planByDay(plan: WeeklyPlan, data: AssistantData) {
     const meals = MEALS.flatMap((meal) => {
       const s = plan.slots.find((x) => x.day === day && x.meal_slot === meal);
       if (!s) return [];
-      return [[meal, s.skipped ? SKIPPED : mealDishIds(s, parts).map((id) => dishLabel(id, data))] as const];
+      return [[meal, s.skipped ? SKIPPED : mealDishIds(s, parts).map((id) => dishInMeal(id, s, data))] as const];
     });
     return meals.length ? [{ day, ...Object.fromEntries(meals) }] : [];
   });

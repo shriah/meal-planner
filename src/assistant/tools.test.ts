@@ -1173,3 +1173,18 @@ describe('skipped meals', () => {
     expect(r).toMatchObject({ data: { status: 'active, and the current plan breaks it', brokenAt: [{ day: 'tuesday', meal: 'breakfast' }, { day: 'wednesday', meal: 'breakfast', where: 'The user chose to plan this meal' }] } });
   });
 });
+
+it('a leftover reads as one, with the meal it was cooked for, and is not reported as a repeat', async () => {
+  const library = [dish(1, 'Pulao', { part_id: 1 }), dish(2, 'Sambar', { part_id: 2 })];
+  const once = { id: 3, name: 'No repeats', enabled: true, created_at: '', spec: { template: 'no_repeat', params: { match: is('part', 2), within: 'week' } } } as RuleRecord;
+  const parts = { 1: [1], 2: [2], 3: [], 4: [] };
+  const plan: PartWeek = { slots: [
+    { day: 'tuesday', meal_slot: 'lunch', parts },
+    { day: 'tuesday', meal_slot: 'dinner', parts, leftovers: { 2: 'tuesday-lunch' } },
+  ] };
+  const ctx = ctxOf({ library, rules: [once], plan });
+  const SAMBAR = 'Sambar (left over from Tuesday lunch)';
+  expect(await runTool('get_plan', {}, ctx)).toMatchObject({ data: { days: [{ day: 'tuesday', lunch: ['Pulao', 'Sambar'], dinner: ['Pulao', SAMBAR] }] } });
+  expect(await runTool('explain_plan_slot', { day: 'tuesday', meal: 'dinner' }, ctx)).toMatchObject({ data: { dishes: { Curry: [SAMBAR] }, problems: [] } });
+  expect(await runTool('explain_rule', { id: 3 }, ctx)).toMatchObject({ ok: true, data: { status: expect.not.stringContaining('breaks') } });
+});

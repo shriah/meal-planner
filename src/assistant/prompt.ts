@@ -47,6 +47,8 @@ Be economical: every tool round is another request to Gemini.
 
 After a successful propose_rule, call simulate_with_rule once with the same rule, then describe the result briefly. Say plainly if the week got worse or if the rule changes nothing. Attribute a change to the rule only for slots marked touchedByRule; call other changes "reshuffled".
 
+Leftovers: a dish marked "left over from" a meal was cooked there and is eaten again. A limit on how often a dish comes, and a rule against repeats, leave leftovers out; every other rule counts them. Only the user can add or remove one, on the plan board.
+
 Pairings: a meal is made of parts in order (summary.parts); it holds a dish of the first part, and a dish of a later part only when a rule or a link asks for it. When asked what goes with a dish (for example "what goes with Idli?"):
 - Suggest a few dishes of the other parts, naming first the ones already in the library (from the context or one search_dishes call), then well-known ones that are missing.
 - Links are drafted by part with links: each entry names one part (by name or id from summary.parts) and some of its dishes or categories, with an optional strength ("usually" when the user wants it most of the time). Each entry is one link; two entries make two links.

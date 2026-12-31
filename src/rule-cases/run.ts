@@ -62,9 +62,9 @@ function suppressedAs(j: Justification, s: NonNullable<Justification['suppressed
   return { ...j, suppressed: { ...s, legacy: role } };
 }
 
-function planWeeks(lib: CaseLibrary, rules: RuleRecord[], pins: PlanCase['pins'], budget: CaseBudget = BUDGET, meals?: PlanCase['meals']): CaseWeeks & { issues: RuleIssue[] } {
+function planWeeks(lib: CaseLibrary, rules: RuleRecord[], pins: PlanCase['pins'], budget: CaseBudget = BUDGET, choices: Pick<PlanCase, 'meals' | 'leftovers'> = {}): CaseWeeks & { issues: RuleIssue[] } {
   const { constraints, issues } = compileRules(rules, knownIds(lib), rulePartsOf(lib));
-  const model = { library: lib.dishes, parts: lib.parts, constraints, ...(meals && { meals }) };
+  const model = { library: lib.dishes, parts: lib.parts, constraints, meals: choices.meals, leftovers: choices.leftovers };
   const results = SEEDS.map((seed) => planWeek(model, { ...budget, seed, pins }));
   return {
     parts: results.map((r) => r.slots),
@@ -80,13 +80,13 @@ export const libraryFor = (c: PlanCase): CaseLibrary =>
   c.library ?? (c.dishes?.length ? libraryOf([...TEST_LIBRARY.dishes, ...c.dishes], { categories: TEST_LIBRARY.categories }) : TEST_LIBRARY);
 
 /**
- * The case planned without what it is about (its own rules, its pins and the defaults it names), the given
- * rules and other defaults kept. A case whose expectations all still pass here proves nothing.
+ * The case planned without what it is about (its own rules, its pins and the defaults it names; for leftovers, that
+ * they are leftovers rather than their pins), the given rules and other defaults kept. A case whose expectations all still pass here proves nothing.
  */
 export function failsWithoutSubject(c: PlanCase, budget: CaseBudget = BUDGET): { fails: boolean; passing: string[] } {
   const lib = libraryFor(c);
   const given = c.given?.(lib) ?? [];
-  const weeks = planWeeks(lib, recordsOf(c, [], given, [...(c.without ?? []), ...(c.absent ?? [])]), {}, budget);
+  const weeks = planWeeks(lib, recordsOf(c, [], given, [...(c.without ?? []), ...(c.absent ?? [])]), c.leftovers ? c.pins : {}, budget);
   let base: CaseWeeks | undefined;
   const ctx = { baseline: () => (base ??= planWeeks(lib, recordsOf(c, [], given, c.absent), c.pins, budget)), unlocked: () => weeks };
   const passing = c.expect.filter((e) => e.check(weeks, ctx).pass).map((e) => e.says);
@@ -97,7 +97,7 @@ export function runPlanCase(c: PlanCase, budget: CaseBudget = BUDGET): CaseResul
   const lib = libraryFor(c);
   const own = c.rules(lib);
   const given = c.given?.(lib) ?? [];
-  const weeks = planWeeks(lib, recordsOf(c, own, given, c.absent), c.pins, budget, c.meals);
+  const weeks = planWeeks(lib, recordsOf(c, own, given, c.absent), c.pins, budget, c);
   let base: CaseWeeks | undefined;
   let unlocked: CaseWeeks | undefined;
   const ctx = {

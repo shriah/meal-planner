@@ -3,13 +3,13 @@ import { create } from 'zustand'
 import type { DayOfWeek, DishLocks, MealKey, PlanSlot, WeeklyPlan } from '@/types/plan'
 import { getISOWeekStart, addWeeks, formatWeekLabel } from '@/services/week-utils'
 import { generatePlan, loadPlanningInput } from '@/services/planning'
-import { explainPlan, pairedSides, type PlanningOutcome, type PlanProblem, type PairedSide } from '@/services/plan-generation'
-import { mealChoices, mealPins, mealsAsPlanned, pinsForMeal, pinsFromLocks, settleMeal, type MealPick } from '@/services/pins'
+import { explainPlan, pairedSides, type PlanningInput, type PlanningOutcome, type PlanProblem, type PairedSide } from '@/services/plan-generation'
+import { keptChoices, keptLocks, mealPins, mealsAsPlanned, pinsAround, pinsForMeal, pinsFromLocks, settleMeal, type MealPick } from '@/services/pins'
+import { laterMeals, leftoversOf, mealKey, settleLeftovers } from '@/services/leftovers'
 import { getWeekPlan, saveWeekPlan } from '@/services/plan-db'
 import { getParts } from '@/services/parts-db'
 import { mealDishIds } from '@/services/meal-order'
 import { singleParts, type RuleIssue } from '@/rules'
-import type { WeekPartPins } from '@/planner'
 import { mealText, type ExportPlanPayload } from '@/services/export-schema'
 
 interface PlanStore {
@@ -48,24 +48,19 @@ interface PlanStore {
   skipMeal: (key: MealKey) => Promise<void>
   /** Plans a skipped meal after all, whether it was skipped by hand or by a rule. The other meals stay as they are. */
   planMeal: (key: MealKey) => Promise<void>
+  /**
+   * Plans a dish of meal `from` again at a later meal, as a leftover. It takes its place there as a dish picked by hand does.
+   * Does nothing where `laterMeals` says it cannot go.
+   */
+  haveAgain: (from: MealKey, dishId: number, at: MealKey) => Promise<void>
+  /** Takes a leftover out of a meal, with what it brought, and plans its place again. */
+  removeLeftover: (key: MealKey, dishId: number) => Promise<void>
   regenerate: () => Promise<void>
   generateFresh: () => Promise<void>
   dismissProblems: () => void
   dismissDroppedLocks: () => void
   navigateToWeek: (weekStart: string) => Promise<void>
   exportPlan: (componentNames: Record<number, string>) => Promise<void>
-}
-
-const keyOf = (s: PlanSlot): MealKey => `${s.day}-${s.meal_slot}`
-
-/** The locks `pinsFromLocks` kept: each meal's pinned dishes. */
-function keptLocks(pins: WeekPartPins): DishLocks {
-  const out: DishLocks = {}
-  for (const [key, parts] of Object.entries(pins) as [MealKey, Record<number, readonly number[]>][]) {
-    const ids = Object.values(parts).flat()
-    if (ids.length) out[key] = ids
-  }
-  return out
 }
 
 export const usePlanStore = create<PlanStore>((set, get) => {
@@ -92,8 +87,8 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       const input = await loadPlanningInput()
       paired = pairedSides(input, plan)
       if (!get().isReadOnly) {
-        const { pins, dropped } = pinsFromLocks(plan, locks, input.library, input.parts)
-        if (dropped) kept = { locks: keptLocks(pins), dropped }
+        const { dropped } = pinsFromLocks(plan, locks, input.library, input.parts)
+        if (dropped) kept = { locks: keptLocks(plan, locks, input.library, input.parts), dropped }
       }
     } catch {
       return
@@ -110,7 +105,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
   async function replanMeal(key: MealKey, pick: MealPick) {
     const { plan, locks, currentWeekStart } = get()
     if (!plan) return
-    const i = plan.slots.findIndex(s => keyOf(s) === key)
+    const i = plan.slots.findIndex(s => mealKey(s) === key)
     // The meal as picked by hand: any later change to it (or a whole new plan) makes this re-plan stale.
     const picked = plan.slots[i]
     if (!picked) return
@@ -118,14 +113,14 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     try {
       const input = await loadPlanningInput()
       // The swap already put the pick in its part.
-      const meals = mealsAsPlanned(plan)
-      let found = await generatePlan({ meals, pins: pinsForMeal(plan, locks, input.library, input.parts, key, pick) })
+      const stored = { meals: mealsAsPlanned(plan), leftovers: leftoversOf(plan) }
+      let found = await generatePlan({ ...stored, pins: pinsForMeal(plan, locks, input.library, input.parts, key, pick) })
       if (pick.part !== input.parts[0]?.id) {
-        const meal = found.plan.slots.find(s => keyOf(s) === key)
+        const meal = found.plan.slots.find(s => mealKey(s) === key)
         const settled = meal ? settleMeal(picked, pick, meal, found.paired, singleParts(input.parts, input.rules), input.parts[0]?.id) : picked
         // The second pass holds the settled meal exactly, every part.
         const settledPlan = { slots: plan.slots.map((s, j) => (j === i ? settled : s)) }
-        found = await generatePlan({ meals, pins: { ...pinsForMeal(settledPlan, locks, input.library, input.parts, key), [key]: mealPins(settled, input.parts) } })
+        found = await generatePlan({ ...stored, pins: { ...pinsForMeal(settledPlan, locks, input.library, input.parts, key), [key]: mealPins(settled, input.parts) } })
       }
       outcome = found
     } catch {
@@ -136,18 +131,39 @@ export const usePlanStore = create<PlanStore>((set, get) => {
 
   /** Puts the meal `outcome` planned into the current plan, unless the meal is no longer `was` or the plan or week changed meanwhile. */
   function applyMeal(key: MealKey, i: number, was: PlanSlot, outcome: PlanningOutcome, weekStart: string) {
-    const planned = outcome.plan.slots.find(s => keyOf(s) === key)
+    const planned = outcome.plan.slots.find(s => mealKey(s) === key)
     const now = get()
     if (!planned || !now.plan || now.isGenerating || now.plan.slots[i] !== was || now.currentWeekStart !== weekStart) return
     const slots = [...now.plan.slots]
     slots[i] = planned
+    const plan = settleLeftovers({ slots })
     set({
-      plan: { slots },
+      plan,
       problems: outcome.problems,
       ruleIssues: outcome.ruleIssues,
       paired: [...now.paired.filter(p => `${p.day}-${p.meal}` !== key), ...outcome.paired.filter(p => `${p.day}-${p.meal}` === key)],
     })
-    saveWeekPlan(weekStart, { slots }, now.locks)
+    saveWeekPlan(weekStart, plan, now.locks)
+  }
+
+  /** Changes one meal by hand: shows and saves the plan at once, with its leftovers settled. Returns the plan. */
+  function changeMeal(changed: PlanSlot, locks: DishLocks): WeeklyPlan {
+    const key = mealKey(changed)
+    const plan = settleLeftovers({ slots: get().plan!.slots.map(s => (mealKey(s) === key ? changed : s)) })
+    set({ plan, locks, paired: get().paired.filter(p => `${p.day}-${p.meal}` !== key) })
+    saveWeekPlan(get().currentWeekStart, plan, locks)
+    return plan
+  }
+
+  /** Works out the problems and pairings of a plan changed by hand without planning a meal. */
+  async function judge(plan: WeeklyPlan): Promise<void> {
+    try {
+      const input = await loadPlanningInput()
+      const judged = { problems: explainPlan(input, plan), paired: pairedSides(input, plan) }
+      if (get().plan === plan) set(judged)
+    } catch {
+      return
+    }
   }
 
   /** The locks with one meal's locks set to `ids` (none: the meal's entry is removed). */
@@ -198,7 +214,8 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     lockDay: (day) => {
       let locks = get().locks
       for (const s of get().plan?.slots ?? []) {
-        if (s.day === day) locks = withMealLocks(locks, keyOf(s), [...new Set(mealDishIds(s, []))])
+        // A leftover stays without a lock, and has none to take off.
+        if (s.day === day) locks = withMealLocks(locks, mealKey(s), [...new Set(mealDishIds(s, []))].filter(id => s.leftovers?.[id] === undefined))
       }
       saveLocks(locks)
     },
@@ -206,64 +223,108 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     unlockDay: (day) => {
       let locks = get().locks
       for (const s of get().plan?.slots ?? []) {
-        if (s.day === day) locks = withMealLocks(locks, keyOf(s), [])
+        if (s.day === day) locks = withMealLocks(locks, mealKey(s), [])
       }
       saveLocks(locks)
     },
 
     swapDish: (key, part, dishId, replacing) => {
-      const { plan, locks, currentWeekStart } = get()
-      if (!plan) return
-      const slotIndex = plan.slots.findIndex(s => keyOf(s) === key)
-      if (slotIndex === -1) return
-      const slot = plan.slots[slotIndex]
-      if (slot.skipped) return
+      const { plan, locks } = get()
+      const slot = plan?.slots.find(s => mealKey(s) === key)
+      if (!slot || slot.skipped) return
       const held = slot.parts[part] ?? []
       const ids = replacing !== undefined && held.includes(replacing)
         ? held.map(id => (id === replacing ? dishId : id))
         : [...held, dishId]
-      const updatedSlots = [...plan.slots]
-      updatedSlots[slotIndex] = { ...slot, parts: { ...slot.parts, [part]: [...new Set(ids)] } }
-      const newPlan = { slots: updatedSlots }
       // A replaced dish is no longer in the meal, so its lock goes with it.
       const newLocks = replacing === undefined ? locks : withMealLocks(locks, key, (locks[key] ?? []).filter(id => id !== replacing))
-      set({ plan: newPlan, locks: newLocks, paired: get().paired.filter(p => `${p.day}-${p.meal}` !== key) })
-      saveWeekPlan(currentWeekStart, newPlan, newLocks)
+      changeMeal({ ...slot, parts: { ...slot.parts, [part]: [...new Set(ids)] } }, newLocks)
       void replanMeal(key, { part, id: dishId, ...(replacing !== undefined && { replacing }) })
     },
 
     skipMeal: async (key) => {
-      const { plan, locks, currentWeekStart, isReadOnly, isGenerating } = get()
-      if (!plan || isReadOnly || isGenerating) return
-      const notIt = (p: { day?: DayOfWeek; meal?: string }) => `${p.day}-${p.meal}` !== key
-      const skipped = (s: PlanSlot): PlanSlot =>
-        ({ day: s.day, meal_slot: s.meal_slot, parts: Object.fromEntries(Object.keys(s.parts).map(part => [part, []])), skipped: true })
-      const newPlan = { slots: plan.slots.map(s => (keyOf(s) === key ? skipped(s) : s)) }
-      const newLocks = withMealLocks(locks, key, [])
-      set({ plan: newPlan, locks: newLocks, paired: get().paired.filter(notIt), problems: get().problems.filter(notIt) })
-      saveWeekPlan(currentWeekStart, newPlan, newLocks)
-      try {
-        // The rest of the week may now miss something the meal gave it, or no longer hold too much.
-        const problems = explainPlan(await loadPlanningInput(), newPlan)
-        if (get().plan === newPlan) set({ problems })
-      } catch {
-        return
-      }
+      const { plan, locks, isReadOnly, isGenerating } = get()
+      const slot = plan?.slots.find(s => mealKey(s) === key)
+      if (!slot || isReadOnly || isGenerating) return
+      const { day, meal_slot, parts } = slot
+      const empty = Object.fromEntries(Object.keys(parts).map(part => [part, []]))
+      const newPlan = changeMeal({ day, meal_slot, parts: empty, skipped: true }, withMealLocks(locks, key, []))
+      set({ problems: get().problems.filter(p => `${p.day}-${p.meal}` !== key) })
+      // The rest of the week may now miss something the meal gave it, or no longer hold too much.
+      await judge(newPlan)
     },
 
     planMeal: async (key) => {
       const { plan, locks, currentWeekStart, isReadOnly, isGenerating } = get()
       if (!plan || isReadOnly || isGenerating) return
-      const i = plan.slots.findIndex(s => keyOf(s) === key)
+      const i = plan.slots.findIndex(s => mealKey(s) === key)
       const was = plan.slots[i]
       if (!was?.skipped) return
       try {
         const input = await loadPlanningInput()
         const outcome = await generatePlan({
           meals: { ...mealsAsPlanned(plan), [key]: 'plan' },
+          leftovers: leftoversOf(plan),
           pins: pinsForMeal(plan, locks, input.library, input.parts, key),
         })
         applyMeal(key, i, was, outcome, currentWeekStart)
+      } catch {
+        return
+      }
+    },
+
+    haveAgain: async (from, dishId, at) => {
+      const { plan, isReadOnly, isGenerating } = get()
+      if (!plan || isReadOnly || isGenerating) return
+      let input: PlanningInput
+      try {
+        input = await loadPlanningInput()
+      } catch {
+        return
+      }
+      const now = get()
+      if (now.plan !== plan || now.isGenerating) return
+      const source = plan.slots.find(s => mealKey(s) === from)
+      const slot = plan.slots.find(s => mealKey(s) === at)
+      const part = input.library.find(d => d.id === dishId)?.part_id
+      const { parts } = input
+      if (!source || !slot || part === undefined || !parts.some(p => p.id === part) || !mealDishIds(source, parts).includes(dishId)) return
+      const holdsOne = part === parts[0].id || singleParts(parts, input.rules).has(part)
+      const target = laterMeals(plan, now.locks, from, dishId, part, holdsOne).find(m => m.key === at)
+      if (!target || target.blocked) return
+      const leftovers = { ...slot.leftovers, [dishId]: source.leftovers?.[dishId] ?? from }
+      // Leftovers are kept without a lock.
+      const locks = withMealLocks(now.locks, at, (now.locks[at] ?? []).filter(id => id !== dishId))
+      if (target.planned) {
+        await judge(changeMeal({ ...slot, leftovers }, locks))
+        return
+      }
+      changeMeal({ ...slot, parts: { ...slot.parts, [part]: [...(holdsOne ? [] : (slot.parts[part] ?? [])), dishId] }, leftovers }, locks)
+      await replanMeal(at, { part, id: dishId, ...(target.replaces !== undefined && { replacing: target.replaces }) })
+    },
+
+    removeLeftover: async (key, dishId) => {
+      const { plan, locks, paired, currentWeekStart, isReadOnly, isGenerating } = get()
+      const slot = plan?.slots.find(s => mealKey(s) === key)
+      if (!plan || !slot || slot.leftovers?.[dishId] === undefined || isReadOnly || isGenerating) return
+      // What only the leftover brought leaves with it, unless it is locked or a leftover itself.
+      const mine = paired.filter(p => `${p.day}-${p.meal}` === key)
+      const goes = (id: number): boolean => id === dishId || (
+        !locks[key]?.includes(id) && slot.leftovers?.[id] === undefined
+        && mine.some(p => p.component === id) && mine.every(p => p.component !== id || p.by === dishId))
+      const parts = Object.fromEntries(Object.entries(slot.parts).map(([part, ids]) => [part, ids.filter(id => !goes(id))]))
+      const newPlan = changeMeal({ ...slot, parts }, locks)
+      const i = newPlan.slots.findIndex(s => mealKey(s) === key)
+      try {
+        const input = await loadPlanningInput()
+        // Without its first dish the meal is planned as after a first dish picked by hand: only its locks and leftovers stay.
+        const wasFirst = !!slot.parts[input.parts[0]?.id]?.includes(dishId)
+        const outcome = await generatePlan({
+          meals: mealsAsPlanned(newPlan),
+          leftovers: leftoversOf(newPlan),
+          pins: wasFirst ? pinsForMeal(newPlan, locks, input.library, input.parts, key) : pinsAround(newPlan, input.parts, key),
+        })
+        applyMeal(key, i, newPlan.slots[i], outcome, currentWeekStart)
       } catch {
         return
       }
@@ -274,13 +335,13 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       if (!plan) return
       set({ isGenerating: true, problemsDismissed: false })
       try {
-        // Locked dishes of the current plan are pinned: the planner keeps them and plans around them.
+        // Locked dishes and leftovers of the current plan are pinned: the planner keeps them and plans around them.
         const input = await loadPlanningInput()
-        const { pins, dropped } = pinsFromLocks(plan, locks, input.library, input.parts)
-        const outcome = await generatePlan({ pins, meals: mealChoices(plan) })
+        const { dropped } = pinsFromLocks(plan, locks, input.library, input.parts)
+        const outcome = await generatePlan(keptChoices(plan, locks, input.library, input.parts))
         // A lock changed meanwhile stays as the user left it.
         const now = get().locks
-        await applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
+        await applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(plan, locks, input.library, input.parts) : now, dropped)
       } catch {
         set({ isGenerating: false })
       }
@@ -336,7 +397,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
 
         // Each meal's dishes by name, part by part in meal order, then dishes of parts deleted since.
         const slots = plan.slots.map(s => {
-          const names = mealDishIds(s, parts).flatMap(id => componentNames[id] ?? [])
+          const names = mealDishIds(s, parts).flatMap(id => (componentNames[id] ? [`${componentNames[id]}${s.leftovers?.[id] ? ' (leftover)' : ''}`] : []))
           return {
             day: s.day,
             meal_slot: s.meal_slot,
