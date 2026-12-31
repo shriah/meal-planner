@@ -1,12 +1,12 @@
 /**
- * OWNER: fill these in before the app is opened to others. Each value in [square brackets] is a placeholder, and the
- * privacy page shows it highlighted until it is replaced.
+ * Who runs this app and where, for the privacy page. Change these when running your own copy. A value in [square brackets]
+ * is a placeholder, and the page shows it highlighted.
  */
 export const OPERATOR = {
-  name: '[your name or company]',
-  contact: '[your email address]',
-  host: '[your hosting company]',
-  databaseHost: '[your database company]',
+  name: 'Harish',
+  contact: 'shriah@gmail.com',
+  host: 'Vercel',
+  databaseHost: 'Neon',
 }
 
 export const isPlaceholder = (value: string) => /^\[.*\]$/.test(value)

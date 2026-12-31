@@ -51,8 +51,8 @@ None of this is done yet; the steps are in the README. The launch can be in two 
 
 **Stage 1: the planner alone, no domain needed** (README, "Put it online without accounts")
 
-- [ ] Fill in the name, contact and hosting company in `src/app/privacy/operator.ts` and review the privacy text. Until then the
-  public page shows highlighted placeholders.
+- [x] Name, contact and hosts are in `src/app/privacy/operator.ts`.
+- [ ] Read the privacy page once and check that it says what you want.
 - [ ] Create the Vercel project (Hobby), set `NEXT_PUBLIC_ACCOUNTS` to `off`, and deploy.
 - [ ] Try the whole flow on a real iPhone and a real Android phone. So far it was walked in Chrome, and in the engines of Safari
   (at iPhone size) and Firefox. Not seen anywhere: the real share sheet, copying to the clipboard, and adding the app to the home screen.
@@ -61,7 +61,7 @@ None of this is done yet; the steps are in the README. The launch can be in two 
 
 - [ ] Have a domain of your own, add it at Resend (Free) with its DNS records and DMARC, and make a send-only key limited to it.
   Without a domain Resend delivers only to your own address, so nobody else can make an account.
-- [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address. Fill in the database company.
+- [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address.
 - [ ] In Vercel, choose the region next to the database, set `DATABASE_URL` (pooled), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
   `RESEND_API_KEY` and `EMAIL_FROM` for Production, remove `NEXT_PUBLIC_ACCOUNTS`, and deploy again.
 - [ ] Sign up and use "Forgot password?" with addresses at two mail companies, and look whether the emails land in spam. No email was

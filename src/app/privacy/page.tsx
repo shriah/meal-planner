@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { hasAccounts } from '@/services/account-rules'
 import { OPERATOR, isPlaceholder } from './operator'
 
 export const metadata: Metadata = { title: 'Privacy' }
@@ -12,7 +13,7 @@ function Operator({ field }: { field: keyof typeof OPERATOR }) {
 }
 
 /** One entry a topic. Each says only what the app does today; a feature that stores or sends something new adds its own. */
-const SECTIONS: { title: string; body: React.ReactNode }[] = [
+const sections = (): { title: string; body: React.ReactNode; onlyWithAccounts?: true }[] => [
   {
     title: 'What is kept in your browser',
     body: (
@@ -22,7 +23,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
           in this browser, on this device. So are the app’s notices and the assistant’s on or off setting and Gemini key, if you use it. The key is stored as plain text.
         </p>
         <p>
-          Without an account we do not have a copy. Clearing this site’s data in your browser’s settings then deletes all of
+          {hasAccounts() ? 'Without an account we' : 'We'} do not have a copy. Clearing this site’s data in your browser’s settings then deletes all of
           it, and we cannot bring it back. Anyone who uses this browser can see it.
         </p>
       </>
@@ -30,6 +31,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'If you make an account',
+    onlyWithAccounts: true,
     body: (
       <>
         <p>
@@ -58,6 +60,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'If you share a link',
+    onlyWithAccounts: true,
     body: (
       <p>
         A share link shows the day, meal and dish names of this week and the next to anyone who has the address. It does not show
@@ -107,14 +110,14 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
       <>
         <p>
           Like any website, our server receives your network address when your browser asks it for something. The app holds
-          the address in memory for about a minute when you use an export, an error report, your account or a share link, to stop one
-          visitor making too many requests. When someone signs up, signs in, asks for or sets a password or deletes an account, it is also
+          the address in memory for about a minute when you use an export{hasAccounts() ? ', an error report, your account or a share link' : ' or an error report'}, to stop one
+          visitor making too many requests. {hasAccounts() && <>When someone signs up, signs in, asks for or sets a password or deletes an account, it is also
           stored with a count of the tries, to stop password guessing. Such an entry is
           deleted a day or more later, as other people sign in, and is not linked to an account. Tries to sign in, and emails asked for, are also counted for
-          the address they name, kept in a scrambled form for about as long. <Operator field="host" />, which runs the server, may keep its own logs of visits.
+          the address they name, kept in a scrambled form for about as long. </>}<Operator field="host" />, which runs the server, may keep its own logs of visits.
         </p>
-        <p>There are no ads and no visitor tracking. There are two cookies, set only if you sign in or set a password. One keeps you signed in. The other stays
-          for a year and says that this browser has signed in to your account before, so that someone guessing at your password cannot keep you out.</p>
+        <p>There are no ads and no visitor tracking. {hasAccounts() ? <>There are two cookies, set only if you sign in or set a password. One keeps you signed in. The other stays
+          for a year and says that this browser has signed in to your account before, so that someone guessing at your password cannot keep you out.</> : 'There are no cookies.'}</p>
       </>
     ),
   },
@@ -135,7 +138,7 @@ export default function PrivacyPage() {
         <h1 className="text-[28px] font-semibold font-heading">Privacy</h1>
         <p className="text-sm text-muted-foreground">Last changed {LAST_CHANGED}</p>
       </header>
-      {SECTIONS.map(({ title, body }) => (
+      {sections().filter(({ onlyWithAccounts }) => !onlyWithAccounts || hasAccounts()).map(({ title, body }) => (
         <section key={title} className="space-y-2">
           <h2 className="text-lg font-semibold">{title}</h2>
           <div className="space-y-2 text-sm">{body}</div>

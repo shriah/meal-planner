@@ -118,7 +118,7 @@ Resend keeps each email for 30 days, where you can see whether it was delivered.
 
 ## Before opening it to others
 
-- Fill in the operator's name, contact and hosts in `src/app/privacy/operator.ts`. They show as highlighted placeholders until then.
+- If you run your own copy, put your name, contact and hosts in `src/app/privacy/operator.ts`.
 - Run it over HTTPS behind one proxy that sets `x-forwarded-for`, as hosting platforms do. The rate limits read
   the caller's address from it. Those on signing in are counted in the database; the others count per server instance, so use your
   host's own limits as well.
