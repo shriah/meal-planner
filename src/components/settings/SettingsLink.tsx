@@ -4,13 +4,16 @@ import Link from 'next/link'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Settings } from 'lucide-react'
 import { db } from '@/db/client'
+import { useStoredValue } from '@/lib/stored-value'
 import { useLastBackup } from '@/services/backup'
+import { SYNC_ACCOUNT } from '@/services/sync-account'
 
-/** The way to the settings page, with a dot while there is a planned week and no backup was ever made. */
+/** The way to the settings page, with a dot while a planned week is kept in this browser and nowhere else. */
 export function SettingsLink() {
   const lastBackup = useLastBackup()
   const weeks = useLiveQuery(() => db.saved_plans.count(), [], 0)
-  const remind = lastBackup === null && weeks > 0
+  const signedIn = useStoredValue(SYNC_ACCOUNT) !== null
+  const remind = lastBackup === null && !signedIn && weeks > 0
   const label = remind ? 'Settings (no backup yet)' : 'Settings'
 
   return (

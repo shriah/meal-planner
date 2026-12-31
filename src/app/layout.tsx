@@ -1,11 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import Link from "next/link";
 import { Geist, Geist_Mono, Outfit, Noto_Sans } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
-import { DatabaseGate } from "@/components/DatabaseGate";
-import { AppNav } from "@/components/plan/AppNav";
-import { ReloadAfterRestore } from "@/components/settings/ReloadAfterRestore";
+import { AppFrame } from "@/components/AppFrame";
 import { Toaster } from "sonner";
 
 const notoSansHeading = Noto_Sans({subsets:['latin'],variable:'--font-heading'});
@@ -42,17 +39,7 @@ export default function RootLayout({
       className={cn("h-full", "antialiased", geistSans.variable, geistMono.variable, "font-sans", outfit.variable, notoSansHeading.variable)}
     >
       <body className="min-h-full flex flex-col">
-        <DatabaseGate>
-          <AppNav />
-          <main className="flex-1">
-            {children}
-          </main>
-        </DatabaseGate>
-        <ReloadAfterRestore />
-        <footer className="mt-auto border-t px-4 py-4 text-xs text-muted-foreground flex gap-4 sm:px-8">
-          <Link href="/settings" className="hover:text-foreground">Settings</Link>
-          <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
-        </footer>
+        <AppFrame>{children}</AppFrame>
         <Toaster />
       </body>
     </html>

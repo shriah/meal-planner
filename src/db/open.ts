@@ -1,5 +1,7 @@
 import { db } from '@/db/client'
+import { isInitialised } from '@/db/app-state'
 import { runSeed } from '@/db/seed'
+import { rememberStartingLibrary } from '@/services/starting-library'
 
 /** Why the database cannot be used, as far as the person can do something about it. */
 export type DatabaseProblem = 'unavailable' | 'full' | 'blocked' | 'outdated' | 'unknown'
@@ -35,7 +37,9 @@ export async function openDatabase(): Promise<void> {
     db.close()
     throw new NewerDatabaseError('The stored database is newer than this page.')
   }
+  const isNew = !(await isInitialised())
   await runSeed()
+  if (isNew) await rememberStartingLibrary()
 }
 
 /**

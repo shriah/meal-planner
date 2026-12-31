@@ -83,7 +83,7 @@ function Steps({ lookup, state }: { lookup: LibraryLookup; state: SetupState }) 
       </div>
 
       <h1 ref={heading} tabIndex={-1} className="mt-6 text-xl font-semibold font-heading outline-none">{current ? current.step.title : 'Here is what will be set up'}</h1>
-      {firstRun && index === 0 && <p className="mt-2 text-sm text-muted-foreground">A few questions, and your first week is planned. You can change everything later.</p>}
+      {firstRun && index === 0 && <p className="mt-2 text-sm text-muted-foreground">A few questions, and your first week is planned. You can change everything later. Already have an account? <Link href="/settings" className="underline underline-offset-4">Sign in</Link> to use its planner here.</p>}
       {note && <p className="mt-2 text-sm text-muted-foreground">{note}</p>}
 
       <div className="mt-6 space-y-6 pb-28">

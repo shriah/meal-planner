@@ -18,7 +18,8 @@ const contentSecurityPolicy = Object.entries({
 }).map(([directive, sources]) => `${directive} ${sources}`).join("; ");
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@resvg/resvg-js"],
+  // PGlite is only used in development, as the accounts' database.
+  serverExternalPackages: ["@resvg/resvg-js", "@electric-sql/pglite"],
   poweredByHeader: false,
   experimental: {
     agentUpgrade: "security",
@@ -33,6 +34,14 @@ const nextConfig: NextConfig = {
         { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         // Browsers ignore it over plain http, so it does not affect local use.
         { key: "Strict-Transport-Security", value: "max-age=31536000" },
+      ],
+    },
+    // Whoever has the address of a shared plan can read it, so it is kept out of search engines and other sites' logs.
+    {
+      source: "/share/:path*",
+      headers: [
+        { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+        { key: "Referrer-Policy", value: "no-referrer" },
       ],
     },
   ],

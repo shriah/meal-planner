@@ -5,19 +5,24 @@ const CHANNEL = 'food-planner.restored'
 /** Set for the tab that restored, so it can say so after its reload. */
 const JUST_RESTORED_KEY = 'food-planner.just-restored'
 
-/** Reloads every open tab of the app, this one included. Call it once a restore has succeeded. */
-export function announceRestored(): void {
+/** Reloads every open tab of the app, this one included. Call it once everything stored was replaced. */
+export function reloadAllTabs(): void {
   if (typeof BroadcastChannel !== 'undefined') {
     const channel = new BroadcastChannel(CHANNEL)
     channel.postMessage(null)
     channel.close()
   }
+  window.location.reload()
+}
+
+/** `reloadAllTabs` after a restore the person asked for, which this tab confirms after its reload. */
+export function announceRestored(): void {
   try {
     sessionStorage.setItem(JUST_RESTORED_KEY, '1')
   } catch {
     // storage blocked: the page reloads without the message
   }
-  window.location.reload()
+  reloadAllTabs()
 }
 
 /** Runs `onRestored` when another tab has restored a snapshot. Returns the function that stops listening. */

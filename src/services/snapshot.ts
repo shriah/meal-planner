@@ -3,47 +3,13 @@ import { z } from 'zod';
 import { db } from '@/db/client';
 import { ROW_SCHEMAS } from '@/db/row-schemas';
 import type { VersionedDexie } from '@/db/versioned-dexie';
+import { checkEnvelope, FORMAT, FORMAT_VERSION, RowSchema, SnapshotError, type Snapshot } from './snapshot-format';
 
-// A snapshot is everything the app stores, as one plain JSON value: every table of the Dexie schema with its rows, read at
-// one moment. It knows nothing of files or the interface, so a backup file and a server can hold the same thing. Only
-// IndexedDB is read: `localStorage` (the Gemini key) is never in it.
+// Taking and restoring a snapshot in this browser's database. What a snapshot is: `snapshot-format.ts`.
 
-const FORMAT = 'food-planner-snapshot';
-/** The shape of the envelope below. Raise it only when that shape changes; table changes raise the database version. */
-const FORMAT_VERSION = 1;
-/** A library with ten years of plans is under 5 MB. */
-export const MAX_SNAPSHOT_BYTES = 20 * 1024 * 1024;
+export { MAX_SNAPSHOT_BYTES, parseSnapshot, SnapshotError, summariseSnapshot, type Snapshot } from './snapshot-format';
 
-const RowSchema = z.record(z.string(), z.unknown());
-const HeaderSchema = z.looseObject({ format: z.literal(FORMAT), formatVersion: z.int().positive() });
-const SnapshotSchema = z.strictObject({
-  format: z.literal(FORMAT),
-  formatVersion: z.literal(FORMAT_VERSION),
-  /** The Dexie version the rows are stored at. */
-  databaseVersion: z.int().positive(),
-  createdAt: z.iso.datetime(),
-  /** Table name to its rows, each holding its own primary key. */
-  tables: z.record(z.string(), z.array(RowSchema)),
-});
-export type Snapshot = z.infer<typeof SnapshotSchema>;
 type Tables = Snapshot['tables'];
-
-const MESSAGES = {
-  'not-a-snapshot': 'This is not a Food Planner backup.',
-  damaged: 'This backup is damaged and cannot be used.',
-  newer: 'This backup was made by a newer version of the app. Reload the app and try again.',
-  'too-large': 'This file is too large to be a Food Planner backup.',
-  'app-outdated': 'The app was updated since this page was opened. Reload the page and try again.',
-  'no-room': 'There is not enough storage space in this browser.',
-} as const;
-
-/** Why a snapshot was refused; the message is written for the person using the app. */
-export class SnapshotError extends Error {
-  constructor(readonly reason: keyof typeof MESSAGES, options?: ErrorOptions) {
-    super(MESSAGES[reason], options);
-    this.name = 'SnapshotError';
-  }
-}
 
 /** Reads every table in one transaction. */
 export async function takeSnapshot(from: VersionedDexie = db): Promise<Snapshot> {
@@ -55,27 +21,6 @@ export async function takeSnapshot(from: VersionedDexie = db): Promise<Snapshot>
     createdAt: new Date().toISOString(),
     tables: await readTables(from),
   };
-}
-
-/** The snapshot in a text, checked as far as its text goes. `checkSnapshot` checks what it holds. */
-export function parseSnapshot(text: string): Snapshot {
-  if (text.length > MAX_SNAPSHOT_BYTES) throw new SnapshotError('too-large');
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch (cause) {
-    throw new SnapshotError(text.includes(`"${FORMAT}"`) ? 'damaged' : 'not-a-snapshot', { cause });
-  }
-  return checkEnvelope(value);
-}
-
-function checkEnvelope(value: unknown): Snapshot {
-  const header = HeaderSchema.safeParse(value);
-  if (!header.success) throw new SnapshotError('not-a-snapshot', { cause: header.error });
-  if (header.data.formatVersion > FORMAT_VERSION) throw new SnapshotError('newer');
-  const snapshot = SnapshotSchema.safeParse(value);
-  if (!snapshot.success) throw new SnapshotError('damaged', { cause: snapshot.error });
-  return snapshot.data;
 }
 
 /**
@@ -114,26 +59,25 @@ export async function checkSnapshot(value: unknown, target: VersionedDexie = db)
 
 /**
  * Replaces everything stored with a snapshot, in one transaction: it fully succeeds or changes nothing. The snapshot is
- * checked first, so any value may be passed. Open tabs still hold the old data: see `announceRestored`.
+ * checked first, so any value may be passed. With `replacing`, nothing is changed unless those are still the rows stored,
+ * and the answer is false when they are not. Open tabs still hold the old data: see `announceRestored`.
  */
-export async function restoreSnapshot(value: unknown, into: VersionedDexie = db): Promise<void> {
+export async function restoreSnapshot(value: unknown, into: VersionedDexie = db, replacing?: Tables): Promise<boolean> {
   await openCurrent(into);
   const { tables } = await checkSnapshot(value, into);
   try {
-    await writeTables(into, tables);
+    return await into.transaction('rw', into.tables, async () => {
+      if (replacing && !sameTables(await readTables(into), replacing)) return false;
+      await writeTables(into, tables);
+      return true;
+    });
   } catch (error) {
     throw isOutOfRoom(error) ? new SnapshotError('no-room', { cause: error }) : error;
   }
 }
 
-/** What a snapshot holds, in the words of the app. A dish's own rules are not counted, as the Rules page does not list them. */
-export function summariseSnapshot({ tables }: Snapshot): { dishes: number; rules: number; weeks: number } {
-  return {
-    dishes: tables.components?.length ?? 0,
-    rules: tables.rules?.filter((r) => r.owner_component_id === undefined).length ?? 0,
-    weeks: tables.saved_plans?.length ?? 0,
-  };
-}
+/** Whether two sets of tables hold the same rows. */
+export const sameTables = (a: Tables, b: Tables): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Opens the database, refusing one that a newer version of the app has already upgraded: this code does not know its tables. */
 async function openCurrent(database: VersionedDexie): Promise<void> {

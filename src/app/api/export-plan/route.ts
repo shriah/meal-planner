@@ -1,3 +1,4 @@
+import { logFailure } from '@/server/log'
 import { Resvg } from '@resvg/resvg-js'
 import satori from 'satori'
 import { readFileSync } from 'fs'
@@ -33,9 +34,7 @@ export async function POST(request: Request) {
     })
   } catch (err) {
     if (err instanceof RequestRefused) return refusalResponse(err)
-    // Not the message: a drawing error can quote the text it was drawing.
-    const where = err instanceof Error ? err.stack?.split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 5).join('\n') : undefined
-    console.error('Export failed:', err instanceof Error ? err.name : typeof err, where)
+    logFailure('Export failed', err)
     return Response.json({ error: 'The image could not be made. Try again.' }, { status: 500 })
   }
 }

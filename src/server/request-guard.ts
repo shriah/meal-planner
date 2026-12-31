@@ -25,7 +25,7 @@ export function refusalResponse(refused: RequestRefused): Response {
  * The address the nearest proxy saw: the last one in `x-forwarded-for`, since a caller can write the ones before it.
  * Next's own server fills the header in when no proxy did, but then a caller can also send its own.
  */
-function clientAddress(request: Request): string {
+export function clientAddress(request: { headers: Headers }): string {
   return request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown'
 }
 
@@ -38,7 +38,7 @@ function clientAddress(request: Request): string {
 export function createRateLimit({ perClient, perInstance }: { perClient: number; perInstance: number }) {
   const clients = new RateLimiterMemory({ points: perClient, duration: 60 })
   const instance = new RateLimiterMemory({ points: perInstance, duration: 60 })
-  return async (request: Request): Promise<void> => {
+  return async (request: { headers: Headers }): Promise<void> => {
     try {
       // The client first: one that is over its own limit must not use up everybody's.
       await clients.consume(clientAddress(request))
@@ -50,7 +50,7 @@ export function createRateLimit({ perClient, perInstance }: { perClient: number;
   }
 }
 
-async function readText(request: Request, maxBytes: number): Promise<string> {
+export async function readText(request: Request, maxBytes: number): Promise<string> {
   const tooBig = () => new RequestRefused(413, 'That request is too big.')
   // The stated length only saves reading; it can be missing or wrong, so the bytes are counted as they arrive.
   if (Number(request.headers.get('content-length')) > maxBytes) throw tooBig()
