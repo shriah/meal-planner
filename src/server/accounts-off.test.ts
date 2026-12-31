@@ -25,6 +25,13 @@ it('starts without any settings only when accounts are switched off', async () =
   expect(exit).not.toHaveBeenCalled()
 })
 
+it.each(['', 'Off', 'OFF', 'off ', 'false', '0', 'on'])('needs the settings when the switch says "%s"', async (value) => {
+  vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.stubEnv('NEXT_PUBLIC_ACCOUNTS', value)
+  await expect(prepareServer()).rejects.toThrow('exit')
+})
+
 it('has no account routes when accounts are switched off', async () => {
   vi.stubEnv('NEXT_PUBLIC_ACCOUNTS', 'off')
   const signUp = new Request('https://planner.example.com/api/auth/sign-up/email', { method: 'POST', body: '{}' })
