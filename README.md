@@ -79,7 +79,9 @@ non-commercial use.
 2. **Tables.** On your machine, in this folder: `DATABASE_URL="<direct address>" npm run db:migrate`.
 3. **App.** In Vercel, import the repository. The framework is found by itself; keep the build settings. Do not deploy yet, or let
    the first deployment go without settings and redeploy after step 6.
-4. **Region.** In the project's Settings, Functions, choose the region nearest to the database.
+4. **Region.** In the project's Settings, Functions, choose the region of the database: Singapore (`sin1`) for a Neon project in
+   `aws-ap-southeast-1`. It matters more than anything else for speed: signing in makes 7 queries one after another and setting a
+   password 20, each about 1 ms in the database but 50 to 100 ms away from it.
 5. **Email.** Do the steps under "Email: Resend" below. With accounts on, the server does not start without its two settings.
 6. **Settings.** In Settings, Environment Variables, add for Production: `DATABASE_URL` (the pooled address), `BETTER_AUTH_SECRET`,
    `RESEND_API_KEY`, `EMAIL_FROM` and `BETTER_AUTH_URL` (the project's address, or your own domain once it is connected; the links in
@@ -93,6 +95,13 @@ routes do not work; give them a database of their own if you need them, never th
 
 Neon's free database sleeps after a few idle minutes, so the first request after a pause is slower. The app waits, tries again, and
 keeps working on the browser's copy meanwhile.
+
+### Working on a copy of the database
+
+Development needs no Neon: without `DATABASE_URL` it runs its own Postgres. To try something on the real thing, use a branch other
+than the production one. `neon link` ties this folder to the project, then `neon deploy --branch development` writes that branch's
+`DATABASE_URL` to `.env.local`, which Git ignores. `neon.ts` holds the settings of new branches. Never pull the production branch:
+the app on your machine would then change real accounts.
 
 ## Email: Resend
 
