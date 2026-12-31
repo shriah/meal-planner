@@ -1,7 +1,7 @@
 import { isInitialised, markInitialised } from '@/db/app-state';
 import { db, type RuleRecord } from '@/db/client';
 import { is, type Matcher, type Meal } from '@/planner';
-import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/rules';
+import { capRules, dayRule, defaultRules, exclusionRule, linkRule, pairingRule } from '@/rules';
 import { mealSetupKey } from '@/setup/keys';
 import type { OldDish } from '@/db/old-dish';
 import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, storedDish } from '@/db/parts';
@@ -58,6 +58,7 @@ async function seed(data: SeedData): Promise<void> {
     materializePooriSeed,
     materializeSeedComponents,
     resolveSeededCurryCompatibilityIds,
+    seededComesWith,
     seededDays,
   } = data;
   const parts = starting.parts;
@@ -106,15 +107,22 @@ async function seed(data: SeedData): Promise<void> {
     onlyAt('Poori: breakfast only', is('id', pooriId), ['breakfast']),
   ]);
 
-  // Curated curry pairings and the days a dish suits, owned by each dish so they are edited from its form.
+  // Curated curry pairings, the extras a dish comes with and the days it suits, owned by each dish so they are edited from its form.
   // A curated empty pairing means the curry is never planned automatically.
   const seeded = [{ id: pooriId, c: pooriRecord }, ...rest.map((c, i) => ({ id: restIds[i], c }))];
   const owned = seeded.flatMap(({ id, c }) => {
     const dish = { id, name: c.name };
     const bases = c.componentType === 'curry' ? resolveSeededCurryCompatibilityIds(c.name, categoryLookup) : undefined;
     const days = seededDays(c.name);
+    const extras = c.componentType === 'base' ? seededComesWith(c.name) : undefined;
+    // Sambar and Rasam are both a curry and an extra: a meal holds one or the other.
+    const twins = c.componentType === 'extra' ? seeded.filter((s) => s.c.componentType === 'curry' && s.c.name === c.name).map((s) => s.id) : [];
+    const brought = seeded.filter((s) => s.c.componentType === 'extra' && extras?.includes(s.c.name)).map((s) => s.id);
     return [
       ...(bases ? [bases.length ? pairingRule(dish, bases, storedParts) : exclusionRule(dish)] : []),
+      // Usually, so a household that never wants any of them does not get a week with a broken rule.
+      ...(brought.length ? [linkRule(dish, { mode: 'comes', target: { part: parts.extra, kind: 'dish' }, values: brought, strength: 'usually' }, storedParts)] : []),
+      ...(twins.length ? [linkRule(dish, { mode: 'never', target: { part: parts.curry, kind: 'dish' }, values: twins }, storedParts)] : []),
       ...(days ? [dayRule(dish, days)] : []),
     ];
   });

@@ -200,8 +200,14 @@ describe('loadPlanningInput parts', () => {
 });
 
 describe('sides', () => {
-  it('leaves curries, subzis and extras out unless a rule asks for them', async () => {
+  /** The starting library without its own links, such as Idli and its chutneys. */
+  const seedWithoutLinks = async () => {
     await runSeed();
+    await db.rules.filter((r) => r.spec.template === 'comes_with').delete();
+  };
+
+  it('leaves curries, subzis and extras out unless a rule asks for them', async () => {
+    await seedWithoutLinks();
     const P = await partIds();
     for (const seed of [1, 2]) {
       const { plan } = await generatePlan({ seed });
@@ -210,7 +216,7 @@ describe('sides', () => {
   });
 
   it('adds the sides a rule asks for, and only those', async () => {
-    await runSeed();
+    await seedWithoutLinks();
     const library = await db.components.toArray();
     const dosa = library.find((c) => c.name === 'Dosa')!;
     const sambar = library.find((c) => c.name === 'Sambar')!;

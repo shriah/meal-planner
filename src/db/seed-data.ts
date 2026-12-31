@@ -59,6 +59,14 @@ export function resolveSeededCurryCompatibilityIds(
   return curatedBaseTypes.map((baseType) => categoryLookup.base[baseType]);
 }
 
+/** Tiffin nobody eats plain, and the extras it comes with: one of them is planned with it. */
+const COMES_WITH_BY_SEED_NAME: Record<string, string[]> = Object.fromEntries(
+  ['Idli', 'Dosa', 'Masala Dosa', 'Uttapam', 'Pongal'].map((name) => [name, ['Coconut Chutney', 'Tomato Chutney', 'Sambar']]),
+);
+
+/** The names of the extras a seeded dish comes with, any one of them. */
+export const seededComesWith = (name: string): string[] | undefined => COMES_WITH_BY_SEED_NAME[name];
+
 // ─── Occasion days ────────────────────────────────────────────────────────────
 
 // Seed dishes are written with calendar tags (`everyday`, `weekday`, `weekend`); the app keeps only
