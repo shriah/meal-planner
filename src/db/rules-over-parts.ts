@@ -21,8 +21,7 @@ export interface ConvertRulesContext {
   partOf: ReadonlyMap<number, number>;
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any
-type Params = Record<string, any>;
+type Params = Record<string, unknown>;
 
 /** What a no-repeat without `roles` counted. */
 const REPEAT_TYPES: ComponentType[] = ['base', 'curry', 'subzi'];
