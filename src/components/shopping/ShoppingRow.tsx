@@ -22,8 +22,8 @@ export function ShoppingRow({ item, weekStart }: { item: ShoppingItem; weekStart
           checked={item.ticked}
           onCheckedChange={(checked) => void setTicked(weekStart, item.key, checked === true)}
         />
-        <span className={cn('min-w-0', item.ticked && 'text-muted-foreground line-through')}>
-          <span className="block text-sm">{item.name}</span>
+        <span className="min-w-0">
+          <span className={cn('block text-sm', item.ticked && 'text-muted-foreground line-through')}>{item.name}</span>
           {item.dishes.length > 0 && <span className="block text-xs text-muted-foreground">for {item.dishes.join(', ')}</span>}
         </span>
       </label>
