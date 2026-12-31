@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Food Planner
 
-## Getting Started
+Plans a week of Indian meals for a household: breakfast, lunch and dinner for seven days, from your own dishes and your
+own rules.
 
-First, run the development server:
+- **Library.** Dishes grouped into parts (Base, Curry, Subzi and Extras to start with), with categories and tags. A dish can say
+  what it is served with or comes with.
+- **Rules.** Plain statements such as "Rice-based: lunch only" or "at most one Curry per meal", from Always down to Sometimes.
+- **Plan.** A week that follows the rules as well as it can and says where it could not. Lock what you like, swap a dish, plan the rest again.
+- **Export.** The week as an image to share.
+- **Rules assistant (optional).** A chat that explains your plan and drafts rules. Off until you switch it on in Settings, and
+  it needs your own Gemini key.
+
+Everything is stored in your browser. The server draws the exported image and logs error reports; it stores no
+plans. The Privacy page (`/privacy`) says exactly what leaves the browser.
+
+## Run it
+
+Needs a current Node.js LTS release.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev      # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+For production: `npm run build`, then `npm start`. The build downloads its fonts from Google Fonts, so it needs a network connection.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Check it
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+npm test                  # all tests
+npx vitest run src/path/file.test.ts
+npx tsc --noEmit          # types
+npm run lint
+npm run rule-cases        # the planner's rule cases; writes rule-cases-report.html
+```
 
-## Learn More
+## Environment variables
 
-To learn more about Next.js, take a look at the following resources:
+None are needed to run the app. For tests only:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Variable | Effect |
+|---|---|
+| `RULE_CASES_REPORT=1` | Writes the rule case report (set by `npm run rule-cases`). |
+| `MEASURE_BUDGET=1` | Also runs the slow search budget measurement. |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The Gemini key is not one of them: each person enters their own in the app, and it stays in their browser.
 
-## Deploy on Vercel
+## Before opening it to others
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- Fill in the operator's name, contact and host in `src/app/privacy/operator.ts`. They show as highlighted placeholders until then.
+- Run it over HTTPS behind one proxy that sets `x-forwarded-for`, as hosting platforms do. The rate limits on the two API
+  routes read the caller's address from it, and count per server instance; use your host's own limits as well.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Where things are
+
+`src/planner` plans, `src/rules` defines the rules, `src/db` stores, `src/app` and `src/components` show. Start with
+[docs/architecture.md](docs/architecture.md); working conventions are in [CLAUDE.md](CLAUDE.md).

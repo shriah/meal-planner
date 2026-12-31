@@ -3,7 +3,7 @@
 ## What this is
 
 A personal weekly Indian meal planner. Local-first: all data lives in the browser (Dexie / IndexedDB); the only server
-route is `src/app/api/export-plan`. Read `docs/architecture.md` before changing the planner, rules or the database.
+routes are `src/app/api/export-plan` and `src/app/api/client-errors`, both behind `src/server/request-guard.ts`. Read `docs/architecture.md` before changing the planner, rules or the database.
 
 - `src/planner` — constraint planner: rules score a whole week, a seeded search (`rng.ts`) looks for the best plan.
   Score is lexicographic: any hard violation outweighs every soft cost.

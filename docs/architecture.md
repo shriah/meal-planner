@@ -67,6 +67,24 @@ flowchart TD
     RulesT -.->|v14 upgrade converts old rules, lists dropped ones| Notices
 ```
 
+## Server routes, errors and headers
+
+- **`src/server/request-guard.ts`** is what every public POST route goes through: JSON only, a body limit counted as it is read, a
+  Zod schema, and a rate limit per client and per server instance. The limit is in memory: a restart forgets it and each
+  instance counts on its own, so it stops accidents and simple abuse only. It trusts the last `x-forwarded-for` address,
+  which is right behind exactly one proxy.
+- **Image export.** `src/services/export-schema.ts` is shared by the plan store and the route. Satori measures the height.
+- **`DatabaseGate`** (`src/components`, over `src/db/open.ts`) opens and seeds the database before anything reads it, and names the
+  problem when it cannot: storage unavailable or full, an older tab blocking an upgrade, or a newer version in another tab
+  (this tab then closes its connection, so old code never writes to a newer database). Pages listed in
+  `PAGES_WITHOUT_DATABASE` show without it.
+- **Error reports.** `error.tsx`, `global-error.tsx`, the gate and `src/instrumentation-client.ts` call `reportError`, which posts to
+  `/api/client-errors`; that writes one line to the server log. A report (`src/lib/error-report.ts`) has the kind of error and
+  positions in our script files, never the message or the page address, since those can hold personal data.
+- **Security headers** are in `next.config.ts`. A new outside address called from the browser must be added to `connect-src`.
+  `runPlanning` falls back to the main thread when the worker is blocked, so check that the worker itself still runs after a policy change.
+- **`/privacy`** says what is stored and what leaves the browser. Change it with any feature that stores or sends something new.
+
 ## Rules model (`src/rules`)
 
 A stored rule is `{ name, enabled, spec: { template, params } }`. Each template (never include, only
@@ -528,12 +546,13 @@ expectations checked over 8 planned weeks (seeds 1–8). Groups: Pairings, Days 
 
 ## Rules assistant (`src/assistant`)
 
-An optional chat panel on the Rules page ("Ask assistant"). It answers questions about rules and the
+An optional chat panel opened from the nav ("Ask assistant"), off until it is switched on in `/settings`. It answers questions about rules and the
 current plan, and drafts rules and dishes from plain words. It runs entirely in the browser and calls
 Gemini directly with the user's own key; there is no server route.
 
 - `limits.ts`: caps (input length, tool calls, output tokens, history turns, list size) and a client-side rate limiter.
 - `key-store.ts`: the Gemini key in `localStorage`, tolerant of blocked storage.
+- `setting.ts`: whether the assistant is on, in `localStorage`. With no choice stored it is on only when a key is stored.
 - `gemini.ts`: streaming `fetch` client (no SDK), the key sent in a header, and the `GEMINI_MODEL` constant.
 - `retrieve.ts`: step 1, a local no-LLM slice of the library and rules relevant to the message.
 - `prompt.ts`: constant system prompt, the `<data>` wrapper for untrusted text, and a cheap off-topic shortcut.
