@@ -7,7 +7,7 @@ import { VersionedDexie } from '@/db/versioned-dexie';
 import { parseSpec } from '@/rules';
 import { addOwnLine, getShoppingList, setIngredientGroup, setTicked } from './shopping-db';
 import { ALL_DAYS, type WeeklyPlan } from '@/types/plan';
-import { getActivePlan, getWeekPlan, saveWeekPlan } from './plan-db';
+import { getWeekPlan, saveWeekPlan } from './plan-db';
 import { checkSnapshot, MAX_SNAPSHOT_BYTES, parseSnapshot, restoreSnapshot, summariseSnapshot, takeSnapshot, type Snapshot } from './snapshot';
 import { getISOWeekStart } from './week-utils';
 
@@ -62,7 +62,7 @@ describe('snapshot', () => {
     await restoreSnapshot(snapshot);
 
     expect(await contents()).toEqual(snapshot.tables);
-    expect((await getActivePlan())?.plan.slots).toHaveLength(21);
+    expect((await getWeekPlan('2026-01-05'))?.slots.slots).toHaveLength(21);
     expect((await getWeekPlan('2026-01-05'))?.locks['monday-lunch']).toHaveLength(1);
     // The library counts as started, so the next open does not seed it again.
     await runSeed();

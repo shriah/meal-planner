@@ -1,13 +1,11 @@
 import { db } from '@/db/client';
 import { ingredientKey } from '@/lib/ingredients';
-import { getActivePlan, getWeekPlan } from '@/services/plan-db';
-import { getISOWeekStart } from '@/services/week-utils';
+import { getWeekPlan } from '@/services/plan-db';
 import type { IngredientRecord, ShopGroupId, ShoppingListRecord } from '@/types/ingredient';
 import type { WeeklyPlan } from '@/types/plan';
 
-/** The plan the board shows for a week: the active plan for this week, the saved one for any other. */
+/** The plan of a week. */
 export async function getShownPlan(weekStart: string): Promise<WeeklyPlan | undefined> {
-  if (weekStart === getISOWeekStart(new Date())) return (await getActivePlan())?.plan;
   return (await getWeekPlan(weekStart))?.slots;
 }
 

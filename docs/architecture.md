@@ -25,7 +25,6 @@ flowchart TD
         Comps[("components")]
         Cats[("categories")]
         RulesT[("rules: { name, enabled, spec }")]
-        Active[("active_plan")]
         Saved[("saved_plans")]
         Notices[("notices")]
     end
@@ -531,8 +530,8 @@ side along when it fits and give way otherwise. Either way, a pairing never make
 
 ## Shopping list
 
-`/shopping` lists what the week shown on the plan board needs (the store's `currentWeekStart`; this week's plan is read from
-`active_plan`, any other from `saved_plans`, as the board does). The list is never stored: `buildShoppingList`
+`/shopping` lists what the week shown on the plan board needs (the store's `currentWeekStart`), read from
+`saved_plans`. The list is never stored: `buildShoppingList`
 (`src/services/shopping-list.ts`, pure) works it out from the plan, the dishes' `ingredients` and two tables added in Dexie v31.
 
 - `ingredients` (`key`, `name`, `group`): the shop group of an ingredient. Groups are the fixed list `SHOP_GROUPS`; an ingredient
