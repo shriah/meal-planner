@@ -1,5 +1,5 @@
 // Turns the locked dishes of a plan into pins by part, so a re-plan keeps them and plans around them.
-import type { PartPins, WeekPartPins } from '@/planner';
+import type { MealChoices, PartPins, WeekPartPins } from '@/planner';
 import type { ComponentRecord } from '@/types/component';
 import type { DishLocks, MealKey, PlanSlot, WeeklyPlan } from '@/types/plan';
 import type { PairedSide } from './plan-generation';
@@ -40,6 +40,24 @@ export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, pa
     parts[first] = found.parts[first].slice(0, 1);
   }
   return { ...picked, parts };
+}
+
+/**
+ * The meals decided by hand, for planning the week again: skipped once, or planned though a rule skips them. A meal a
+ * rule skipped is not here, so it follows the rules as they are now.
+ */
+export function mealChoices(plan: WeeklyPlan): MealChoices {
+  const out: MealChoices = {};
+  for (const s of plan.slots) {
+    if (s.skipped && s.skippedBy === undefined) out[keyOf(s)] = 'skip';
+    else if (s.unskipped) out[keyOf(s)] = 'plan';
+  }
+  return out;
+}
+
+/** Every meal as the plan holds it, whatever the rules say now: for checking a plan, or changing one meal of it. */
+export function mealsAsPlanned(plan: WeeklyPlan): MealChoices {
+  return Object.fromEntries(plan.slots.map((s) => [keyOf(s), s.skipped ? 'skip' : 'plan']));
 }
 
 /** One meal pinned exactly as it is: every part, `[]` where it holds no dish. Part ids not in `parts` are left out. */

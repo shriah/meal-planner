@@ -2,20 +2,24 @@
 import { builtinConstraints } from './builtins';
 import { ConstraintSchema, type Constraint } from './constraints';
 import { matcherFields, type Matcher } from './matcher';
-import { cappedPart, compileModel, type CompiledModel, type Justification, type Score } from './scorer';
+import { cappedPart, compileModel, skippedSlots, type CompiledModel, type Justification, type Score } from './scorer';
 import { solve, type SolveOptions, type SolveResult } from './solver';
-import { DAYS, MEALS, emptyPlan, slotIndex, type ComponentLike, type PartSlot, type Pins, type PlannerPart, type PlanState } from './types';
+import { DAYS, MEALS, SLOT_COUNT, emptyPlan, slotIndex, slotDay, slotMeal, type ComponentLike, type MealChoices, type PartSlot, type Pins, type PlannerPart, type PlanState } from './types';
 
-/** Meals in day order, then meal order, every part present. Meals without a first-part dish are omitted. */
-export function toPartSlots(p: PlanState, parts: readonly PlannerPart[]): PartSlot[] {
+/** What a week's meals were decided to be, beyond their dishes: skipped (by a rule or the caller) or planned against a rule. */
+type MealMark = Pick<PartSlot, 'skipped' | 'skippedBy' | 'unskipped'>;
+
+/** Meals in day order, then meal order, every part present. Meals without a first-part dish are omitted, unless skipped. */
+export function toPartSlots(p: PlanState, parts: readonly PlannerPart[], marks: ReadonlyMap<number, MealMark> = new Map()): PartSlot[] {
   const out: PartSlot[] = [];
   for (const day of DAYS) {
     for (const meal of MEALS) {
       const s = p[slotIndex(day, meal)];
-      if (!s.parts[0].length) continue;
+      const mark = marks.get(slotIndex(day, meal));
+      if (!s.parts[0].length && !mark?.skipped) continue;
       const byId: Record<number, number[]> = {};
       parts.forEach((part, k) => { byId[part.id] = [...s.parts[k]]; });
-      out.push({ day, meal_slot: meal, parts: byId });
+      out.push({ day, meal_slot: meal, parts: byId, ...mark });
     }
   }
   return out;
@@ -41,6 +45,32 @@ export interface ModelInput {
   parts: readonly PlannerPart[];
   /** Constraints compiled from stored rules. The meal-structure built-ins are added automatically. */
   constraints?: readonly Constraint[];
+  /** Meals decided by the caller, whatever the rules say of them. */
+  meals?: MealChoices;
+}
+
+const choiceAt = (meals: MealChoices | undefined, i: number) => meals?.[`${slotDay(i)}-${slotMeal(i)}`];
+
+/** Each slot a constraint skips, with the rule that does (the first one). */
+function skipsOf(constraints: readonly Constraint[]): Map<number, number | undefined> {
+  const out = new Map<number, number | undefined>();
+  for (const c of constraints) for (const i of skippedSlots(c) ?? []) if (!out.has(i)) out.set(i, c.ruleId);
+  return out;
+}
+
+/** The mark of every meal the rules or the caller decided. */
+function marksOf(input: ModelInput): Map<number, MealMark> {
+  const byRule = skipsOf(input.constraints ?? []);
+  const out = new Map<number, MealMark>();
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const choice = choiceAt(input.meals, i);
+    if (choice === 'skip') out.set(i, { skipped: true });
+    else if (byRule.has(i)) {
+      const ruleId = byRule.get(i);
+      out.set(i, choice === 'plan' ? { unskipped: true } : { skipped: true, ...(ruleId !== undefined && { skippedBy: ruleId }) });
+    }
+  }
+  return out;
 }
 
 /** Every matcher of a constraint. */
@@ -74,7 +104,9 @@ export function buildModel(input: ModelInput): CompiledModel {
     if (seen.has(c.id)) throw new InvalidConstraintError(c.id, ['duplicate constraint id']);
     seen.add(c.id);
   }
-  return compileModel(input.library, constraints, input.parts);
+  // A skip rule decides which meals there are; it is not scored, so a meal planned against it is planned in full.
+  const closed = new Set([...marksOf(input)].flatMap(([i, mark]) => (mark.skipped ? [i] : [])));
+  return compileModel(input.library, constraints.filter((c) => !skippedSlots(c)), input.parts, closed);
 }
 
 export interface PlanResult {
@@ -86,7 +118,14 @@ export interface PlanResult {
 }
 
 export function planWeek(input: ModelInput, opts: SolveOptions & { pins?: Pins } = {}): PlanResult {
-  const r = solve(buildModel(input), opts);
+  // A pinned dish wins over a skip rule: its meal is planned around it.
+  const locked: MealChoices = Object.fromEntries(Object.entries(opts.pins ?? {})
+    .filter(([, parts]) => Object.values(parts ?? {}).some((ids) => ids.length > 0)).map(([key]) => [key, 'plan']));
+  const model = { ...input, meals: { ...locked, ...input.meals } };
+  const r = solve(buildModel(model), opts);
   const { justifications, ...score } = r.score;
-  return { slots: toPartSlots(r.plan, input.parts), score, justifications, stats: r.stats };
+  const marks = marksOf(model);
+  // Only the caller's own choice is marked: a meal kept by a lock follows the rule again once unlocked.
+  for (const [i, mark] of marks) if (mark.unskipped && choiceAt(input.meals, i) !== 'plan') marks.delete(i);
+  return { slots: toPartSlots(r.plan, input.parts, marks), score, justifications, stats: r.stats };
 }

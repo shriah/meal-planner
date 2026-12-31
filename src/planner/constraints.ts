@@ -53,6 +53,8 @@ export interface CountConstraint extends Common {
   level?: RuleLevel;
   /** Dish that owns the rule. A unit member does not trigger `when` when its meal's base is the owner. */
   owner?: number;
+  /** The meals in scope are not planned at all, so no constraint asks anything of them (`skippedSlots`). Per-meal counts only. */
+  skips?: true;
 }
 
 export interface PreferConstraint extends Common {
@@ -122,6 +124,7 @@ const CountSchema = z
       .strict(),
     severity: z.number().positive().optional(),
     costs: z.object({ min: z.number().min(0).optional(), max: z.number().min(0).optional() }).strict().optional(),
+    skips: z.literal(true).optional(),
     ...YieldShape,
   })
   .strict()
@@ -132,6 +135,7 @@ const CountSchema = z
     if (order.some((v, i) => i > 0 && v < order[i - 1])) {
       ctx.addIssue({ code: 'custom', path: ['bounds'], message: 'bounds must satisfy hardMin <= softMin <= softMax <= hardMax' });
     }
+    if (c.skips && (c.groupBy !== 'slot' || c.when)) ctx.addIssue({ code: 'custom', path: ['skips'], message: 'only a per-meal count with no trigger can skip meals' });
     // Per-component groups only exist for components that are placed, so a minimum could never fire.
     if (byComponent(c.groupBy) && (hardMin !== undefined || softMin !== undefined)) {
       ctx.addIssue({ code: 'custom', path: ['bounds'], message: 'per-component groups support maximum bounds only' });

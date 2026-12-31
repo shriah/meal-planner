@@ -1150,3 +1150,26 @@ describe('a week by part, with a Dessert part and two curries', () => {
     expect(added.data.whyNot.blockedBy.map((p) => p.ruleId)).toEqual([51]);
   });
 });
+
+describe('skipped meals', () => {
+  const library = [dish(1, 'Pulao', { part_id: 1 })];
+  const skipRule = { id: 2, name: 'No breakfast', enabled: true, created_at: '', spec: { template: 'skip_meal', params: { scope: { meals: ['breakfast'] } } } } as RuleRecord;
+  const parts = { 1: [], 2: [], 3: [], 4: [] };
+  const plan: PartWeek = { slots: [
+    { day: 'monday', meal_slot: 'breakfast', parts, skipped: true, skippedBy: 2 },
+    { day: 'tuesday', meal_slot: 'breakfast', parts: { ...parts, 1: [1] } },
+    { day: 'wednesday', meal_slot: 'breakfast', parts: { ...parts, 1: [1] }, unskipped: true },
+  ] };
+  const ctx = () => ctxOf({ library, rules: [skipRule], plan });
+
+  it('read as skipped, not as empty', async () => {
+    expect(await runTool('get_plan', {}, ctx())).toMatchObject({ data: { days: [{ day: 'monday', breakfast: 'skipped' }, { day: 'tuesday' }, { day: 'wednesday' }] } });
+    const r = await runTool('explain_plan_slot', { day: 'monday', meal: 'breakfast', dish: 'Pulao' }, ctx());
+    expect(r).toMatchObject({ ok: true, data: { dishes: 'skipped', problems: [], whyNot: { blockedBy: [], note: expect.stringContaining('This meal is skipped') } } });
+  });
+
+  it('explain_rule names the meals the plan still holds', async () => {
+    const r = await runTool('explain_rule', { id: 2 }, ctx());
+    expect(r).toMatchObject({ data: { status: 'active, and the current plan breaks it', brokenAt: [{ day: 'tuesday', meal: 'breakfast' }, { day: 'wednesday', meal: 'breakfast', where: 'The user chose to plan this meal' }] } });
+  });
+});

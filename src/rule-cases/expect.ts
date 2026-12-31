@@ -176,6 +176,20 @@ export const neverAt = (dish: string, where: { meals?: Meal[]; days?: Day[] }): 
   };
 };
 
+/** Exactly these meals are skipped, in every week: nothing is planned in them, and every other meal is planned. */
+export const skippedExactly = (says: string, skipped: (s: PartSlot) => boolean): PlanExpectation => {
+  const wrong = (s: PartSlot) => skipped(s) ? !s.skipped || idsOf(s).length > 0 : !!s.skipped || idsOf(s).length === 0;
+  return {
+    says,
+    check: (w) => {
+      const n = w.parts.reduce((k, wk) => k + wk.filter(wrong).length + (21 - wk.length), 0);
+      return { pass: n === 0, got: n === 0 ? 'every meal as expected' : `${mealCount(n)} not` };
+    },
+    failingSeed: (w) => firstWeek(w, (wk) => wk.length !== 21 || wk.some(wrong)),
+    highlights: skipped,
+  };
+};
+
 export const noHardProblems = (): PlanExpectation => ({
   says: 'No hard rule is broken',
   check: (w) => {

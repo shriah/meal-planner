@@ -54,10 +54,10 @@ describe('rule presets', () => {
   })
 
   it('leave out a preset whose part, tag group or tag value the library does not have', () => {
-    expect(rulePresets([{ id: 1, legacy: 'base' }], TAG_GROUPS).map((p) => p.id)).toEqual(['fish-fridays', 'no-paneer-weekdays', 'non-veg-cap'])
-    expect(rulePresets(PARTS, []).map((p) => p.id)).toEqual(['no-repeat-subzi', 'curry-spacing'])
+    expect(rulePresets([{ id: 1, legacy: 'base' }], TAG_GROUPS).map((p) => p.id)).toEqual(['no-weekday-breakfast', 'fish-fridays', 'no-paneer-weekdays', 'non-veg-cap'])
+    expect(rulePresets(PARTS, []).map((p) => p.id)).toEqual(['no-weekday-breakfast', 'no-repeat-subzi', 'curry-spacing'])
     // "fish" deleted from the converted protein group.
     const noFish = TAG_GROUPS.map((g) => (g.legacy === 'protein' ? { ...g, values: g.values.filter((v) => v.name !== 'fish') } : g))
-    expect(rulePresets(PARTS, noFish).map((p) => p.id)).toEqual(['no-repeat-subzi', 'curry-spacing', 'no-paneer-weekdays', 'non-veg-cap'])
+    expect(rulePresets(PARTS, noFish).map((p) => p.id)).toEqual(['no-weekday-breakfast', 'no-repeat-subzi', 'curry-spacing', 'no-paneer-weekdays', 'non-veg-cap'])
   })
 })

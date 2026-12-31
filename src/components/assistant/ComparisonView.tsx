@@ -14,6 +14,7 @@ const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 /** Every dish of the meal, part by part in meal order, then those of parts deleted since. */
 function slotText(slot: PlanSlot | undefined, names: Map<number, string>, parts: Parts): string {
   if (!slot) return '—'
+  if (slot.skipped) return 'Skipped'
   const name = (id: number) => names.get(id) ?? `#${id}`
   return mealDishIds(slot, parts).map(name).join(', ') || '—'
 }

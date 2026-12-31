@@ -6,7 +6,7 @@ import type { WeeklyPlan } from '@/types/plan';
 import type { PartRecord } from '@/types/part';
 import { legacyPartIds } from '@/db/parts';
 import { upgradeSlot, type LegacyPlanSlot } from '@/db/plan-upgrade';
-import { broughtByBase, diffPlans, explainPlan, missingDishIds, NO_PARTS_MESSAGE, pairedSides, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
+import { broughtByBase, diffPlans, explainPlan, mealsPlannedAgainst, missingDishIds, NO_PARTS_MESSAGE, pairedSides, planFromData, slotConflicts, type PlanningInput } from './plan-generation';
 import { capRecords, TEST_PART_RECORDS, withParts, TEST_PART } from './test-input';
 import { TEST_RULE_PARTS } from '@/rules/test-parts';
 
@@ -364,5 +364,40 @@ describe('a library with no parts', () => {
     expect(broughtByBase(none, 1, 'monday', 'lunch')).toEqual([]);
     expect(slotConflicts(none, plan, 'monday', 'lunch', 1, [1])).toEqual(new Map());
     expect(missingDishIds(none, plan)).toEqual([]);
+  });
+});
+
+describe('a plan with skipped meals', () => {
+  const breakfasts = (id = 5): RuleRecord => ({ id, name: 'No breakfast', enabled: true, created_at: '', spec: { template: 'skip_meal', params: { scope: { meals: ['breakfast'] } } } });
+  const everyMeal: RuleRecord = { id: 6, name: 'Pulao always', enabled: true, created_at: '', spec: { template: 'require', params: { match: is('id', 1) } } };
+  const at = (plan: WeeklyPlan, day: string, meal: string) => plan.slots.find((s) => s.day === day && s.meal_slot === meal)!;
+
+  it('is checked as it stands: a skipped meal breaks nothing, whatever the rules say now', () => {
+    const { plan, problems } = planFromData(input([breakfasts(), everyMeal]), { seed: 1 });
+    expect(problems.filter((p) => p.level === 'hard')).toEqual([]);
+    // The skip rule deleted since.
+    expect(explainPlan(input([everyMeal]), plan).filter((p) => p.level === 'hard')).toEqual([]);
+    expect(at(plan, 'monday', 'breakfast')).toMatchObject({ skipped: true, skippedBy: 5 });
+  });
+
+  it('a skip rule newer than the plan names the meals it covers, and does not count them as broken', () => {
+    const { plan } = planFromData(input(), { seed: 1, meals: { 'monday-breakfast': 'skip' } });
+    expect(explainPlan(input([breakfasts()]), plan).filter((p) => p.level === 'hard')).toEqual([]);
+    const against = mealsPlannedAgainst(input([breakfasts()]), plan, 5);
+    expect(against.map((m) => m.day)).toEqual(['tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']);
+    expect(against.every((m) => m.meal === 'breakfast' && !m.byHand)).toBe(true);
+  });
+
+  it('the picker offers dishes in a meal planned against the rule without calling the rule broken', () => {
+    const { plan } = planFromData(input([breakfasts()]), { seed: 1, meals: { 'monday-breakfast': 'plan' } });
+    expect(slotConflicts(input([breakfasts()]), plan, 'monday', 'breakfast', BASE, [1]).size).toBe(0);
+  });
+
+  it('diffPlans says a meal is skipped and puts it down to the rule', () => {
+    const before = planFromData(input(), { seed: 1 }).plan;
+    const after = planFromData(input([breakfasts()]), { seed: 1 }).plan;
+    const changes = diffPlans(before, after, new Map([[1, 'Pulao']]));
+    expect(changes).toHaveLength(7);
+    expect(changes[0]).toEqual({ day: 'monday', meal: 'breakfast', before: 'Pulao', after: 'skipped', touchedByRule: true });
   });
 });

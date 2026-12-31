@@ -1,9 +1,9 @@
 // What the answers of guided setup become: ordinary rules through the existing templates, one maker per kind of answer.
 import { DAYS, MEALS, all, is, oneOf, type Matcher, type Meal } from '@/planner';
-import { singularNoun, validateDraft, type RuleSpec, type RuleSpecInput } from '@/rules';
+import { describeSpec, RuleSpecSchema, singularNoun, validateDraft, type RuleSpec, type RuleSpecInput } from '@/rules';
 import { mealSetupKey } from './keys';
 import {
-  allowedDishes, categoryLabel, dietWithout, FISH_OFTEN, fishTag, hasTag, mainQuestion, MEAT_OFTEN, meatDays, meatTag, neverDishes, NO_REGION, SETUP_STEPS, sidesQuestion, vegDayWithout,
+  allowedDishes, categoryLabel, dietWithout, FISH_OFTEN, fishTag, hasTag, mainCategories, mainQuestion, mealsAWeek, MEAT_OFTEN, meatDays, meatTag, neverDishes, NO_REGION, SETUP_STEPS, sidesQuestion, skippedDays, vegDayWithout,
   type Answers, type HowOften, type SetupLibrary,
 } from './questions';
 
@@ -31,12 +31,9 @@ const tagged = (tags: readonly string[]): Matcher => (tags.length === 1 ? is('ta
 /** The share of a week's dishes a "mostly" region asks for: a clear lean that leaves room for others. */
 export const REGION_SHARE = 0.6;
 
-/** How many times each meal is eaten in a week. */
-const mealsAWeek = (_meal: Meal): number => DAYS.length;
-
 /** How many varied dishes the answers ask for in a week: each meal's main dish and the sides it comes with. */
 const dishesAWeek = (answers: Answers): number =>
-  MEALS.reduce((n, meal) => n + mealsAWeek(meal) * (1 + (answers[sidesQuestion(meal)]?.length ?? 0)), 0);
+  MEALS.reduce((n, meal) => n + mealsAWeek(answers, meal) * (1 + (answers[sidesQuestion(meal)]?.length ?? 0)), 0);
 
 /** "once a week", "2 to 3 times a week", "at least twice a week". */
 function oftenText(min: number | undefined, max: number | undefined): string {
@@ -52,7 +49,7 @@ function oftenRule(key: string, what: string, tag: string | undefined, options: 
   if (option.max === 0) return [{ key, name: `No ${what.toLowerCase()}`, spec: { template: 'exclude', params: { match: is('tags', tag) } } }];
   if (option.min === undefined && option.max === undefined) return [];
   // Never more often than there are days for it.
-  const min = option.min === undefined ? undefined : Math.min(option.min, meatDays(answers));
+  const min = option.min === undefined ? undefined : Math.min(option.min, meatDays(lib, answers, tag));
   if (min === 0) return [];
   const { max } = option;
   return [{
@@ -61,6 +58,9 @@ function oftenRule(key: string, what: string, tag: string | undefined, options: 
     spec: { template: 'limit', params: { match: is('tags', tag), per: 'week', ...(min !== undefined && { min }), ...(max !== undefined && { max }) } },
   }];
 }
+
+/** "No breakfast on weekdays": the skip rule's own words, as a name. */
+const ruleName = (spec: RuleSpecInput): string => describeSpec(RuleSpecSchema.parse(spec)).replace(/^Skip /, 'No ');
 
 const MAKERS: readonly RuleMaker[] = [
   {
@@ -88,14 +88,24 @@ const MAKERS: readonly RuleMaker[] = [
     },
   },
   {
+    // One rule per meal, so each reads as it was asked and can be switched off alone.
+    id: 'skip',
+    step: 'meals',
+    make: (_lib, answers) => MEALS.flatMap((meal): Draft[] => {
+      const days = skippedDays(answers, meal);
+      if (days.length === 0) return [];
+      const spec: RuleSpecInput = { template: 'skip_meal', params: { scope: { meals: [meal], ...(days.length < DAYS.length && { days }) } } };
+      return [{ key: `skip:${meal}`, name: ruleName(spec), spec }];
+    }),
+  },
+  {
     // One rule per category ("Rice only at lunch"), so a dish in a category added later is free to be planned anywhere.
     id: 'meals',
     step: 'meals',
     make: (lib, answers) => {
       if (MEALS.every((m) => answers[mainQuestion(m)] === undefined)) return [];
       const chosen = (meal: Meal) => answers[mainQuestion(meal)] ?? [];
-      const asked = SETUP_STEPS.find((s) => s.id === 'meals')!.questions[0].choices(lib, answers).map((c) => c.id);
-      return lib.categories.filter((c) => asked.includes(String(c.id))).flatMap((c): Draft[] => {
+      return mainCategories(lib).flatMap((c): Draft[] => {
         const meals = MEALS.filter((m) => chosen(m).length === 0 || chosen(m).includes(String(c.id)));
         if (meals.length === MEALS.length) return [];
         const match = is('category', c.id);

@@ -487,6 +487,60 @@ describe('replace move (a part with no cap)', () => {
   });
 });
 
+describe('add move (a part with no cap)', () => {
+  // Every meal must hold extra 32 of eight. Construction samples one extra a meal, and the search is skipped, so most
+  // meals are left without it; no change, swap or removal of a dish they hold can add it.
+  const lib: ComponentLike[] = [component('base', { id: 1 }), component('base', { id: 2 }), ...Array.from({ length: 8 }, (_, i) => component('extra', { id: 31 + i }))];
+  const constraints: Constraint[] = [
+    { kind: 'count', id: 'has-32', label: 'has-32', origin: 'rule', select: is('id', 32), groupBy: 'slot', bounds: { hardMin: 1 }, level: 'rule' },
+  ];
+  const run = (seed: number, repairRounds?: number) =>
+    solve(buildModel({ library: lib, constraints }), { seed, timeLimitMs: Infinity, maxIterations: 0, constructionSample: 1, ...(repairRounds !== undefined && { repairRounds }) });
+  const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+  it('with no repair round the wanted extra is missing from some meals', () => {
+    for (const seed of SEEDS) expect(run(seed, 0).score.hard).toBeGreaterThan(0);
+  });
+
+  it.each(SEEDS)('one round adds it to every meal, and the same way each time (seed %i)', (seed) => {
+    const r = run(seed, 1);
+    expect(r.score.hard).toBe(0);
+    for (const s of r.plan) expect(s.extras).toEqual([32]);
+    expect(run(seed, 1).plan).toEqual(r.plan);
+  });
+
+  it('stops on its own below the bound', () => {
+    for (const seed of SEEDS) expect(run(seed).stats.repairRounds).toBeLessThanOrEqual(2);
+  });
+});
+
+describe('links inside a part with no cap', () => {
+  const extras = [31, 32, 33].map((id) => component('extra', { id }));
+  const lib: ComponentLike[] = [component('base', { id: 1 }), component('base', { id: 2 }), ...extras];
+  const link = (from: number, to: number): Constraint => ({ kind: 'pair', id: `${from}-${to}`, label: `${from}-${to}`, origin: 'rule', when: is('id', from), of: is('id', to), strength: 'must' });
+  const avoid: Constraint = { kind: 'prefer', id: 'avoid', label: 'avoid', origin: 'rule', select: placedIn('extra'), weight: 2, level: 'frequency' };
+
+  // Were each exempt as brought by the other, neither would cost anything and neither could go.
+  it('two dishes that bring each other are left out when nothing asks for them', () => {
+    const many: ComponentLike[] = [...Array.from({ length: 14 }, (_, i) => component('base', { id: 1 + i })), ...extras];
+    const vary = (id: string, groupBy: CountConstraint['groupBy'], max: number): Constraint =>
+      ({ kind: 'count', id, label: id, origin: 'rule', select: placedIn('base'), groupBy, bounds: { softMax: 1 }, costs: { max }, level: 'frequency' });
+    const constraints = [link(31, 32), link(32, 31), avoid, vary('variety', 'component', 2), vary('spacing', ['component', { days: 2 }], 3)];
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = solve(buildModel({ library: many, constraints }), { seed, timeLimitMs: Infinity });
+      expect(r.score.hard).toBe(0);
+      expect(r.plan.flatMap((s) => s.extras)).toEqual([]);
+    }
+  });
+
+  it('a dish and the one it brings leave together', () => {
+    const wanted: Constraint = { kind: 'count', id: 'some', label: 'some', origin: 'rule', select: is('id', 31), groupBy: 'plan', bounds: { hardMin: 2 }, level: 'rule' };
+    const r = solve(buildModel({ library: lib, constraints: [link(31, 32), avoid, wanted] }), { ...quick, seed: 1 });
+    expect(r.score.hard).toBe(0);
+    expect(r.plan.filter((s) => s.extras.length).map((s) => [...s.extras].sort())).toEqual([[31, 32], [31, 32]]);
+  });
+});
+
 describe('compareBrought', () => {
   const b = (hard: number, overrides: number, limits: number, soft: number): BroughtScore => ({ hard, overrides, limits, soft });
   it('orders tiers', () => {

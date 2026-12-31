@@ -32,8 +32,10 @@ honest and works end to end. Integration branch: `feat/mvp` (current main plus t
 
 ## Accounts, the first cut
 
-Better Auth with email and password, Drizzle, and Postgres: PGlite inside the server in development and tests, any hosted
-Postgres by environment variable in production. The browser copy stays the working copy and the app works without an account. The
+Better Auth with email and password, Drizzle, and Postgres: PGlite in development and tests (no server to install), a
+hosted Postgres by environment variable in production. The aim is free hosting, with Neon's free plan as the target; a free
+host has no disk of its own, which rules out a SQLite file, and Postgres can move between hosts. No polling, so the database
+can sleep, and a synced copy stays under 4 MB, which free functions accept. The browser copy stays the working copy and the app works without an account. The
 server keeps one snapshot per account with a revision number; a save against an old revision is refused and the person
 chooses which copy to keep. No merging of two copies.
 
@@ -44,7 +46,9 @@ earlier weeks, password reset by email (needs an email provider), several people
 
 ## For the owner to do
 
-Choose hosting, create the production database, set the secrets, review the privacy text, and deploy.
+Create the Vercel project (Hobby) and the Neon database (Free), set the secrets, review the privacy text, and deploy.
+Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
+charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.
 
 ## Done means
 

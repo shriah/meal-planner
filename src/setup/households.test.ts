@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { runSeed } from '@/db/seed';
+import { buildShoppingList } from '@/services/shopping-list';
 import { saveSetup } from '@/services/setup-db';
 import { loadPlanningInput } from '@/services/planning';
 import { planFromData, type PlanningInput } from '@/services/plan-generation';
@@ -51,7 +52,7 @@ async function household(taps: Record<string, string[]>) {
     const week: Week = outcome.plan.slots.map((s) => {
       const dishes = ready.parts.flatMap((p) => s.parts[p.id] ?? []).map((id) => dish(ready, id));
       return { day: s.day, meal: s.meal_slot, dishes, main: dishes[0] };
-    });
+    }).filter((m) => m.dishes.length > 0);
     return { seed, week, outcome };
   });
 }
@@ -108,6 +109,36 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
     everyWeek(runs, 'fish at least twice', (w) => withTag(w, 'fish').length >= 2);
     everyWeek(runs, 'no curry at breakfast', (w) => at(w, 'breakfast').every((m) => !holds(m, 'Curry')));
     everyWeek(runs, 'no rice at dinner', (w) => at(w, 'dinner').every((m) => m.main.category !== 'rice-based'));
+  });
+
+  it('no breakfast on weekdays and lunch out twice, with meat often', async () => {
+    const skip = { skip: ['Breakfast', 'Lunch'], 'skip-breakfast': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], 'skip-lunch': ['Tue', 'Thu'] };
+    const runs = await household({ ...skip, diet: ['Everything'], 'veg-days': ['Mon'], 'meat-often': ['4 or 5 times a week'], region: ['Mostly South Indian'] });
+    // An Always curry and subzi at lunch are asked only of the lunches there are.
+    expectSound(runs);
+    everyWeek(runs, 'breakfast at the weekend only', (w) => at(w, 'breakfast').map((m) => m.day).join() === 'saturday,sunday');
+    everyWeek(runs, 'no lunch on Tuesday and Thursday', (w) => at(w, 'lunch').map((m) => m.day).join() === 'monday,wednesday,friday,saturday,sunday');
+    everyWeek(runs, 'every dinner', (w) => at(w, 'dinner').length === 7);
+    everyWeek(runs, 'curry and subzi at every lunch left', (w) => at(w, 'lunch').every((m) => holds(m, 'Curry') && holds(m, 'Subzi')));
+    everyWeek(runs, 'meat or fish 4 or 5 times', (w) => between(withTag(w, 'non-veg').length, 4, 5));
+
+    // The skipped meals the planner made put nothing on the shopping list.
+    const [{ outcome }] = runs;
+    const cooked = new Set(outcome.plan.slots.filter((s) => !s.skipped).flatMap((s) => Object.values(s.parts).flat()));
+    const dishes = await db.components.toArray();
+    const list = buildShoppingList({ plan: outcome.plan, dishes, ingredients: await db.ingredients.toArray(), list: undefined });
+    const names = new Set(dishes.filter((d) => cooked.has(d.id)).map((d) => d.name));
+    const listed = [...list.sections.flatMap((s) => s.items), ...list.staples].flatMap((i) => i.dishes);
+    expect(list.planned).toBe(true);
+    expect(listed.filter((n) => !names.has(n))).toEqual([]);
+    expect(outcome.plan.slots.filter((s) => s.skipped)).toHaveLength(7);
+  });
+
+  it('dinner only', async () => {
+    const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    const runs = await household({ skip: ['Breakfast', 'Lunch'], 'skip-breakfast': week, 'skip-lunch': week, diet: ['Everything'], 'meat-often': ['2 or 3 times a week'], region: ['Mostly North Indian'] });
+    expectSound(runs);
+    everyWeek(runs, 'seven dinners and nothing else', (w) => w.length === 7 && w.every((m) => m.meal === 'dinner' && holds(m, 'Curry')));
   });
 
   it('vegetarian with eggs', async () => {

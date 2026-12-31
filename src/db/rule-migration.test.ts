@@ -39,6 +39,11 @@ async function occasionTags() {
 const withoutIngredients = <T extends object>(row: T): T => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'ingredients')) as T;
 const dishesBeforeV31 = async () => (await db.components.orderBy('id').toArray()).map(withoutIngredients);
 
+// The current plan these tests store at 2026-01-01 has no saved plan for its week, so v32 moves it to one.
+const ACTIVE_WEEK = '2025-12-29';
+const movedActivePlan = () => db.saved_plans.where('week_start').equals(ACTIVE_WEEK).first();
+const savedPlans = async () => (await db.saved_plans.orderBy('id').toArray()).filter((p) => p.week_start !== ACTIVE_WEEK);
+
 const oldRule = (name: string, compiled_filter: unknown, enabled = true) =>
   ({ name, enabled, compiled_filter, created_at: '2026-01-01T00:00:00.000Z' });
 
@@ -399,7 +404,7 @@ describe('v14 rule migration', () => {
       { id: 5, name: 'Rice at lunch', enabled: true, created_at: now, spec: { template: 'allowed_meals', params: { match: is('base_category_id', 3), meals: ['lunch'], strength: 'must' } } },
       { id: 6, name: 'Condiment with rice', enabled: true, created_at: now, spec: { template: 'require_with', params: { when: oneOf('id', [1, 4]), components: [], extraCategories: [4], strength: 'must' } } },
     ]);
-    await v19.table('active_plan').put({ id: 'current', updated_at: now, locks: {}, plan: { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 4, curry_id: 5, extra_ids: [3, 6] }] } });
+    await v19.table('active_plan').put({ id: 'current', updated_at: '2026-01-01T00:00:00.000Z', locks: {}, plan: { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 4, curry_id: 5, extra_ids: [3, 6] }] } });
     v19.close();
 
     await db.open();
@@ -419,7 +424,7 @@ describe('v14 rule migration', () => {
     expect(rules.filter((r) => r.name === 'Rice at lunch')).toHaveLength(1);
     expect(rules.find((r) => r.name === 'Condiment with rice')?.spec).toMatchObject({ params: { when: oneOf('id', [1]), categories: [2] } });
     // v25 stores the plan by part.
-    expect((await db.active_plan.get('current'))?.plan.slots[0].parts).toEqual({ [PART.base]: [1], [PART.curry]: [2], [PART.subzi]: [], [PART.extra]: [3] });
+    expect((await movedActivePlan())?.slots.slots[0].parts).toEqual({ [PART.base]: [1], [PART.curry]: [2], [PART.subzi]: [], [PART.extra]: [3] });
     expect(rules.every((r) => RuleSpecSchema.safeParse(r.spec).success)).toBe(true);
   });
 });
@@ -511,8 +516,8 @@ describe('v21 parts and tag groups', () => {
     expect((await db.rules.toArray()).slice(0, before.rules.length)).toEqual([before.rules[0], { ...before.rules[1], spec: sambarLink.spec }]);
     // v25 then stores the plans by part; the old lock key named no role, so it is dropped (tested below).
     const byPart = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [base]: [1], [curry]: [3], [subzi]: [], [extras]: [6] } }] };
-    expect(await db.active_plan.toArray()).toEqual([{ ...before.active[0], plan: byPart, locks: {} }]);
-    expect(await db.saved_plans.toArray()).toEqual([{ ...before.saved[0], slots: byPart, locks: {} }]);
+    expect(await movedActivePlan()).toMatchObject({ slots: byPart, locks: {} });
+    expect(await savedPlans()).toEqual([{ ...before.saved[0], slots: byPart, locks: {} }]);
   });
 
   it('gives an empty library its parts and tag groups and nothing else', async () => {
@@ -909,15 +914,15 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
   it('stores the current plan by part and its locks by dish', async () => {
     await openRealistic();
 
-    expect(await db.active_plan.get('current')).toEqual({
-      id: 'current', updated_at: now, plan: WEEK_BY_PART, locks: { 'monday-lunch': [10, 11, 13, 14] },
+    expect(await movedActivePlan()).toMatchObject({
+      created_at: now, slots: WEEK_BY_PART, locks: { 'monday-lunch': [10, 11, 13, 14] },
     });
   });
 
   it('converts every saved week, whose plan is at .slots.slots', async () => {
     await openRealistic();
 
-    expect(await db.saved_plans.orderBy('id').toArray()).toEqual([
+    expect(await savedPlans()).toEqual([
       { id: 1, week_start: '2026-01-05', slots: WEEK_BY_PART, locks: { 'monday-lunch': [10, 11, 13, 14] }, created_at: now },
       { id: 2, week_start: '2026-01-12', slots: { slots: [{ day: 'tuesday', meal_slot: 'breakfast', parts: { 1: [10], 2: [], 3: [], 4: [14] } }] },
         locks: { 'tuesday-breakfast': [14] }, created_at: now },
@@ -946,7 +951,6 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
 
     expect(await db.parts.count()).toBe(0);
     expect(await db.components.count()).toBe(0);
-    expect(await db.active_plan.count()).toBe(0);
     expect(await db.saved_plans.count()).toBe(0);
   });
 });
@@ -1478,7 +1482,7 @@ describe('a v25 database upgrades to today in one open', () => {
       COMPONENTS[4],
     ]);
 
-    expect(await db.active_plan.get('current')).toEqual({ id: 'current', updated_at: now, plan: PLAN, locks: LOCKS });
+    expect(await movedActivePlan()).toMatchObject({ created_at: now, slots: PLAN, locks: LOCKS });
   });
 });
 
@@ -1754,7 +1758,7 @@ describe('v29 saved meals are dropped', () => {
     await db.open();
   }
   const snapshot = async (d: Dexie) => JSON.stringify(await Promise.all(
-    ['parts', 'components', 'rules', 'active_plan', 'saved_plans', 'tag_groups'].map(async (t) => (await d.table(t).toArray()).map(withoutIngredients)),
+    ['parts', 'components', 'rules', 'saved_plans', 'tag_groups'].map(async (t) => (await d.table(t).toArray()).filter((r) => r.week_start !== ACTIVE_WEEK).map(withoutIngredients)),
   ));
   const fillRealistic = async (v28: Dexie) => {
     await v28.table('parts').bulkAdd(PARTS);
@@ -1776,6 +1780,7 @@ describe('v29 saved meals are dropped', () => {
     expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
     expect(db.tables.map((t) => t.name)).not.toContain('meals');
     expect(await snapshot(db)).toBe(before);
+    expect(await movedActivePlan()).toMatchObject({ slots: PLAN, locks: { 'monday-lunch': [10] } });
   });
 });
 
@@ -1965,7 +1970,7 @@ describe('v31 starter dishes get their ingredients', () => {
     expect(await db.ingredients.get('toordal')).toEqual({ key: 'toordal', name: 'Toor dal', group: 'grains' });
     expect(await db.shopping_lists.count()).toBe(0);
     expect(await db.rules.toArray()).toEqual([RULE]);
-    expect(await db.active_plan.toArray()).toEqual([PLAN]);
+    expect(await movedActivePlan()).toMatchObject({ slots: PLAN.plan, locks: {} });
     expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
   });
 
@@ -1979,5 +1984,45 @@ describe('v31 starter dishes get their ingredients', () => {
 
     expect(await db.ingredients.count()).toBe(STARTER_INGREDIENTS.length);
     expect((await db.components.toArray()).filter((c) => !c.ingredients?.length)).toEqual([]);
+  });
+});
+
+describe('v32 drops the copy of the current plan', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-07T12:00:00.000Z';
+  const week = (dish: number) => ({ slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [dish] } }] });
+  const ACTIVE = { id: 'current', plan: week(1), locks: { 'monday-lunch': [1] }, updated_at: now };
+
+  async function openV31(fill: (d: Dexie) => Promise<unknown>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v31 = new Dexie('FoodPlannerDB');
+    v31.version(31).stores({ ...V29_STORES, app_state: 'id', ingredients: 'key', shopping_lists: 'week_start' });
+    await v31.open();
+    await fill(v31);
+    v31.close();
+    await db.open();
+  }
+
+  it('leaves the saved weeks as they were when the current one is among them', async () => {
+    const saved = [
+      { id: 1, week_start: '2025-12-29', slots: week(3), locks: {}, created_at: now },
+      { id: 2, week_start: '2026-01-05', slots: week(2), locks: {}, created_at: now },
+    ];
+    await openV31(async (d) => { await d.table('saved_plans').bulkAdd(saved); await d.table('active_plan').add(ACTIVE); });
+    expect(await db.saved_plans.toArray()).toEqual(saved);
+    expect(db.backendDB().objectStoreNames.contains('active_plan')).toBe(false);
+  });
+
+  it('moves a plan no saved week holds to the week it was saved in', async () => {
+    await openV31((d) => d.table('active_plan').add(ACTIVE));
+    expect(await db.saved_plans.toArray()).toEqual([{ id: 1, week_start: '2026-01-05', slots: week(1), locks: { 'monday-lunch': [1] }, created_at: now }]);
+  });
+
+  it('opens with no current plan, an empty one, or one with no readable date', async () => {
+    for (const row of [undefined, { ...ACTIVE, plan: { slots: [] } }, { ...ACTIVE, updated_at: 'yesterday' }]) {
+      await openV31(async (d) => { if (row) await d.table('active_plan').add(row); });
+      expect(await db.saved_plans.count()).toBe(0);
+    }
   });
 });

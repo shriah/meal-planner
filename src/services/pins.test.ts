@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanSlot, WeeklyPlan } from '@/types/plan';
-import { pinsForMeal, pinsFromLocks, settleMeal } from './pins';
+import { mealChoices, mealsAsPlanned, pinsForMeal, pinsFromLocks, settleMeal } from './pins';
 
 // Parts in meal order: the converted Base 1, Curry 2, Subzi 3 and Extras 4.
 const parts = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }];
@@ -151,5 +151,25 @@ describe('settleMeal', () => {
 
   it('ignores the pairs of other meals', () => {
     expect(settleMeal(picked, curry, found({ 4: [5, 7] }), [{ ...pair(7, 20), day: 'tuesday' }], single)).toEqual(picked);
+  });
+});
+
+describe('mealChoices and mealsAsPlanned', () => {
+  const parts = { 1: [] };
+  const week: WeeklyPlan = {
+    slots: [
+      { day: 'monday', meal_slot: 'breakfast', parts, skipped: true, skippedBy: 4 },
+      { day: 'monday', meal_slot: 'lunch', parts, skipped: true },
+      { day: 'monday', meal_slot: 'dinner', parts: { 1: [1] } },
+      { day: 'tuesday', meal_slot: 'breakfast', parts: { 1: [1] }, unskipped: true },
+    ],
+  };
+
+  it('planning again keeps what was decided by hand and leaves a skip by a rule to the rules', () => {
+    expect(mealChoices(week)).toEqual({ 'monday-lunch': 'skip', 'tuesday-breakfast': 'plan' });
+  });
+
+  it('checking a plan takes every meal as it is', () => {
+    expect(mealsAsPlanned(week)).toEqual({ 'monday-breakfast': 'skip', 'monday-lunch': 'skip', 'monday-dinner': 'plan', 'tuesday-breakfast': 'plan' });
   });
 });

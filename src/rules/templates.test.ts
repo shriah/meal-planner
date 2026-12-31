@@ -427,3 +427,26 @@ describe('descriptions over parts', () => {
       .toBe('Never include part #9 in the category #8 category');
   });
 });
+
+describe('skip a meal', () => {
+  const spec = (scope?: unknown) => ({ template: 'skip_meal', params: { ...(scope !== undefined && { scope }) } });
+
+  it('needs days or meals, so it can never mean the whole week', () => {
+    expect(RuleSpecSchema.safeParse(spec({ meals: ['breakfast'] })).success).toBe(true);
+    expect(RuleSpecSchema.safeParse(spec({ days: ['sunday'] })).success).toBe(true);
+    for (const scope of [undefined, {}, { days: [] }, { meals: ['brunch'] }]) expect(RuleSpecSchema.safeParse(spec(scope)).success).toBe(false);
+  });
+
+  it('says which meals', () => {
+    const read = (scope: unknown) => describeSpec(RuleSpecSchema.parse(spec(scope)));
+    const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
+    expect(read({ days: weekdays, meals: ['breakfast'] })).toBe('Skip breakfast on weekdays');
+    expect(read({ meals: ['dinner', 'breakfast'] })).toBe('Skip breakfast and dinner');
+    expect(read({ days: ['sunday', 'saturday'] })).toBe('Skip every meal on weekends');
+    expect(read({ days: ['friday', 'monday'], meals: ['lunch'] })).toBe('Skip lunch on Monday and Friday');
+  });
+
+  it('refers to nothing in the library', () => {
+    expect(specReferences(RuleSpecSchema.parse(spec({ days: ['sunday'] })))).toEqual({ components: [], categories: [], parts: [], tags: [] });
+  });
+});

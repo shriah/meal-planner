@@ -26,6 +26,11 @@ export function rulePresets(parts: readonly Pick<PlannerPart, 'id' | 'legacy'>[]
   const paneer = tagOf('protein', 'paneer')
   const nonVeg = tagOf('dietary', 'non-veg')
   return [
+    {
+      id: 'no-weekday-breakfast',
+      name: 'No breakfast on weekdays',
+      spec: { template: 'skip_meal', params: { scope: { days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], meals: ['breakfast'] } } },
+    },
     ...(fish === undefined ? [] : [{
       id: 'fish-fridays',
       name: 'Fish on Fridays',

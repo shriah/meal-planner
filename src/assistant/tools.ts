@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { MEALS, type Meal } from '@/planner';
 import { bringMode, describeLink, describeWhen, offersLink, pluralNoun, readLink, describeSpec, linkSlotOf, linkWarnings, missingReferences, parseSpec, partsOfDishes, tagIdsOf, readOwned, RuleSpecSchema, singleParts, singularNoun, STRENGTH_WORDS, HAND_TEMPLATE_IDS, OWNED_ONLY_TEMPLATES, TYPE_FIELDS, validateDraft, type DishLink, type KnownIds, type LinkStrength, type RuleRecord, type RuleSpec } from '@/rules';
-import { explainPlan, missingDishIds, broughtByBase, pairedSides, slotConflicts, type PlanProblem } from '@/services/plan-generation';
+import { explainPlan, mealsPlannedAgainst, missingDishIds, broughtByBase, pairedSides, slotConflicts, type PlanProblem } from '@/services/plan-generation';
 import { mealDishIds, mealRows } from '@/services/meal-order';
 import { FREQUENCIES, type ComponentRecord } from '@/types/component';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
@@ -266,6 +266,9 @@ export function slotDishes(slot: PlanSlot | undefined, data: AssistantData): Rec
   return Object.fromEntries([...named, ...(other.length ? [[OTHER_PARTS, other.map((id) => dishLabel(id, data))] as const] : [])]);
 }
 
+/** What a skipped meal reads as, in place of its dishes. */
+const SKIPPED = 'skipped';
+
 /** One day per entry (at most 7, under the list cap), each meal as its dish names. */
 function planByDay(plan: WeeklyPlan, data: AssistantData) {
   const parts = mealParts(data);
@@ -273,7 +276,7 @@ function planByDay(plan: WeeklyPlan, data: AssistantData) {
     const meals = MEALS.flatMap((meal) => {
       const s = plan.slots.find((x) => x.day === day && x.meal_slot === meal);
       if (!s) return [];
-      return [[meal, mealDishIds(s, parts).map((id) => dishLabel(id, data))] as const];
+      return [[meal, s.skipped ? SKIPPED : mealDishIds(s, parts).map((id) => dishLabel(id, data))] as const];
     });
     return meals.length ? [{ day, ...Object.fromEntries(meals) }] : [];
   });
@@ -475,6 +478,7 @@ function whyNot(dish: ComponentRecord, day: DayOfWeek, meal: Meal, plan: WeeklyP
   if (!own) return { dish: ref, blockedBy: [], note: `${dish.name} has no part, so the week cannot hold it.` };
   const part = own.name;
   const slot = plan.slots.find((s) => s.day === day && s.meal_slot === meal);
+  if (slot?.skipped) return { dish: ref, part, blockedBy: [], note: `This meal is skipped, so ${dish.name} is not planned here. The user can plan it from the plan board.` };
   if (slot && mealDishIds(slot, parts).includes(dish.id)) return { dish: ref, part, blockedBy: [], note: `${dish.name} is already in this slot.` };
   // As the meal picker does: in a part that holds one dish, the dish takes the place of the one there; in any other it is added.
   const week = knownOnly(plan, data);
@@ -551,7 +555,14 @@ const HANDLERS: Record<string, Handler> = {
     const parsed = parseSpec(rule.spec);
     const missing = parsed.ok ? missingReferences(parsed.spec, knownIds(data)) : [];
     const { plan } = data;
-    const broken = plan ? explainPlan(data, plan).filter((p) => p.ruleId === rule.id) : [];
+    const against = plan && parsed.ok && !missing.length && rule.enabled ? mealsPlannedAgainst(data, plan, rule.id) : [];
+    const broken: Pick<PlanProblem, 'level' | 'message' | 'day' | 'meal'>[] = [
+      ...(plan ? explainPlan(data, plan).filter((p) => p.ruleId === rule.id) : []),
+      ...against.map(({ day, meal, byHand }) => ({
+        level: 'hard' as const, day, meal,
+        message: byHand ? 'The user chose to plan this meal' : 'This meal is planned; planning the week again skips it unless a dish in it is locked',
+      })),
+    ];
     const status = !rule.enabled
       ? 'switched off, so the planner ignores it'
       : !parsed.ok
@@ -587,6 +598,7 @@ const HANDLERS: Record<string, Handler> = {
       if (!found.ok) return found;
       why = whyNot(found.dish, day, meal, plan, data);
     }
+    const slot = plan.slots.find((s) => s.day === day && s.meal_slot === meal);
     const problems = problemsForSlot(explainPlan(data, plan), day, meal);
     const missing = missingDishIds(data, plan);
     return {
@@ -595,7 +607,7 @@ const HANDLERS: Record<string, Handler> = {
         note: "Judged under today's rules, which may differ from the rules in force when the plan was made.",
         day,
         meal,
-        dishes: slotDishes(plan.slots.find((s) => s.day === day && s.meal_slot === meal), data),
+        dishes: slot?.skipped ? SKIPPED : slotDishes(slot, data),
         ...(why ? { whyNot: why } : {}),
         pairedWith: pairedWith(data, plan, day, meal),
         problems: problems.slice(0, MAX_LIST_ITEMS),
