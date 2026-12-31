@@ -59,7 +59,7 @@ export function RequestLink({ kind, email, onEmail, onSignIn }: {
       <div role="group" aria-label="Check your email" className="max-w-sm space-y-4">
         <div role="status" className="space-y-2">
           <p className="font-medium">Check your email</p>
-          <p>{sent(<span className="font-medium break-all">{sentTo}</span>)}{times > 1 && ' That was a new one.'}</p>
+          <p>{sent(<span className="font-medium break-all">{sentTo}</span>)}{times > 1 && ' We have sent it again.'}</p>
         </div>
         <p className="text-muted-foreground">{after}</p>
         <p className="text-muted-foreground">Nothing after a few minutes? Look in spam, check the address, or send it again.</p>

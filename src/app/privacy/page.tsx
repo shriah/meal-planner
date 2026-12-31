@@ -39,7 +39,15 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
           anything except giving it back to your devices and showing your share link.
         </p>
         <p>
-          The data is stored by <Operator field="databaseHost" />. We send no email, so we cannot reset a forgotten password.
+          The data is stored by <Operator field="databaseHost" />.
+        </p>
+        <p>
+          We send you an email only to finish a new account, to set a new password, or when somebody signs up with an address that
+          already has an account. Resend, an email company, delivers it: it receives your address and the email with its link, and keeps them for
+          30 days. The emails have no pictures and nothing that tells us whether you opened them.
+        </p>
+        <p>
+          If a new account is not finished through its email, the address is deleted after a week, as other people sign up.
         </p>
         <p>
           You can delete the account in Settings. Your email, password, the stored planner and the share link are deleted at once;
@@ -100,12 +108,12 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
         <p>
           Like any website, our server receives your network address when your browser asks it for something. The app holds
           the address in memory for about a minute when you use an export, an error report, your account or a share link, to stop one
-          visitor making too many requests. When someone signs up, signs in, changes a password or deletes an account, it is also
+          visitor making too many requests. When someone signs up, signs in, asks for or sets a password or deletes an account, it is also
           stored with a count of the tries, to stop password guessing. Such an entry is
-          deleted an hour or more later, as other people sign in, and is not linked to an account. Tries to sign in are also counted for
-          the email they name, kept in a scrambled form for as long. <Operator field="host" />, which runs the server, may keep its own logs of visits.
+          deleted a day or more later, as other people sign in, and is not linked to an account. Tries to sign in, and emails asked for, are also counted for
+          the address they name, kept in a scrambled form for about as long. <Operator field="host" />, which runs the server, may keep its own logs of visits.
         </p>
-        <p>There are no ads and no visitor tracking. There are two cookies, set only if you sign in. One keeps you signed in. The other stays
+        <p>There are no ads and no visitor tracking. There are two cookies, set only if you sign in or set a password. One keeps you signed in. The other stays
           for a year and says that this browser has signed in to your account before, so that someone guessing at your password cannot keep you out.</p>
       </>
     ),

@@ -37,16 +37,18 @@ hosted Postgres by environment variable in production. The aim is free hosting, 
 host has no disk of its own, which rules out a SQLite file, and Postgres can move between hosts. No polling, so the database
 can sleep, and a synced copy stays under 4 MB, which free functions accept. The browser copy stays the working copy and the app works without an account. The
 server keeps one snapshot per account with a revision number; a save against an old revision is refused and the person
-chooses which copy to keep. No merging of two copies.
+chooses which copy to keep. No merging of two copies. An account is confirmed, and a forgotten password replaced, through a
+link sent by email (Resend); see `2026-12-31-mvp-email.md`.
 
 ## Not in the MVP
 
 Ingredient amounts, calorie tracking, a native app, social features, a fourth meal, rules with dates, rules reading
-earlier weeks, password reset by email (needs an email provider), several people editing one plan.
+earlier weeks, several people editing one plan.
 
 ## For the owner to do
 
-Create the Vercel project (Hobby) and the Neon database (Free), set the secrets, review the privacy text, and deploy.
+Create the Vercel project (Hobby) and the Neon database (Free), verify a domain at Resend (Free) and
+make its key, set the secrets, review the privacy text, and deploy.
 Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
 charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.
 

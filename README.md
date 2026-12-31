@@ -24,8 +24,8 @@ npm install
 npm run dev      # http://localhost:3000
 ```
 
-Accounts work at once: development runs its own Postgres inside the server (PGlite), stored in `.data/`. Delete that folder
-to start over. Do not run two development servers on it at once.
+Accounts work at once: development runs its own Postgres inside the server (PGlite), stored in `.data/`, and writes emails to
+`.data/outbox/` instead of sending them: open the newest `.txt` there for the link. Delete `.data/` to start over. Do not run two development servers on it at once.
 
 For production: `npm run build`, then `npm start` with the settings below. The build downloads its fonts from Google Fonts, so it needs a network connection.
 
@@ -49,6 +49,8 @@ None are needed for development. In production the server says what is missing a
 | `BETTER_AUTH_URL` | The https address people open, such as `https://planner.example.com`. |
 | `BETTER_AUTH_SECRET` | At least 32 random characters: `openssl rand -base64 32`. Changing it signs everybody out. |
 | `DATABASE_URL` | A Postgres address, pooled if the host is serverless. |
+| `RESEND_API_KEY` | Sends the emails about accounts. See "Email: Resend" below. |
+| `EMAIL_FROM` | Who they come from: `Food Planner <hello@example.com>`, on your own domain. |
 
 For tests only:
 
@@ -69,11 +71,14 @@ non-commercial use.
    same database: the pooled one (its host contains `-pooler`) and the direct one.
 2. **Tables.** On your machine, in this folder: `DATABASE_URL="<direct address>" npm run db:migrate`.
 3. **App.** In Vercel, import the repository. The framework is found by itself; keep the build settings. Do not deploy yet, or let
-   the first deployment go without settings and redeploy after step 5.
+   the first deployment go without settings and redeploy after step 6.
 4. **Region.** In the project's Settings, Functions, choose the region nearest to the database.
-5. **Settings.** In Settings, Environment Variables, add for Production: `DATABASE_URL` (the pooled address), `BETTER_AUTH_SECRET`
-   and `BETTER_AUTH_URL` (the project's address, or your own domain once it is connected). Mark the first two as sensitive.
-6. **Deploy**, then sign up in the app, plan a week and open its share link in a private window.
+5. **Email.** Do the steps under "Email: Resend" below. The server does not start without its two settings.
+6. **Settings.** In Settings, Environment Variables, add for Production: `DATABASE_URL` (the pooled address), `BETTER_AUTH_SECRET`,
+   `RESEND_API_KEY`, `EMAIL_FROM` and `BETTER_AUTH_URL` (the project's address, or your own domain once it is connected; the links in
+   emails start with it). Mark the first three as sensitive.
+7. **Deploy**, then sign up in the app with an address you can read, plan a week and open its share link in a private window. Also try
+   "Forgot password?", and an address at another mail company.
 
 Later: run step 2 again **before** deploying a version that adds a file to `drizzle/`. When the address people use changes, change
 `BETTER_AUTH_URL` and redeploy, or signing in is refused. Preview deployments have none of these settings, so their server
@@ -81,6 +86,28 @@ routes do not work; give them a database of their own if you need them, never th
 
 Neon's free database sleeps after a few idle minutes, so the first request after a pause is slower. The app waits, tries again, and
 keeps working on the browser's copy meanwhile.
+
+## Email: Resend
+
+An account works once the link in an email is opened, so the app needs to send some. Resend's free plan allows 100 a day and 3,000 a
+month (December 2026). You need a domain of your own: without one Resend delivers only to the address you signed up there with,
+and an address such as `…vercel.app` cannot be used.
+
+1. **Account.** Sign up at resend.com.
+2. **Domain.** Under Domains, add yours, or better a part of it only for this, such as `mail.example.com`. Choose the region nearest to
+   your users. Leave click and open tracking off: the links must arrive as they were written.
+3. **DNS records.** Resend shows the records to add (for DKIM and SPF, types TXT and MX). Copy each one exactly to where your domain's DNS is
+   managed, then press verify. It can take from minutes to a day.
+4. **DMARC.** If your domain has no record named `_dmarc` yet, add one of type TXT: name `_dmarc.example.com`, value `v=DMARC1; p=none;`.
+   Mail companies trust the emails more with it. When they have arrived well for some weeks, `p=quarantine` also stops others from
+   using your name; make sure first that any other email from this domain is signed too.
+5. **Key.** Under API Keys, create one with "Sending access", limited to this domain. It is shown once.
+6. **Two variables** in Vercel, for Production: `RESEND_API_KEY` is the key, marked as sensitive; `EMAIL_FROM` is
+   `Food Planner <hello@mail.example.com>`, with the domain you verified.
+
+The app stops at 60 sign-up and 30 password emails a day, under the free plan's 100 (`src/server/email-limits.ts`; raise them with your
+plan). When Resend refuses an email, the server log has "Sending an email failed" with its reason, such as `DAILY_QUOTA_EXCEEDED`.
+Resend keeps each email for 30 days, where you can see whether it was delivered.
 
 ## Before opening it to others
 

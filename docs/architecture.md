@@ -626,10 +626,21 @@ An account is optional. It adds one stored copy of the planner (the snapshot abo
 makes no request about accounts.
 
 - **Server.** Better Auth (email and password) over Drizzle and Postgres. `auth.ts` has the settings; its route opens only the
-  endpoints in `OPEN`, under the name it checked, and sets the caller's address itself. Passwords are hashed in `password.ts` (scrypt at an
+  endpoints in `OPEN` (not its own `verify-email` and `send-verification-email`), under the name it checked, and sets the caller's address itself. Passwords are hashed in `password.ts` (scrypt at an
   OWASP setting, the cost kept with each hash). Every other account route runs in `handle`, takes the account id from
   `requireAccount` (never from the request), and calls `requireSameOrigin` before a change. `log.ts` logs the kind of error and
   where, never its message: a database error quotes the values, which are people's plans and share tokens.
+- **Email proves the address** (`account-links.ts`). A password is only ever set through a link sent to the mailbox: sign-up takes an
+  email, stores a random password nobody has seen, and sends the same single-use link as "Forgot password?" (Better Auth's reset token,
+  kept hashed). So signing up with somebody else's address gives nothing. Do not let sign-up take a password: whoever reads
+  the email would confirm a password they did not choose. The link is `/set-password#token=…`; what follows `#` never reaches a server or a log,
+  and only the button on the page uses it. Setting a password confirms the address, ends every session and all other links.
+- **Nothing tells whether an address has an account.** The route writes its own answers for sign-up and reset, `even-time.ts` lets them (and
+  sign-in) leave on the half second, limits count every request, and a reset's email goes out after the answer (`after`), so its failure is only
+  logged. Sign-up always sends one email, so it waits and says when that failed.
+- **Sending** is `email.ts`: Resend over `fetch` in production, `.data/outbox` in development, memory in tests. `email-limits.ts` counts per
+  mailbox and per day in total (`email_count`); per caller is Better Auth's. Words are in `account-emails.ts`, which escapes everything.
+- **Weak passwords** (`weak-password.ts`, server only) are refused by zxcvbn's score, with the email as known words.
 - **Limits on guessing.** Better Auth counts tries per address and endpoint; `sign-in-limit.ts` also counts sign-ins per account, 100 an
   hour, with browsers that signed in to it before (a signed cookie) counted apart, so a stranger cannot lock the owner out.
   Per-address limits rely on `x-forwarded-for`, so the app must run behind a proxy that sets it. See `docs/security-audit.md`.
