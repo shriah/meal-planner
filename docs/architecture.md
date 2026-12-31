@@ -60,7 +60,7 @@ flowchart TD
     Worker -->|compileRules| RulesMod
     Worker -->|planWeek| Planner
     Worker -->|plan + problems + skipped rules| Gen
-    Gen -->|save| Active
+    Gen -->|save| Saved
     Nav --> Saved
     Exp --> API
     RulesT -.->|v14 upgrade converts old rules, lists dropped ones| Notices

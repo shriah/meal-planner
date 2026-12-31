@@ -6,7 +6,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
 import { runSeed } from '@/db/seed';
-import { getActivePlan } from '@/services/plan-db';
+import { getWeekPlan } from '@/services/plan-db';
+import { getISOWeekStart } from '@/services/week-utils'
 import { getSetupState } from '@/services/setup-db';
 import { usePlanStore } from '@/stores/plan-store';
 import { SetupGate } from './SetupGate';
@@ -60,7 +61,7 @@ describe('SetupWizard', () => {
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
     expect((await getSetupState()).setup).toBe('done');
-    expect((await getActivePlan())!.plan.slots).toHaveLength(21);
+    expect((await getWeekPlan(getISOWeekStart(new Date())))!.plan.slots).toHaveLength(21);
     expect((await db.rules.toArray()).map((r) => r.name)).toContain('Never Baingan Bharta');
   });
 
@@ -102,7 +103,7 @@ describe('SetupWizard', () => {
     for (let i = 0; i < 4; i++) await press('Next');
     await press('Save only');
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/rules'));
-    expect(await getActivePlan()).toBeUndefined();
+    expect(await getWeekPlan(getISOWeekStart(new Date()))).toBeUndefined();
   });
 
   it('says there is nothing to ask of an empty library', async () => {
