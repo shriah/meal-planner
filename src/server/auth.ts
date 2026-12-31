@@ -7,6 +7,7 @@ import { serverDb } from './db/client'
 import * as schema from './db/schema'
 import { logFailure } from './log'
 import { hashPassword, verifyPassword } from './password'
+import { limitSignIn, rememberBrowser } from './sign-in-limit'
 
 const DAY = 60 * 60 * 24
 
@@ -31,9 +32,11 @@ function createAuth() {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === '/sign-in/email') await limitSignIn(ctx)
         // Better Auth lets a session under a day old delete the account without the password; an open laptop should not.
         if (ctx.path === '/delete-user' && !ctx.body?.password) throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Invalid password' })
       }),
+      after: createAuthMiddleware(rememberBrowser),
     },
     // Counted in the database, so the limits hold across restarts and server instances.
     rateLimit: {

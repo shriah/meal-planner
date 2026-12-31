@@ -102,9 +102,11 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
           the address in memory for about a minute when you use an export, an error report, your account or a share link, to stop one
           visitor making too many requests. When someone signs up, signs in, changes a password or deletes an account, it is also
           stored with a count of the tries, to stop password guessing. Such an entry is
-          deleted an hour or more later, as other people sign in, and is not linked to an account. <Operator field="host" />, which runs the server, may keep its own logs of visits.
+          deleted an hour or more later, as other people sign in, and is not linked to an account. Tries to sign in are also counted for
+          the email they name, kept in a scrambled form for as long. <Operator field="host" />, which runs the server, may keep its own logs of visits.
         </p>
-        <p>There are no ads and no visitor tracking. The only cookie keeps you signed in, and is set only if you sign in.</p>
+        <p>There are no ads and no visitor tracking. There are two cookies, set only if you sign in. One keeps you signed in. The other stays
+          for a year and says that this browser has signed in to your account before, so that someone guessing at your password cannot keep you out.</p>
       </>
     ),
   },
