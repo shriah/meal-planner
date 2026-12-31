@@ -19,12 +19,15 @@ import {
   addTagValue,
   deleteTagGroup,
   deleteTagValue,
+  previewDeleteTagGroup,
+  previewDeleteTagValue,
   renameTagGroup,
   renameTagValue,
   setTagGroupMultiple,
 } from '@/services/tag-groups-db';
 import type { TagGroupRecord } from '@/types/tags';
 import { useLibraryLookup } from './LibraryLookup';
+import { RuleDecisions, type AskedRule, type Decisions } from './RuleDecision';
 
 /** A name being edited: what the user typed, the name shown when they started (the baseline), and the last name a save refused. */
 type NameEdit = { value: string; baseline: string; refused?: string };
@@ -69,8 +72,20 @@ function Switch({ checked, label, disabled, onClick }: { checked: boolean; label
   );
 }
 
-/** What a delete is waiting on: the thing to delete, and how many dishes would lose it. */
-type Pending = { key: string; label: string; dishes: number; run: () => Promise<void> };
+/**
+ * What a delete is waiting on: the thing to delete, how many dishes would lose it, the rules it would leave unable to
+ * work (each is deleted unless `decisions` says otherwise), and the delete itself.
+ */
+type Pending = {
+  key: string; label: string; dishes: number; decisions: Decisions;
+  /** Undefined while the rules are being read; the delete waits for them. */
+  asked: AskedRule[] | undefined;
+  /** Set when the rules could not be read; the delete then stays unavailable. */
+  error?: string;
+  run: (decisions: Decisions) => Promise<void>;
+};
+/** What a delete button hands over; the rules it would ask about are read when it is pressed. */
+type DeleteRequest = Pick<Pending, 'key' | 'label' | 'dishes' | 'run'> & { preview: () => Promise<AskedRule[]> };
 
 /** The sheet's content. Mounted only while the sheet is open, so the library is not read while it is closed. */
 function TagGroupsContent() {
@@ -156,10 +171,27 @@ function TagGroupsContent() {
       return valueId === undefined ? held.length > 0 : held.includes(valueId);
     }).length;
 
-  /** Deletes now when no dish holds it; otherwise asks first. */
-  function requestDelete(next: Pending) {
-    if (next.dishes === 0) void run(next.key, next.key, next.run);
-    else setPending((current) => (current?.key === next.key ? null : next));
+  /**
+   * A value dishes hold asks first, at once, and the rules it would break fill in when read. A value no dish holds is deleted
+   * as soon as the rules are read and none needs a decision. A failed read keeps the delete unavailable.
+   */
+  async function requestDelete({ preview, ...request }: DeleteRequest) {
+    if (pending?.key === request.key) {
+      setPending(null);
+      return;
+    }
+    const waiting: Pending = { ...request, asked: undefined, decisions: {} };
+    const holds = request.dishes > 0;
+    if (holds) setPending(waiting);
+    const settle = (change: Partial<Pending>) =>
+      setPending((current) => (holds ? (current?.key === request.key ? { ...current, ...change } : current) : { ...waiting, ...change }));
+    try {
+      const asked = await preview();
+      if (!holds && asked.length === 0) void run(request.key, request.key, () => request.run({}));
+      else settle({ asked });
+    } catch {
+      settle({ error: 'Could not check which rules this affects. Close this and try again.' });
+    }
   }
 
   async function handleAddValue(group: TagGroupRecord) {
@@ -179,7 +211,7 @@ function TagGroupsContent() {
 
   function renderValue(group: TagGroupRecord, value: TagGroupRecord['values'][number]) {
     const key = valueKey(group.id, value.id);
-    const remove = () => deleteTagValue(group.id, value.id);
+    const remove = async (decisions: Decisions) => { await deleteTagValue(group.id, value.id, decisions) };
     return (
       <div key={value.id} className="space-y-1">
         <div className="flex items-center gap-2" role="listitem" aria-label={`${group.name}: ${value.name}`}>
@@ -190,7 +222,7 @@ function TagGroupsContent() {
             variant="ghost"
             aria-label={`Delete ${group.name} value ${value.name}`}
             disabled={busy[key]}
-            onClick={() => requestDelete({ key, label: value.name, dishes: heldBy(group.id, value.id), run: remove })}
+            onClick={() => void requestDelete({ key, label: value.name, dishes: heldBy(group.id, value.id), run: remove, preview: () => previewDeleteTagValue(group.id, value.id) })}
           >
             <Trash2 className="h-4 w-4" />
           </Button>
@@ -202,27 +234,35 @@ function TagGroupsContent() {
   }
 
   function renderConfirm(next: Pending) {
+    const decide = (ruleId: number, decision: Decisions[number]) =>
+      setPending((current) => (current ? { ...current, decisions: { ...current.decisions, [ruleId]: decision } } : current));
     return (
-      <Alert variant="destructive" className="flex items-center justify-between gap-2">
-        <span className="text-xs">
-          {`Remove from ${next.dishes} ${next.dishes === 1 ? 'dish' : 'dishes'}? “${next.label}” is taken off ${next.dishes === 1 ? 'it' : 'them'}.`}
-        </span>
-        <div className="flex shrink-0 gap-2">
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            disabled={busy[next.key]}
-            aria-label={`Remove ${next.label}`}
-            onClick={() => void run(next.key, next.key, next.run).then((ok) => ok && setPending(null))}
-          >
-            Remove
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setPending(null)}>
-            Keep {next.label}
-          </Button>
-        </div>
-      </Alert>
+      <div className="space-y-2">
+        <Alert variant="destructive" className="flex items-center justify-between gap-2">
+          <span className="text-xs">
+            {next.dishes > 0
+              ? `Remove from ${next.dishes} ${next.dishes === 1 ? 'dish' : 'dishes'}? “${next.label}” is taken off ${next.dishes === 1 ? 'it' : 'them'}.`
+              : `Delete “${next.label}”?`}
+          </span>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={busy[next.key] || next.asked === undefined}
+              aria-label={`Remove ${next.label}`}
+              onClick={() => void run(next.key, next.key, () => next.run(next.decisions)).then((ok) => ok && setPending(null))}
+            >
+              Remove
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPending(null)}>
+              Keep {next.label}
+            </Button>
+          </div>
+        </Alert>
+        {next.error && <p className="text-xs text-destructive" role="alert">{next.error}</p>}
+        <RuleDecisions rules={next.asked} decisions={next.decisions} onChange={decide} />
+      </div>
     );
   }
 
@@ -240,7 +280,7 @@ function TagGroupsContent() {
             variant="ghost"
             aria-label={`Delete ${group.name}`}
             disabled={busy[key]}
-            onClick={() => requestDelete({ key, label: group.name, dishes: heldBy(group.id), run: () => deleteTagGroup(group.id) })}
+            onClick={() => void requestDelete({ key, label: group.name, dishes: heldBy(group.id), run: async (decisions) => { await deleteTagGroup(group.id, decisions) }, preview: () => previewDeleteTagGroup(group.id) })}
           >
             <Trash2 className="h-4 w-4" />
           </Button>

@@ -9,6 +9,11 @@ import { resolveSeededCurryCompatibilityIds } from '@/db/seed-data';
 import { getCategoriesByPart } from '@/services/category-db';
 import { getComponentsByPart, getOwnedRule, getOwnedRules } from '@/services/food-db';
 import { getParts } from '@/services/parts-db';
+import { deleteCategory } from '@/services/category-db';
+import { deleteComponent } from '@/services/food-db';
+import { deletePart } from '@/services/parts-edit';
+import { deleteTagGroup } from '@/services/tag-groups-db';
+import { loadPlanningInput } from '@/services/planning';
 import type { ComponentRecord } from '@/types/component';
 import type { ConvertedPartKey } from '@/types/part';
 
@@ -37,6 +42,7 @@ describe('runSeed', () => {
     await db.rules.clear();
     await db.parts.clear();
     await db.tag_groups.clear();
+    await db.app_state.clear();
   });
 
   it('seeds once when two calls overlap', async () => {
@@ -45,6 +51,7 @@ describe('runSeed', () => {
     await db.categories.clear();
     await db.components.clear();
     await db.rules.clear();
+    await db.app_state.clear(); // the first-run flag is what says the library is new
 
     await Promise.all([runSeed(), runSeed()]);
 
@@ -329,6 +336,90 @@ describe('runSeed', () => {
 
       expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Dietary', 'Protein', 'Occasion']);
       expect(await db.components.count()).toBe(0);
+    });
+    it('recreates nothing when every dish, part and tag group was deleted and the seed runs again', async () => {
+      await runSeed();
+      await db.components.clear();
+      await db.categories.clear();
+      await db.rules.clear();
+      await db.parts.clear();
+      await db.tag_groups.clear();
+
+      await runSeed();
+
+      expect(await db.parts.count()).toBe(0);
+      expect(await db.tag_groups.count()).toBe(0);
+      expect(await db.components.count()).toBe(0);
+      expect(await db.rules.count()).toBe(0);
+      expect(await db.categories.count()).toBe(0);
+    });
+
+    it('does not seed a started library that has parts and no dishes', async () => {
+      await ensurePartsAndTagGroups();
+      await db.app_state.put({ id: 'app', initialised: true });
+
+      await runSeed();
+
+      expect(await db.components.count()).toBe(0);
+      expect(await db.rules.count()).toBe(0);
+      expect(await db.parts.count()).toBe(4);
+    });
+
+    it('seeds a new library as before and ends started', async () => {
+      expect(await db.app_state.get('app')).toBeUndefined();
+
+      await runSeed();
+
+      expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true });
+      expect(await db.parts.count()).toBe(4);
+      expect(await db.components.count()).toBeGreaterThan(0);
+    });
+
+    it('creates one set of starting parts when two calls overlap', async () => {
+      await Promise.all([runSeed(), runSeed()]);
+
+      expect(await db.parts.count()).toBe(4);
+      expect(await db.tag_groups.count()).toBe(4);
+    });
+
+    it('leaves everything deleted after the database is closed and opened again', async () => {
+      await runSeed();
+      for (const c of await db.components.toArray()) await deleteComponent(c.id);
+      for (const c of await db.categories.toArray()) await deleteCategory(c.id);
+      for (const p of await getParts()) await deletePart(p.id);
+      for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
+
+      db.close();
+      await db.open();
+      await runSeed();
+      const input = await loadPlanningInput();
+
+      expect(input.parts).toEqual([]);
+      expect(input.library).toEqual([]);
+      expect(input.categories).toEqual([]);
+      expect(await db.tag_groups.count()).toBe(0);
+      expect(await db.parts.count()).toBe(0);
+      expect(await db.components.count()).toBe(0);
+      expect(await db.categories.count()).toBe(0);
+      // Every rule that named a deleted part, dish, category or tag went with it; only the two frequency preferences name none.
+      expect((await db.rules.toArray()).map((r) => r.default_key).sort()).toEqual(['avoid-rare', 'prefer-frequent']);
+    });
+
+    it('marks the library started even when the seed is skipped, so parts deleted afterwards stay deleted', async () => {
+      // A new library holding only three of the four starting tag groups: the parts are made, the seed is skipped.
+      const at = new Date().toISOString();
+      await db.tag_groups.bulkAdd(CONVERTED_TAG_GROUP_KEYS.slice(0, 3).map((k, position) => {
+        const { name, multiple, values } = CONVERTED_TAG_GROUPS[k];
+        return { name, position, multiple, values: values.map((v, i) => ({ id: i + 1, name: v })), legacy: k, created_at: at };
+      }) as never[]);
+      await runSeed();
+      expect(await db.parts.count()).toBe(4);
+      expect(await db.components.count()).toBe(0);
+      await db.parts.clear();
+
+      await runSeed();
+
+      expect(await db.parts.count()).toBe(0);
     });
   });
 });

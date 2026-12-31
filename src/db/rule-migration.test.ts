@@ -1831,3 +1831,87 @@ describe('v29 categories lose their stored kind', () => {
     expect(withoutCategoryKind(await db.categories.toArray())).toEqual([]);
   });
 });
+
+// v29 stores: saved meals dropped, categories keyed by part.
+const V29_STORES = {
+  categories: '++id, name, part_id',
+  components: '++id, part_id, category_id',
+  meals: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+};
+
+describe('v30 a used library is marked as started', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PART = { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now };
+  const DISH = { id: 10, name: 'Rice', part_id: 1, category_id: 1, tags: {}, created_at: now };
+  const RULE = { id: 1, name: 'Rule', enabled: true, spec: { template: 'allowed_meals', params: { match: { field: 'id', op: 'is', value: 10 }, meals: ['lunch'], strength: 'must' } }, created_at: now };
+
+  async function openV29(fill: (v29: Dexie) => Promise<void>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v29 = new Dexie('FoodPlannerDB');
+    v29.version(29).stores(V29_STORES);
+    await v29.open();
+    await fill(v29);
+    v29.close();
+    await db.open();
+  }
+
+  it('marks a library with a part and no dishes as started', async () => {
+    await openV29(async (v29) => { await v29.table('parts').add(PART); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+  });
+
+  it('marks a library with a dish and no parts as started, and gives it no parts', async () => {
+    await openV29(async (v29) => { await v29.table('components').add(DISH); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+    expect(await db.parts.count()).toBe(0);
+  });
+
+  it('leaves a library with neither unset, so it is still new', async () => {
+    await openV29(async () => {});
+
+    expect(await db.app_state.get('app')).toBeUndefined();
+  });
+
+  it('marks a library that has only tag groups as started', async () => {
+    await openV29(async (v29) => { await v29.table('tag_groups').add({ name: 'Dietary', position: 0, multiple: true, values: [], legacy: 'dietary', created_at: now }); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+    expect(await db.parts.count()).toBe(0);
+  });
+
+  it('marks a library that has only rules, categories or saved plans as started', async () => {
+    for (const [table, row] of [
+      ['rules', RULE],
+      ['categories', { id: 1, name: 'rice-based', part_id: 1, created_at: now }],
+      ['saved_plans', { week_start: '2026-01-05', slots: [], locks: {}, created_at: now }],
+    ] as const) {
+      await openV29(async (v29) => { await v29.table(table).add(row); });
+
+      expect(await db.app_state.toArray(), table).toEqual([{ id: 'app', initialised: true }]);
+    }
+  });
+
+  it('writes to no other table', async () => {
+    const rows = async (d: Dexie) => JSON.stringify(await Promise.all(['parts', 'components', 'rules', 'categories', 'saved_plans', 'notices'].map((t) => d.table(t).toArray())));
+    let before = '';
+    await openV29(async (v29) => {
+      await v29.table('parts').add(PART);
+      await v29.table('components').add(DISH);
+      await v29.table('rules').add(RULE);
+      before = await rows(v29);
+    });
+
+    expect(await rows(db)).toBe(before);
+  });
+});

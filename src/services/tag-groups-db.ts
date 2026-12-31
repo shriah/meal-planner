@@ -1,5 +1,6 @@
 import { db } from '@/db/client';
 import { nextTagValueId } from '@/db/parts';
+import { cleanRules, previewCleanup, type CleanupDecision, type CleanupResult } from '@/services/rule-cleanup';
 import type { TagGroupRecord } from '@/types/tags';
 
 function validName(name: string, what: string, taken: readonly { id: number; name: string }[], selfId?: number): string {
@@ -12,8 +13,10 @@ function validName(name: string, what: string, taken: readonly { id: number; nam
   return trimmed;
 }
 
-/** Runs `edit` in one transaction over the tag groups and the dishes that hold their values. */
-const inTransaction = <T>(edit: () => Promise<T>) => db.transaction('rw', db.tag_groups, db.components, db.parts, db.categories, edit);
+/** Runs `edit` in one transaction over the tag groups, the dishes that hold their values and the rules that name them. */
+const inTransaction = <T>(edit: () => Promise<T>) => db.transaction('rw', [db.tag_groups, db.components, db.parts, db.categories, db.rules, db.notices], edit);
+
+const NONE: CleanupResult = { changed: [], removed: [], switchedOff: [] };
 
 async function groupOf(id: number): Promise<TagGroupRecord> {
   const group = await db.tag_groups.get(id);
@@ -64,13 +67,18 @@ export async function setTagGroupMultiple(id: number, multiple: boolean): Promis
   });
 }
 
-/** Deletes a tag group, starting ones included, and removes it from every dish. */
-export async function deleteTagGroup(id: number): Promise<void> {
-  await inTransaction(async () => {
+/** The rules deleting a tag group would stop to ask about. */
+export const previewDeleteTagGroup = (id: number) => previewCleanup({ tagGroups: [id] });
+
+/** Deletes a tag group, starting ones included, removes it from every dish, and cleans the rules that name any value of it. */
+export async function deleteTagGroup(id: number, decisions?: Record<number, CleanupDecision>): Promise<CleanupResult> {
+  return inTransaction(async () => {
     const group = await db.tag_groups.get(id);
-    if (!group) return;
+    if (!group) return NONE;
     await removeFromDishes(id, () => true, true);
+    const result = await cleanRules({ tagGroups: [id] }, decisions);
     await db.tag_groups.delete(id);
+    return result;
   });
 }
 
@@ -95,11 +103,16 @@ export async function renameTagValue(groupId: number, valueId: number, name: str
   });
 }
 
-/** Deletes a value (of a converted group too) and removes it from the dishes that hold it. */
-export async function deleteTagValue(groupId: number, valueId: number): Promise<void> {
-  await inTransaction(async () => {
+/** The rules deleting a tag value would stop to ask about. */
+export const previewDeleteTagValue = (group: number, value: number) => previewCleanup({ tags: [{ group, value }] });
+
+/** Deletes a value (of a converted group too), removes it from the dishes that hold it, and cleans the rules that name it. */
+export async function deleteTagValue(groupId: number, valueId: number, decisions?: Record<number, CleanupDecision>): Promise<CleanupResult> {
+  return inTransaction(async () => {
     const group = await groupOf(groupId);
     await removeFromDishes(groupId, (v) => v === valueId);
+    const result = await cleanRules({ tags: [{ group: groupId, value: valueId }] }, decisions);
     await db.tag_groups.update(groupId, { values: group.values.filter((v) => v.id !== valueId) });
+    return result;
   });
 }

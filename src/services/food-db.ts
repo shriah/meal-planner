@@ -1,6 +1,7 @@
 import { db } from '@/db/client';
 import type { RuleRecord } from '@/db/client';
-import { cleanWhen, defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, readLink, ownedSlot, whenParts, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
+import { cleanRules, previewCleanup, type CleanupDecision, type CleanupResult } from '@/services/rule-cleanup';
+import { defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, ownedSlot, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
 import type { PartRecord } from '@/types/part';
 import { capRules } from '@/rules/defaults';
 import type { ComponentRecord } from '@/types/component';
@@ -41,28 +42,21 @@ export async function updateComponent(id: number, changes: Partial<ComponentReco
   });
 }
 
-/** Deleting a component also deletes the rules it owns. */
-export async function deleteComponent(id: number): Promise<void> {
-  await db.transaction('rw', db.components, db.rules, db.parts, async () => {
+/** The rules deleting a dish would stop to ask about, not counting the rules the dish owns (they go with it). */
+export async function previewDeleteComponent(id: number) {
+  const owned = new Set(await db.rules.where('owner_component_id').equals(id).primaryKeys());
+  return (await previewCleanup({ components: [id] })).filter((r) => !owned.has(r.ruleId));
+}
+
+/** Deleting a component also deletes the rules it owns; every other rule that names it is cleaned (`cleanRules`). */
+export async function deleteComponent(id: number, decisions?: Record<number, CleanupDecision>): Promise<CleanupResult> {
+  return db.transaction('rw', db.components, db.rules, db.parts, db.notices, async () => {
     await db.rules.where('owner_component_id').equals(id).delete();
-    const parts = await partsInOrder();
-    // Other dishes' links to this one lose it; a link left with no dish is removed. A link waiting for this dish loses
-    // it from that part of its condition, and is removed when the part is left empty, so its condition never widens.
-    await db.rules.where('owner_component_id').above(0).modify((rule, ref) => {
-      const link = readLink(rule, parts);
-      if (!link) return;
-      const named = link.target.kind === 'dish' && link.values.includes(id);
-      const waits = whenParts(link.when).some(([, ids]) => ids.includes(id));
-      if (!named && !waits) return;
-      const rest = link.values.filter((v) => !named || v !== id);
-      const when = whenParts(link.when).map(([part, ids]): [number, number[]] => [part, ids.filter((v) => v !== id)]);
-      if (rest.length === 0 || when.some(([, ids]) => ids.length === 0)) delete (ref as { value?: unknown }).value;
-      else {
-        const kept = cleanWhen(Object.fromEntries(when));
-        rule.spec = linkRule({ id: rule.owner_component_id as number, name: '' }, { ...link, values: rest, ...(kept && { when: kept }) }, parts).spec;
-      }
-    });
+    // Other dishes' links to this one lose it, and a link left with no dish is removed; a link waiting for this dish
+    // loses it, and is removed when its list is left empty, so its condition never widens.
+    const result = await cleanRules({ components: [id] }, decisions);
     await db.components.delete(id);
+    return result;
   });
 }
 
