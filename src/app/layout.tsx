@@ -4,6 +4,7 @@ import "./globals.css";
 import { cn } from "@/lib/utils";
 import { SeedBootstrap } from "@/db/seed";
 import { AppNav } from "@/components/plan/AppNav";
+import { ReloadAfterRestore } from "@/components/settings/ReloadAfterRestore";
 import { Toaster } from "sonner";
 
 const notoSansHeading = Noto_Sans({subsets:['latin'],variable:'--font-heading'});
@@ -42,6 +43,7 @@ export default function RootLayout({
             {children}
           </main>
         </SeedBootstrap>
+        <ReloadAfterRestore />
         <Toaster />
       </body>
     </html>
