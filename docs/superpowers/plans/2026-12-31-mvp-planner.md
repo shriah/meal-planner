@@ -45,3 +45,12 @@ regenerate; component tests; a browser check at 390 px and desktop width.
 ## Left out
 
 Skipping for a date range, skipping one part of a meal, a reason for a skip, skipping a whole day in one tap.
+
+## Guided setup
+
+One question, "Any meals you do not eat at home?", then the days of each meal chosen (weekdays to start with). Each meal makes one `skip_meal` rule. A meal
+never eaten is asked nothing else, and how often and region counts are worked out from the meals left.
+
+## Not done
+
+"How often" over any N days in a row and "No repeats" within a day (stage 3 of the gap plan) are left for after the MVP.
