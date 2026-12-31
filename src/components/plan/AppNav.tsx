@@ -10,8 +10,8 @@ export function AppNav() {
   const assistantOn = useAssistantOn()
 
   return (
-    <nav className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 border-b sm:px-8">
-      <Link href="/" className="text-lg font-semibold font-heading">
+    <nav className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 border-b sm:gap-x-4 sm:px-8">
+      <Link href="/" className="whitespace-nowrap text-base font-semibold font-heading sm:text-lg">
         Food Planner
       </Link>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-4">
@@ -19,7 +19,8 @@ export function AppNav() {
           Shopping
         </Link>
         <Link href="/library" className="text-sm text-muted-foreground hover:text-foreground">
-          Meal Library
+          {/* A phone's nav has room for one word, so everything fits beside the app's name. */}
+          <span className="sr-only sm:not-sr-only">Meal </span>Library
         </Link>
         <Link href="/rules" className="text-sm text-muted-foreground hover:text-foreground">
           Rules

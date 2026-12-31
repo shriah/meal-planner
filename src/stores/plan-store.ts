@@ -1,6 +1,7 @@
 'use client'
 import { create } from 'zustand'
 import type { DayOfWeek, DishLocks, MealKey, PlanSlot, WeeklyPlan } from '@/types/plan'
+import { shareOrDownload } from '@/lib/hand-over-file'
 import { getISOWeekStart, addWeeks, formatWeekLabel } from '@/services/week-utils'
 import { generatePlan, loadPlanningInput } from '@/services/planning'
 import { explainPlan, pairedSides, type PlanningInput, type PlanningOutcome, type PlanProblem, type PairedSide } from '@/services/plan-generation'
@@ -420,27 +421,11 @@ export const usePlanStore = create<PlanStore>((set, get) => {
         }
         const blob = await response.blob()
 
-        const weekSlug = currentWeekStart
-        const filename = `meal-plan-${weekSlug}.png`
-
-        // Try Web Share API on mobile first
-        const file = new File([blob], filename, { type: 'image/png' })
-        if (typeof navigator !== 'undefined' && navigator.canShare?.({ files: [file] })) {
-          await navigator.share({ files: [file], title: 'Meal Plan' })
-        } else {
-          // Desktop / fallback: trigger download
-          const url = URL.createObjectURL(blob)
-          const a = document.createElement('a')
-          a.href = url
-          a.download = filename
-          a.click()
-          URL.revokeObjectURL(url)
-        }
+        const filename = `meal-plan-${currentWeekStart}.png`
+        await shareOrDownload(new File([blob], filename, { type: 'image/png' }), 'Meal Plan')
         set({ isExporting: false })
-      } catch (e) {
-        // Closing the phone's share sheet is a choice, not a failure.
-        const closed = e instanceof Error && e.name === 'AbortError'
-        set({ isExporting: false, exportError: closed ? null : 'Export failed. Try again.' })
+      } catch {
+        set({ isExporting: false, exportError: 'Export failed. Try again.' })
       }
     },
   }

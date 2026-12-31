@@ -151,7 +151,8 @@ export function PlanBoard() {
         ) : (
           <div className="overflow-x-auto mt-4">
             <div
-              className="grid gap-2"
+              // As wide as its columns: a box narrower than them would take the meal names away with it when scrolled.
+              className="grid min-w-[976px] gap-2"
               style={{ gridTemplateColumns: '80px repeat(7, minmax(120px, 1fr))' }}
             >
               {/* Header row: empty corner + 7 day headers */}

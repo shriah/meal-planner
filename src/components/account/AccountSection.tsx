@@ -17,7 +17,7 @@ import { useAccountAction } from './use-account-action'
 export function AccountSection() {
   const account = useStoredValue(SYNC_ACCOUNT)
   return (
-    <SettingsSection title="Account">
+    <SettingsSection id="account" title="Account">
       {account ? <SignedInAccount account={account} /> : (
         <>
           <p className="text-muted-foreground">

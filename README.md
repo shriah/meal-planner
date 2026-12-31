@@ -34,7 +34,7 @@ For production: `npm run build`, then `npm start` with the settings below. The b
 ```bash
 npm test                  # all tests
 npx vitest run src/path/file.test.ts
-npx tsc --noEmit          # types
+npm run typecheck         # types
 npm run lint
 npm run rule-cases        # the planner's rule cases; writes rule-cases-report.html
 ```

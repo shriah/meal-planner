@@ -1,3 +1,4 @@
+import { downloadFile } from '@/lib/hand-over-file'
 import { storedText, useStoredValue } from '@/lib/stored-value'
 import { checkSnapshot, MAX_SNAPSHOT_BYTES, parseSnapshot, restoreSnapshot, SnapshotError, takeSnapshot, type Snapshot } from './snapshot'
 
@@ -25,13 +26,10 @@ async function askToKeepData(): Promise<void> {
 
 /** Hands a snapshot to the browser as a download. */
 export function downloadSnapshot(snapshot: Snapshot): void {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot)], { type: 'application/json' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `food-planner-backup-${localDate(new Date(snapshot.createdAt))}.json`
-  link.click()
-  // Some browsers read the file only after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  downloadFile(
+    new Blob([JSON.stringify(snapshot)], { type: 'application/json' }),
+    `food-planner-backup-${localDate(new Date(snapshot.createdAt))}.json`,
+  )
 }
 
 export async function saveBackupFile(): Promise<void> {

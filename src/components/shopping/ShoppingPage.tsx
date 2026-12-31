@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { WeekNavigator } from '@/components/plan/WeekNavigator'
+import { useSetupState } from '@/components/setup/useSetup'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -31,6 +32,20 @@ export function ShoppingPage() {
         <Week list={list} weekStart={weekStart} thisWeek={thisWeek} />
       )}
     </div>
+  )
+}
+
+/** Plans the week shown, once guided setup is out of the way: a library just created is asked its questions first. */
+function PlanWeekButton() {
+  const setup = useSetupState()
+  const isGenerating = usePlanStore((s) => s.isGenerating)
+  const generateFresh = usePlanStore((s) => s.generateFresh)
+  if (!setup) return null
+  if (setup.setup === 'pending') return <Button asChild size="lg" className="text-sm"><Link href="/setup">Plan your first week</Link></Button>
+  return (
+    <Button size="lg" className="text-sm" disabled={isGenerating} onClick={() => void generateFresh()}>
+      {isGenerating ? 'Planning…' : 'Plan this week'}
+    </Button>
   )
 }
 
@@ -64,12 +79,8 @@ function Week({ list, weekStart, thisWeek }: { list: NonNullable<ReturnType<type
             <p className="text-sm text-muted-foreground">No meals were planned, so there is nothing to buy.</p>
           ) : (
             <>
-              <p className="text-sm text-muted-foreground">
-                {weekStart === thisWeek
-                  ? 'Generate a plan on the plan board, and what its dishes need is listed here.'
-                  : 'On the plan board, use the arrows to go to this week and generate a plan. What its dishes need is listed here.'}
-              </p>
-              <Button asChild size="lg"><Link href="/">Go to the plan board</Link></Button>
+              <p className="text-sm text-muted-foreground">Plan it, and what its dishes need is listed here.</p>
+              <PlanWeekButton />
             </>
           )}
         </div>

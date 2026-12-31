@@ -110,15 +110,25 @@ describe('ShoppingPage', () => {
     expect(await screen.findByRole('link', { name: 'Khichdi' })).toHaveAttribute('href', `/library#dish-${id}`);
   });
 
-  it('says how to plan an empty week, and says less about a past one', async () => {
+  it('plans an empty week from here, the week shown, and offers nothing for a past one', async () => {
+    await db.app_state.update('app', { setup: 'done' });
     render(<ShoppingPage />);
     expect(await screen.findByText('Nothing planned for this week')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Go to the plan board' })).toHaveAttribute('href', '/');
     expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
-
     await userEvent.click(screen.getByRole('button', { name: 'Previous week' }));
     expect(await screen.findByText(/No meals were planned/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Go to the plan board' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Plan this week' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan this week' }));
+    expect(await section('Vegetables and fruit')).toBeInTheDocument();
+    expect((await db.saved_plans.toArray()).map((p) => p.week_start)).toEqual([addWeeks(week, 1)]);
+  });
+
+  it('sends a library just created to guided setup, which plans its first week', async () => {
+    render(<ShoppingPage />);
+    expect(await screen.findByRole('link', { name: 'Plan your first week' })).toHaveAttribute('href', '/setup');
   });
 
   describe('sending the list', () => {

@@ -47,13 +47,24 @@ earlier weeks, several people editing one plan.
 
 ## For the owner to do
 
-Create the Vercel project (Hobby) and the Neon database (Free), verify a domain at Resend (Free) and
-make its key, set the secrets, review the privacy text, and deploy.
+None of this is done yet; the steps are in the README under "Put it online".
+
+- [ ] Fill in `src/app/privacy/operator.ts` (name, contact, hosting company, database company) and review the privacy text. Until
+  then the public page shows highlighted placeholders.
+- [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address.
+- [ ] Have a domain of your own, add it at Resend (Free) with its DNS records and DMARC, and make a send-only key limited to it (README,
+  "Email: Resend"). Without a domain Resend delivers only to your own address, so nobody else can make an account.
+- [ ] Create the Vercel project (Hobby), choose its region next to the database, and set `DATABASE_URL` (pooled),
+  `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `RESEND_API_KEY` and `EMAIL_FROM` for Production.
+- [ ] Deploy, then try the whole flow on a real iPhone and a real Android phone: the release check used desktop Chrome at phone size only.
+- [ ] Sign up and use "Forgot password?" with addresses at two mail companies, and look whether the emails land in spam. No email was really
+  sent while building.
+
 Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
 charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.
 
 ## Done means
 
-Every track: tests, `npx tsc --noEmit` and `npm run lint` pass; planner and rule changes also pass `npm run rule-cases`;
+Every track: tests, `npm run typecheck` and `npm run lint` pass; planner and rule changes also pass `npm run rule-cases`;
 UI is checked in a real browser at 390 px and at desktop width. Release: a new person goes from first visit to a planned
 week, a shopping list, a backup and a shared link on a phone-sized screen.

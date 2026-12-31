@@ -9,6 +9,9 @@ import { EmailRefused, setSendEmail } from './email'
 import { SIGN_INS_PER_ACCOUNT } from './sign-in-limit'
 import { answerTimes } from './even-time'
 
+// As in `accounts.test.ts`: passwords are hashed for real.
+vi.setConfig({ testTimeout: 30_000 })
+
 let addresses = 0
 const newAddress = () => `link${++addresses}@example.com`
 const lastTo = (email: string) => emailsTo(email).at(-1)!

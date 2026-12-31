@@ -743,7 +743,6 @@ describe('exportPlan', () => {
   it.each([
     ['shows the server\'s own words when it refuses', async () => Response.json({ error: 'Too many requests.' }, { status: 429 }), 'Too many requests.'],
     ['says so when the answer is not ours', async () => new Response('<html>', { status: 502 }), 'Export failed. Try again.'],
-    ['is not a failure when the share sheet is closed', async () => { throw new DOMException('closed', 'AbortError'); }, null],
   ])('%s', async (_, answer, message) => {
     usePlanStore.setState({ plan: makePlan() });
     vi.stubGlobal('fetch', vi.fn(answer));
@@ -980,9 +979,11 @@ describe('having a dish again', () => {
     expect(leftovers()).toEqual({});
     expect(curries('tuesday-lunch')).toEqual([SAMBAR]);
     await db.components.delete(DAL);
+    const generated = vi.spyOn(planningService, 'generatePlan');
     await store().regenerate();
-    // Free again: nothing asks for a curry, so none is kept.
-    expect(curries('tuesday-lunch')).toEqual([]);
+    // Free again: nothing holds Sambar at Tuesday lunch. The planner may still put it there by chance.
+    expect(generated).toHaveBeenCalledExactlyOnceWith({ pins: {}, meals: { 'thursday-lunch': 'skip' }, leftovers: {} });
+    generated.mockRestore();
   });
 
   it('having a leftover again counts from the meal it was cooked for', async () => {

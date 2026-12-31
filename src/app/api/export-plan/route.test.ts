@@ -42,6 +42,27 @@ describe('POST /api/export-plan', () => {
     expect(res.status).toBe(200);
   }, 30_000);
 
+  // A script without a font is drawn as one empty box a letter, so two words of three plain letters would look the same.
+  it.each([
+    ['Devanagari', 'कमल', 'गरम'],
+    ['Bengali', 'কমল', 'গরম'],
+    ['Gujarati', 'કમલ', 'ગરમ'],
+    ['Gurmukhi', 'ਕਮਲ', 'ਗਰਮ'],
+    ['Odia', 'କମଳ', 'ଗରମ'],
+    ['Tamil', 'கமல', 'சரம'],
+    ['Telugu', 'కమల', 'గరమ'],
+    ['Kannada', 'ಕಮಲ', 'ಗರಮ'],
+    ['Malayalam', 'കമല', 'ഗരമ'],
+  ])('draws the letters of a dish named in %s', async (_, one, other) => {
+    const POST = await freshPost();
+    const image = async (text: string) => {
+      const res = await POST(send(JSON.stringify(week(`Idli, ${text}`))));
+      expect(res.status).toBe(200);
+      return Buffer.from(await res.arrayBuffer());
+    };
+    expect((await image(one)).equals(await image(other))).toBe(false);
+  });
+
   it.each([
     ['not JSON', '{'],
     ['no meals', JSON.stringify({ ...week('x'), slots: [] })],

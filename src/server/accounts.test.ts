@@ -7,6 +7,9 @@ import { serverDb } from './db/client'
 import { account, plannerSnapshot, rateLimit, session, user } from './db/schema'
 import { SIGN_INS_PER_ACCOUNT } from './sign-in-limit'
 
+// Passwords are hashed for real, which is slow on purpose: ten tries take seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 })
+
 const snapshot = (dish: string): Snapshot => ({
   format: FORMAT, formatVersion: FORMAT_VERSION, databaseVersion: 30, createdAt: '2026-12-31T10:00:00.000Z',
   tables: { components: [{ id: 1, name: dish }] },
