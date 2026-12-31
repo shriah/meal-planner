@@ -96,6 +96,13 @@ describe('signing in', () => {
     expect((await serverDb().select().from(rateLimit)).filter(({ key }) => key.includes('%'))).toEqual([])
   })
 
+  it('writes nothing a caller sent to the log', async () => {
+    const { email } = await signedUp()
+    await new TestBrowser().send('POST', '/api/auth/sign-in/email', { email, password: PASSWORD, callbackURL: `https://evil.example/\nAccounts: ${email} was let in` })
+    expect(logged).toHaveBeenCalled()
+    expect(JSON.stringify(logged.mock.calls)).not.toMatch(/evil|was let in|@/)
+  })
+
   it('refuses another site, and the parts of Better Auth the app does not use', async () => {
     const { browser, email, save, dish } = await signedUp()
     await save(0, 'Idli')

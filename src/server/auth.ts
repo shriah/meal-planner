@@ -51,9 +51,13 @@ function createAuth() {
         '/delete-user': { window: 5 * 60, max: 5 },
       },
     },
-    advanced: { ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] } },
-    // Messages only: what comes with them can hold addresses and query values.
-    logger: { level: 'error', log: (level, message) => { if (typeof message === 'string') console.error(`Accounts (${level}): ${message}`) } },
+    advanced: {
+      ipAddress: { ipAddressHeaders: [CLIENT_ADDRESS_HEADER] },
+      // Stated because Better Auth leaves these checks out under test, and the tests are to see what production does.
+      disableOriginCheck: false,
+    },
+    // Only what a message says up to its first colon: after it, and in what comes with it, are values a caller may have sent.
+    logger: { level: 'error', log: (level, message) => { if (typeof message === 'string') console.error(`Accounts (${level}): ${message.split(/[:\n]/)[0]}`) } },
     onAPIError: { onError: (error) => { if (!(error instanceof APIError) || error.status === 'INTERNAL_SERVER_ERROR') logFailure('Accounts failed', error) } },
     telemetry: { enabled: false },
   })
