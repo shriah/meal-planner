@@ -88,53 +88,55 @@ export function ComponentRow({
           }
         }}
       >
-        {/* Component name */}
-        <span className="flex-1 text-sm truncate">{component.name}</span>
+        {/* The name has a line of its own on a phone, where its badges would leave it no room. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <span className="basis-full text-sm wrap-break-word sm:min-w-48 sm:flex-1 sm:basis-0">{component.name}</span>
 
-        {/* Tag badges, by group in group order */}
-        <div className="flex gap-1 flex-wrap">
-          {tagBadges.map(tag => (
-            <Badge key={tag.key} variant={tag.first ? 'secondary' : 'outline'} className="shrink-0 text-sm px-2 py-0.5">
-              {tag.text}
+          {/* Tag badges, by group in group order */}
+          <div className="flex gap-1 flex-wrap">
+            {tagBadges.map(tag => (
+              <Badge key={tag.key} variant={tag.first ? 'secondary' : 'outline'} className="shrink-0 text-sm px-2 py-0.5">
+                {tag.text}
+              </Badge>
+            ))}
+          </div>
+
+          {category && (
+            <Badge variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
+              {category.name}
+            </Badge>
+          )}
+
+          {(component.frequency === 'frequent' || component.frequency === 'rare') && (
+            <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
+              {component.frequency === 'frequent' ? 'Frequent' : 'Rare'}
+            </Badge>
+          )}
+
+          {dayLabel && (
+            <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
+              {dayLabel}
+            </Badge>
+          )}
+
+          {mealLabel && (
+            <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
+              {mealLabel}
+            </Badge>
+          )}
+
+          {linkBadges.map((badge) => (
+            <Badge key={badge.key} variant="outline" className="shrink-0 text-sm px-2 py-0.5">
+              {badge.text}
             </Badge>
           ))}
+
+          {showsNeverAutoWarning && (
+            <Badge variant="destructive" className="shrink-0 text-sm px-2 py-0.5">
+              Not auto-selected
+            </Badge>
+          )}
         </div>
-
-        {category && (
-          <Badge variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
-            {category.name}
-          </Badge>
-        )}
-
-        {(component.frequency === 'frequent' || component.frequency === 'rare') && (
-          <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-            {component.frequency === 'frequent' ? 'Frequent' : 'Rare'}
-          </Badge>
-        )}
-
-        {dayLabel && (
-          <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-            {dayLabel}
-          </Badge>
-        )}
-
-        {mealLabel && (
-          <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-            {mealLabel}
-          </Badge>
-        )}
-
-        {linkBadges.map((badge) => (
-          <Badge key={badge.key} variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-            {badge.text}
-          </Badge>
-        ))}
-
-        {showsNeverAutoWarning && (
-          <Badge variant="destructive" className="shrink-0 text-sm px-2 py-0.5">
-            Not auto-selected
-          </Badge>
-        )}
 
         {/* Delete button with tooltip */}
         <TooltipProvider>
