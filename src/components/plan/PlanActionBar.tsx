@@ -2,6 +2,7 @@
 
 import { Download, RefreshCw } from 'lucide-react'
 import { ShareLinkButton } from '@/components/account/ShareLinkButton'
+import { hasAccounts } from '@/services/account-rules'
 import { Button } from '@/components/ui/button'
 import { usePlanStore } from '@/stores/plan-store'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -41,7 +42,7 @@ export function PlanActionBar() {
           <Download className={`h-4 w-4 mr-2 ${isExporting ? 'animate-spin' : ''}`} />
           {isExporting ? 'Exporting...' : 'Export PNG'}
         </Button>
-        <ShareLinkButton />
+        {hasAccounts() && <ShareLinkButton />}
         {!isReadOnly && (
           <Button onClick={handleClick} disabled={isGenerating}>
             <RefreshCw className={`h-4 w-4 mr-2 ${isGenerating ? 'animate-spin' : ''}`} />

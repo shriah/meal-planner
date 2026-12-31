@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { setupChanges, type SetupState } from '@/services/setup-db'
 import { answersFor, askedSteps, type Answers } from '@/setup/questions'
 import { setupRules, stepOfKey } from '@/setup/rules'
+import { hasAccounts } from '@/services/account-rules'
 import { QuestionField } from './QuestionField'
 import { SetupReview } from './SetupReview'
 import { useFinishSetup, useSetupState } from './useSetup'
@@ -87,8 +88,9 @@ function Steps({ lookup, state }: { lookup: LibraryLookup; state: SetupState }) 
         <>
           <p className="mt-2 text-sm text-muted-foreground">A few questions, and your first week is planned. You can change everything later.</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Used Food Planner before? <Link href="/settings#account" className="underline underline-offset-4">Sign in</Link> to your account
-            or <Link href="/settings#backup" className="underline underline-offset-4">restore a backup</Link>.
+            Used Food Planner before?{' '}
+            {hasAccounts() && <><Link href="/settings#account" className="underline underline-offset-4">Sign in</Link> to your account or </>}
+            <Link href="/settings#backup" className="underline underline-offset-4">{hasAccounts() ? 'restore a backup' : 'Restore a backup'}</Link>.
           </p>
         </>
       )}

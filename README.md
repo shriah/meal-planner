@@ -41,11 +41,12 @@ npm run rule-cases        # the planner's rule cases; writes rule-cases-report.h
 
 ## Environment variables
 
-None are needed for development. In production the server says what is missing and stops unless these are set
-(`.env.example` has the details):
+None are needed for development. In production the server says what is missing and stops unless these are set, or
+accounts are switched off (`.env.example` has the details):
 
 | Variable | Value |
 |---|---|
+| `NEXT_PUBLIC_ACCOUNTS` | Set to `off` to run the planner alone, without accounts, sync or share links. None of the others are then needed. Read at build time, so redeploy after changing it. |
 | `BETTER_AUTH_URL` | The https address people open, such as `https://planner.example.com`. |
 | `BETTER_AUTH_SECRET` | At least 32 random characters: `openssl rand -base64 32`. Changing it signs everybody out. |
 | `DATABASE_URL` | A Postgres address, pooled if the host is serverless. |
@@ -62,6 +63,12 @@ For tests only:
 
 The Gemini key is not one of them: each person enters their own in the app, and it stays in their browser.
 
+## Put it online without accounts
+
+The quickest start, and the only one that needs no domain: import the repository in Vercel, add `NEXT_PUBLIC_ACCOUNTS` = `off` for
+Production and Preview, and deploy. People plan, make shopping lists, export and back up as usual, all in their own browser. To add accounts
+later, remove the variable, follow the steps below and redeploy. Nobody loses a planner.
+
 ## Put it online: Vercel and Neon
 
 Any Node host and any Postgres will do; nothing here is specific to these two. Vercel's Hobby plan is for personal,
@@ -73,7 +80,7 @@ non-commercial use.
 3. **App.** In Vercel, import the repository. The framework is found by itself; keep the build settings. Do not deploy yet, or let
    the first deployment go without settings and redeploy after step 6.
 4. **Region.** In the project's Settings, Functions, choose the region nearest to the database.
-5. **Email.** Do the steps under "Email: Resend" below. The server does not start without its two settings.
+5. **Email.** Do the steps under "Email: Resend" below. With accounts on, the server does not start without its two settings.
 6. **Settings.** In Settings, Environment Variables, add for Production: `DATABASE_URL` (the pooled address), `BETTER_AUTH_SECRET`,
    `RESEND_API_KEY`, `EMAIL_FROM` and `BETTER_AUTH_URL` (the project's address, or your own domain once it is connected; the links in
    emails start with it). Mark the first three as sensitive.

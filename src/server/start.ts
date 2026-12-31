@@ -1,10 +1,12 @@
 import { mkdirSync } from 'node:fs'
+import { hasAccounts } from '@/services/account-rules'
 import { readServerConfig } from './config'
 
 const LOCAL_DATABASE = '.data/accounts'
 
 /** Checks the settings, and in development opens the database that needs none. */
 export async function prepareServer(): Promise<void> {
+  if (!hasAccounts()) return
   let databaseUrl: string | undefined
   try {
     ({ databaseUrl } = readServerConfig())

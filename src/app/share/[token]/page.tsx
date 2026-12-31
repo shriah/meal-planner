@@ -8,6 +8,7 @@ import { logFailure } from '@/server/log'
 import { createRateLimit, RequestRefused } from '@/server/request-guard'
 import { sharedPlanFor } from '@/server/share-link'
 import type { SharedMeal, SharedPlan, SharedWeek } from '@/server/shared-plan'
+import { hasAccounts } from '@/services/account-rules'
 import { formatWeekLabel } from '@/services/week-utils'
 
 /** Search engines are also told by a header (`next.config.ts`), which covers a dead link's page. */
@@ -35,7 +36,7 @@ async function loadPlan(token: string): Promise<SharedPlan | null | 'busy' | 'fa
 export default async function SharedPlanPage({ params, searchParams }: PageProps<'/share/[token]'>) {
   const { token } = await params
   const showNext = (await searchParams).week === 'next'
-  const plan = await loadPlan(token)
+  const plan = hasAccounts() ? await loadPlan(token) : null
   if (plan === null) notFound()
   if (plan === 'busy') return <ProblemScreen title="Too many requests"><p>Wait a minute, then open the link again.</p></ProblemScreen>
   if (plan === 'failed') return <ProblemScreen title="The plan could not be shown"><p>Something went wrong on our side. Open the link again in a moment.</p></ProblemScreen>

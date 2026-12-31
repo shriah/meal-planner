@@ -1,4 +1,5 @@
 // What every route about an account does before its work, and how it answers.
+import { hasAccounts } from '@/services/account-rules'
 import { auth } from './auth'
 import { readServerConfig } from './config'
 import { logFailure } from './log'
@@ -33,6 +34,7 @@ export function answer(body: unknown, { status = 200, cookies = [] }: { status?:
 
 /** Runs a route: a refusal says why, anything else says only that it failed, and is logged without its values. */
 export async function handle(what: string, work: () => Promise<Response>): Promise<Response> {
+  if (!hasAccounts()) return answer({ error: 'This app has no accounts.' }, { status: 404 })
   try {
     return await work()
   } catch (error) {

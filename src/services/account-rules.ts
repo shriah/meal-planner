@@ -1,5 +1,11 @@
 // What the account forms and the server both need to know.
 
+/**
+ * Whether this installation has accounts. `NEXT_PUBLIC_ACCOUNTS=off` runs the planner alone, with no database, email or
+ * other settings. It is read when the app is built, so changing it takes a new build. Written out, or the build misses it.
+ */
+export const hasAccounts = () => process.env.NEXT_PUBLIC_ACCOUNTS !== 'off'
+
 export const MIN_PASSWORD_LENGTH = 10
 export const MAX_PASSWORD_LENGTH = 128
 
