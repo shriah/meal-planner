@@ -58,7 +58,7 @@ let addresses = 0
 /** One browser: it keeps its cookies and has an address of its own. */
 export class TestBrowser {
   readonly cookies = new Map<string, string>()
-  private readonly address = `203.0.113.${++addresses}`
+  private readonly address = `10.0.${++addresses >> 8}.${addresses & 255}`
 
   /** The same arguments as `fetch`, with a path of this app. */
   readonly fetch = async (path: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
@@ -69,7 +69,7 @@ export class TestBrowser {
     const method = init.method ?? 'GET'
     const request = new Request(url, { ...init, method, headers })
     const handler = url.pathname.startsWith('/api/auth/')
-      ? () => authRoute.POST(request, { params: Promise.resolve({ all: url.pathname.slice('/api/auth/'.length).split('/') }) })
+      ? () => authRoute.POST(request, { params: Promise.resolve({ all: url.pathname.slice('/api/auth/'.length).split('/').map(decodeURIComponent) }) })
       : () => routes[url.pathname]?.[method]?.(request) ?? Promise.resolve(new Response(null, { status: 404 }))
     const response = await handler()
     for (const cookie of response.headers.getSetCookie()) {

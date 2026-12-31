@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { clearApiKey } from '@/assistant/key-store'
 import { isInitialised } from '@/db/app-state'
 import { db } from '@/db/client'
 import { forgetLastBackup } from './backup'
@@ -125,7 +126,8 @@ let loaded: { saveId: string; side: AccountSide } | undefined
 /** The account's copy as it would be stored here, read once however often a choice is looked at again. */
 async function loadAccountCopy(current: AccountCopy): Promise<AccountSide | null> {
   if (loaded && loaded.saveId === current.saveId) return loaded.side
-  const { snapshot, revision, savedAt, saveId } = await readAccountSnapshot()
+  const { accountId, snapshot, revision, savedAt, saveId } = await readAccountSnapshot()
+  if (accountId !== current.accountId) throw new SignedOut('Another account is signed in.')
   if (!snapshot || !saveId) return null
   const side = { revision, savedAt, snapshot: await checkSnapshot(snapshot) }
   loaded = { saveId, side }
@@ -159,9 +161,9 @@ export async function startAccount(account: { accountId: string; email: string }
 }
 
 /** Stops syncing once the session has ended. `clear` also deletes the planner from this browser. */
-export async function leaveAccount({ clear, accountDeleted = false }: { clear: boolean; accountDeleted?: boolean }): Promise<void> {
+export async function leaveAccount({ clear }: { clear: boolean }): Promise<void> {
   await alone(async () => {
-    disconnectAccount({ remember: !clear && !accountDeleted })
+    disconnectAccount({ remember: !clear })
     show({ kind: 'off' })
     if (clear) await clearPlanner()
   })
@@ -174,11 +176,12 @@ export async function isAllSaved(): Promise<boolean> {
   return account?.fingerprint === await fingerprint(tables) || isStartingLibrary(tables)
 }
 
-/** Deletes the planner from this browser. Every tab reloads into a new library. */
+/** Deletes the planner from this browser, and the Gemini key, which the next person must not use. Every tab reloads into a new library. */
 async function clearPlanner(): Promise<void> {
   await db.transaction('rw', db.tables, () => Promise.all(db.tables.map((table) => table.clear())))
   CHANGED_AT.write(null)
   forgetLastBackup()
+  clearApiKey()
   reloadAllTabs()
 }
 

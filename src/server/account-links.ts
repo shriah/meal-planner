@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { linkFragment, SET_PASSWORD_PATH, type EmailProblem } from '@/services/account-rules'
 import { answer } from './account'
 import { writeAccountEmail, type AccountEmail } from './account-emails'
-import { auth, madeLink } from './auth'
+import { auth, requestFacts, type RequestFacts } from './auth'
 import { readServerConfig } from './config'
 import { serverDb } from './db/client'
 import { plannerSnapshot, user, verification } from './db/schema'
@@ -30,22 +30,18 @@ export async function requestLink(purpose: EmailPurpose, request: Request, body:
   const email = bodySchema.safeParse(parseJson(body)).data?.email.toLowerCase()
   if (!email) return refuse('INVALID_EMAIL', 400)
 
-  const made: { link?: { token: string; isConfirmed: boolean } } = {}
-  const response = await madeLink.run(made, async () => {
-    if (purpose === 'reset') return ask({ email })
-    // A password nobody has seen; the link sets the real one. For an address already known this changes nothing.
-    const signedUp = await ask({ name: '', email, password: randomBytes(32).toString('base64url') })
-    // 422: another sign-up for the address was a moment earlier.
-    if (signedUp.ok || signedUp.status === 422) await auth().api.requestPasswordReset({ body: { email } })
-    return signedUp
-  })
+  // A new account gets a password nobody has seen; the link sets the real one. For an address already known it changes nothing.
+  const response = await ask(purpose === 'reset' ? { email } : { name: '', email, password: randomBytes(32).toString('base64url') })
+  // 422: another sign-up for the address was a moment earlier.
   if (!response.ok && response.status !== 422) return response
+  if (purpose === 'signUp') await auth().api.requestPasswordReset({ body: { email } })
 
   // Counted even when there is nothing to send, or the limit would tell.
   const problem = await countEmail(email, purpose)
   if (problem) return refuse(problem, problem === 'TOO_MANY_EMAILS' ? 429 : 503)
 
-  const sent = made.link && send(write(purpose, email, made.link, request))
+  const link = requestFacts.getStore()?.link
+  const sent = link && send(write(purpose, email, link, request))
   if (purpose === 'reset') {
     // Sent once the answer is out: waiting for it would show that there is an account.
     if (sent) after(sent)
@@ -66,7 +62,7 @@ function parseJson(text: string): unknown {
   }
 }
 
-function write(purpose: EmailPurpose, to: string, { token, isConfirmed }: { token: string; isConfirmed: boolean }, request: Request): Email {
+function write(purpose: EmailPurpose, to: string, { token, isConfirmed }: NonNullable<RequestFacts['link']>, request: Request): Email {
   const kind: AccountEmail = !isConfirmed ? 'confirm' : purpose === 'signUp' ? 'exists' : 'reset'
   // Always set in production; only development goes by the address it was asked at.
   const origin = readServerConfig().origin ?? new URL(request.url).origin

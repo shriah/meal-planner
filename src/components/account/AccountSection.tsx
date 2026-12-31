@@ -99,7 +99,8 @@ function SignOut() {
   return (
     <div role="group" aria-label="Sign out" className="space-y-3">
       <p className="text-muted-foreground">
-        Your planner can stay in this browser, no longer saved to your account. On a shared computer, delete it from this browser; your account keeps it.
+        Your planner can stay in this browser, no longer saved to your account. On a shared computer, delete it from this browser; your account keeps it. That also
+        deletes a Gemini key saved here.
       </p>
       {unsaved && <p role="alert" className="text-destructive">Some changes here are not in your account. Deleting them from this browser loses them for good.</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
@@ -118,7 +119,7 @@ function DeleteAccount() {
   const { busy, error, run } = useAccountAction()
   const submit = () => run(async () => {
     await deleteAccount(password)
-    await leaveAccount({ clear: false, accountDeleted: true })
+    await leaveAccount({ clear: false })
   })
   return (
     <form aria-label="Delete account" className="max-w-sm space-y-4" onSubmit={(e) => { e.preventDefault(); void submit() }}>

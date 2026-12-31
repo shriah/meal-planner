@@ -16,6 +16,8 @@
   "dependencies": {
     "@next/env": "^16.5.3",
     "@resvg/resvg-js": "^2.6.2",
+    "@zxcvbn-ts/core": "^4.3.0",
+    "@zxcvbn-ts/language-common": "^4.2.0",
     "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

@@ -1,11 +1,12 @@
-import { eq } from 'drizzle-orm'
+import { eq, like } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LINK_MINUTES } from '@/services/account-rules'
 import { emailsTo, forgetAttempts, keepEmail, linkIn, outbox, PASSWORD, startServer, TestBrowser } from '@/test/accounts-server'
 import { auth } from './auth'
 import { serverDb } from './db/client'
-import { account, emailCount, session, user, verification } from './db/schema'
+import { account, emailCount, rateLimit, session, user, verification } from './db/schema'
 import { EmailRefused, setSendEmail } from './email'
+import { SIGN_INS_PER_ACCOUNT } from './sign-in-limit'
 import { answerTimes } from './even-time'
 
 let addresses = 0
@@ -162,6 +163,55 @@ describe('a forgotten password', () => {
     await new TestBrowser().askToReset(email)
     expect(lastTo(email).subject).toBe('Finish creating your Food Planner account')
   })
+})
+
+describe('a password that is easy to guess', () => {
+  const EASY = { code: 'PASSWORD_EASY_TO_GUESS' }
+
+  it('is refused when an account is created, reset or changed, and does not use up the link', async () => {
+    const email = `somebody.long${++addresses}@example.com`
+    const browser = new TestBrowser()
+    for (const [ask, now] of [[browser.askToSignUp, PASSWORD], [browser.askToReset, 'a different long one']] as const) {
+      await ask(email)
+      const token = tokenFor(email)
+      for (const password of ['1234567890', email, email.split('@')[0]]) {
+        const refused = await browser.setPassword(token, password)
+        expect([refused.status, await refused.json()]).toMatchObject([400, EASY])
+      }
+      expect((await browser.setPassword(token, now)).status).toBe(200)
+      await forgetAttempts()
+    }
+    await browser.signIn(email, 'a different long one')
+    const changed = await browser.send('POST', '/api/auth/change-password', { currentPassword: 'a different long one', newPassword: email, revokeOtherSessions: true })
+    expect([changed.status, await changed.json()]).toMatchObject([400, EASY])
+  })
+
+  it('is not mentioned to who has no link or session, and asking for a link says nothing about it', async () => {
+    const known = newAddress()
+    await new TestBrowser().signUp(known)
+    const stranger = new TestBrowser()
+    expect(await (await stranger.setPassword('made-up', '1234567890')).json()).toMatchObject({ code: 'INVALID_TOKEN' })
+    expect((await stranger.send('POST', '/api/auth/change-password', { currentPassword: 'x', newPassword: '1234567890' })).status).toBe(401)
+    const answers = []
+    for (const email of [known, newAddress()]) answers.push(await seen(await new TestBrowser().send('POST', '/api/auth/sign-up/email', { email, password: '1234567890' })))
+    expect(answers[0].status).toBe(200)
+    expect(answers[1]).toEqual(answers[0])
+  })
+})
+
+it('lets the owner in with the new password while strangers use up the tries at the account', async () => {
+  const email = newAddress()
+  await new TestBrowser().signUp(email)
+  await new TestBrowser().signIn(email, 'a wrong guess')
+  await serverDb().update(rateLimit).set({ count: SIGN_INS_PER_ACCOUNT + 1 }).where(like(rateLimit.key, 'other|%'))
+  const owner = new TestBrowser()
+  expect((await owner.signIn(email)).status).toBe(429)
+  await owner.askToReset(email)
+  await owner.setPassword(tokenFor(email), 'a different long one')
+  expect((await owner.signIn(email, 'a different long one')).status).toBe(200)
+  expect((await new TestBrowser().signIn(email, 'a different long one')).status).toBe(429)
+  const [{ password }] = await serverDb().select({ password: account.password }).from(account).innerJoin(user, eq(user.id, account.userId)).where(eq(user.email, email))
+  expect(password).toMatch(/^scrypt\$65536\$8\$2\$/)
 })
 
 describe('a link', () => {

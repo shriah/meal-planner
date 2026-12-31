@@ -1,6 +1,7 @@
 // What the account forms and the server both need to know.
 
 export const MIN_PASSWORD_LENGTH = 10
+export const MAX_PASSWORD_LENGTH = 128
 
 /** How long the link in an email works. */
 export const LINK_MINUTES = 60

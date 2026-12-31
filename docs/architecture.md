@@ -626,9 +626,13 @@ An account is optional. It adds one stored copy of the planner (the snapshot abo
 makes no request about accounts.
 
 - **Server.** Better Auth (email and password) over Drizzle and Postgres. `auth.ts` has the settings; its route opens only the
-  endpoints in `OPEN` and sets the caller's address itself. Every other account route runs in `handle`, takes the account id from
+  endpoints in `OPEN`, under the name it checked, and sets the caller's address itself. Passwords are hashed in `password.ts` (scrypt at an
+  OWASP setting, the cost kept with each hash). Every other account route runs in `handle`, takes the account id from
   `requireAccount` (never from the request), and calls `requireSameOrigin` before a change. `log.ts` logs the kind of error and
   where, never its message: a database error quotes the values, which are people's plans and share tokens.
+- **Limits on guessing.** Better Auth counts tries per address and endpoint; `sign-in-limit.ts` also counts sign-ins per account, 100 an
+  hour, with browsers that signed in to it before (a signed cookie) counted apart, so a stranger cannot lock the owner out.
+  Per-address limits rely on `x-forwarded-for`, so the app must run behind a proxy that sets it. See `docs/security-audit.md`.
 - **Database.** `db/client.ts` holds one database a process: `pg` in production, PGlite in development (opened by
   `src/instrumentation.ts`) and tests (`src/test/accounts-server.ts`), with the same `drizzle/` migrations. Everything about an
   account hangs on its `user` row and is deleted with it. `planner_snapshot.data` is text, not `jsonb`, which reorders keys.
@@ -642,7 +646,8 @@ makes no request about accounts.
 - **An untouched starting library** (`starting-library.ts`) is replaced without asking and never uploaded. `app_state` and `notices` do
   not count as work.
 - **Sync state** (account, revision, fingerprint) is in `localStorage` (`sync-account.ts`). After signing out it is kept aside, so the
-  same account carries on, and another account is asked before it takes this planner.
+  same account carries on, and another account is asked before it takes this planner. The same after deleting the account.
+  Deleting the planner from the browser also deletes the Gemini key.
 - **The shared page** (`/share/[token]`) is rendered on the server from `shared-plan.ts`, the only place that decides what leaves a
   planner. `AppFrame` gives it no menu and does not open the database. "This week" is in the time zone the link was made in.
 - **Limits.** A copy is at most 4 MB both ways, for serverless hosts. The starting library with three weeks is 47 KB, about 8 KB as stored.

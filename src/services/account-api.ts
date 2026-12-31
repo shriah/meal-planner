@@ -113,6 +113,7 @@ const AUTH_MESSAGES: Record<string, string> = {
   USER_NOT_FOUND: LINK_IS_OVER,
   INVALID_PASSWORD: 'The password is not right.',
   INVALID_EMAIL: 'That is not an email address.',
+  PASSWORD_EASY_TO_GUESS: 'This password is too easy to guess: it is a common one, or close to your email. Try a few unrelated words.',
   PASSWORD_TOO_SHORT: 'The password is too short.',
   PASSWORD_TOO_LONG: 'The password is too long.',
 }
