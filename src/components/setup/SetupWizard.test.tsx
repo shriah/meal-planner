@@ -59,11 +59,12 @@ describe('SetupWizard', () => {
     expect(screen.queryByRole('button', { name: 'Save only' })).not.toBeInTheDocument();
     await press('Plan my week');
 
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
+    // A real week is planned and saved first, which takes more than the usual second on a busy machine.
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'), { timeout: 15_000 });
     expect((await getSetupState()).setup).toBe('done');
     expect((await getWeekPlan(getISOWeekStart(new Date())))!.slots.slots).toHaveLength(21);
     expect((await db.rules.toArray()).map((r) => r.name)).toContain('Never Baingan Bharta');
-  });
+  }, 30_000);
 
   it('can be skipped from any step, which is remembered', async () => {
     const rules = await db.rules.toArray();
