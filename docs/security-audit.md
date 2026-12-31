@@ -1,0 +1,110 @@
+# Security audit: accounts, sync and share links
+
+31 December 2026, on branch `mvp/audit`, starting from commit `08d990c`. Done by an agent that did not write the code.
+
+**An audit lowers risk. It cannot show that there are no vulnerabilities**, and this one says nothing about what it lists as
+not tested. Verified email and password reset are being built on another branch; findings marked **recheck after the email work**
+will change with it.
+
+## How it was done
+
+The code and the installed libraries (Better Auth 1.7.32, Next.js 16.5.3, pg 8.23.1) were read. Then the production build ran on
+localhost against a throwaway Postgres 16, and was attacked with several hundred real requests from made-up accounts and, for
+the flows on a shared browser, a real Chrome. Every fix has a test that failed without it. The server tests also pass on that Postgres.
+
+## Findings
+
+Severity is for this app: a planner of meals, no payments, few users.
+
+| # | Finding | Severity | State |
+|---|---|---|---|
+| 1 | Guesses at one account were limited per network address only | Medium | Fixed in `8973925` |
+| 2 | Passwords were hashed at about a quarter of the cost OWASP asks for | Medium | Fixed in `8f1b1ad` |
+| 3 | The planner of a deleted account was uploaded to the next account in that browser, without asking | Medium | Fixed in `e8e23ea` |
+| 4 | Email is not verified: anyone can register someone else's address | Medium | Recheck after the email work |
+| 5 | Run without a proxy that sets `x-forwarded-for`, a caller can invent addresses | Medium off Vercel, none on it | For the owner |
+| 6 | "Sign out and delete it here" left the Gemini key in the browser | Low | Fixed in `76079d0` |
+| 7 | A planner could be read from another account if the session changed between two requests | Low | Fixed in `37b1657` |
+| 8 | A caller could write lines of its own into the server log, with an email in them | Low | Fixed in `551763a` |
+| 9 | Oddly encoded paths got rate-limit counts of their own | Low | Fixed in `8973925` |
+| 10 | Sign-up tells whether an email has an account | Low | Recheck after the email work |
+| 11 | Common passwords of ten characters are accepted | Low | For the owner |
+| 12 | One client can use up the free plans' quotas | Low | For the owner |
+| 13 | A database address without `sslmode` connects unencrypted | Low | Documented in `.env.example`, for the owner |
+| 14 | No password reset | Not a hole, but data is lost | Recheck after the email work |
+
+**1. Guessing at one account.** 150 guesses at one account from 150 addresses at once were all let through to the password check.
+Sign-ins are now also counted per account, 100 an hour, in one atomic statement; the same test lets 100 through. A limit like this
+can be used to lock the owner out, so browsers that signed in before carry a signed cookie and are counted apart: under attack the
+owner's browser got in, a forged cookie did not. *What remains:* during an attack the owner cannot sign in on a **new** device until up to an
+hour after the attack stops. Devices already signed in are not affected.
+
+**2. Hashing.** Better Auth uses scrypt with N=2^14, r=16, p=1. The [OWASP cheat sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+lists N=2^16, r=8, p=2 among its equal settings, which is now used: 64 MB for about 190 ms on the audit's laptop, against 32 MB and 46 ms. Node runs at most four
+at once, so 256 MB at worst. It has not been timed on a small Vercel function. The cost is stored with each hash, so it can be raised later.
+
+**3. Next account on a shared browser.** Deleting an account keeps the planner in the browser. The app also forgot whose it was, so the
+next person to sign up there got it saved into their account. They are now asked, as after a sign-out. This also asks somebody who makes a new
+account after deleting their own.
+
+**4. Someone else's address (recheck).** A stranger can sign up with your address. You then cannot, and there is no way to claim it back except through the
+database. The stranger learns nothing about you, and anything in that account is theirs. The danger comes if you are ever
+let into an account a stranger made. *Recheck:* verifying or resetting must end all earlier sessions and replace the earlier password; an
+unverified account must not block the address; planner and share link must not carry over from before verification.
+
+**5. Client address.** The last address in `x-forwarded-for` is used. Vercel [documents](https://vercel.com/docs/headers/request-headers) that it overwrites the header. With `next start` open to
+the world, a caller can send any value and the per-address limits fall away; only the per-account limit remains. A proxy that writes an
+address with a port, or none, puts everybody in one shared count of 10 sign-ins per 5 minutes. Check this before moving to another host.
+
+**7. Session changes between requests.** Needs another tab to sign in to a second account in the moment between two requests. Found by reading; the test forces it.
+
+**8, 9. Log and paths.** Better Auth logs a rejected return address as it was sent, line breaks included; only the fixed part of a message is logged now. It
+also counts tries by the letters of the path, so `s%69gn-in` had its own count. That did not reach the password check, but each spelling added a row. The route now passes on the name it checked.
+
+**10. Enumeration (recheck).** Sign-up answers 422 for a taken email, and sooner (1 ms against 52 ms). Without email this cannot be hidden, as the person has to be
+told something. It is limited to 10 an hour per address. Sign-in does not tell: same message, status and time (198 and 196 ms).
+*Recheck:* with verification required Better Auth can answer the same either way; check message, status and time of sign-up, resend and reset.
+
+**11. Passwords.** The least is 10 characters, and `1234567890` is accepted. Refusing a list of common passwords, or 15 characters, would help more than any limit above. A product decision.
+
+**12. Quotas.** A signed-in client may read a 4 MB copy 30 times a minute, about 7 GB an hour, and sign-ups allow 10 accounts of 4 MB an hour per address. Limits held in
+memory are per server instance. Nothing leaks, but the app could stop until the quota renews. Set usage alerts with both hosts, and use Vercel's firewall if it happens.
+
+**13. Database connection.** Use `sslmode=verify-full`. The installed `pg` treats `require` the same, but says its next major version will not.
+
+**14. No reset (recheck).** A forgotten password means the account is lost; the sign-up form says so. *Recheck:* reset tokens are random, single use, short-lived and not logged, do
+not leak through the referrer, and a reset ends every session. Reset and resend need limits per account as well as per address.
+
+### Accepted
+
+- Sign-in while already signed in leaves the earlier session valid until it expires. Changing the password ends it.
+- Sessions last 60 days from last use with no upper bound, and there is no list of them. Changing the password ends the others.
+- Session tokens are plain text in the database, but useless without the signature made with `BETTER_AUTH_SECRET`; a bare token was refused.
+  Share tokens are plain too, and planners are readable to whoever reads the database.
+- The content policy allows inline scripts, since the pages are static. It would not stop an injected script; React's escaping does that.
+- Guesses through "change password" or "delete account" need a stolen session and are limited per address, not per account.
+- Revision numbers too big for the database, a zero byte in a share token, the `TRACE` method and a broken `%` in a path answer 500. Nothing is changed or told.
+- A share link's address is in the host's request log, as with any page.
+- Cookies are named with `__Secure-`, not `__Host-`: on a domain of your own, another site under the same domain could plant one, which signs people out or in to its account.
+
+## What was checked, by area
+
+1. **Sign-up and sign-in.** Capital letters, spaces, `+`, duplicates and eight sign-ups at once: one account each. 129 and 9,000 character passwords are refused before hashing. Extra
+   fields (`emailVerified`, `id`, `role`, `createdAt`) were ignored.
+2. **Guessing.** 60 at once from one address: 10 let through, so the counter does not race (the race in GHSA-44jh-23m7-hpcf is fixed from 1.7.7). IPv6 is counted per /64. Our internal address header cannot be set by a caller.
+3. **Sessions.** 32-character random token, HMAC-signed cookie, `HttpOnly`, `SameSite=Lax`, and `Secure` with the `__Secure-` name when the address is https. New token at each sign-in. Tampered, bare and wrongly signed tokens
+   were refused. Copies of the cookie stopped working after sign-out, password change and account deletion. There is no session cache. The server exits if any of its three settings is missing, and refuses a short secret; it cannot tell a long weak one.
+4. **Request forgery.** Another origin, `null`, none, look-alikes, and `Host` or `x-forwarded-host` changed to match: 403. No CORS headers. The fallback to the request's own host is for development only.
+5. **Authorization.** Reading, writing and deleting another account's copy and link failed. Old, future and simultaneous revisions gave 409. Of Better Auth, only the five endpoints in `OPEN` answered; about 30 others were tried by GET and POST, with encoded, doubled and dotted paths.
+6. **Share links.** 256 random bits. The page holds no email, id, notes, part names or unplanned dishes. Replaced, switched-off and deleted links give 404. It is `no-store`, `noindex` and `no-referrer`, and sets no cookie.
+7. **Injection.** All queries are parameterised. A dish named as HTML with a script showed as text on the shared page and in the library. Return addresses to other sites were refused (`//`, `/\`, `javascript:`). `__proto__` keys in a planner were dropped. No `dangerouslySetInnerHTML`.
+8. **Bodies.** 5 MB, false lengths, broken JSON and 1.5 million nested brackets: refused or stored within half a second, with no crash. Failures logged the kind of error and place, no values.
+9. **Browser.** After "sign out and delete": no planner, key or account in storage; the unreadable known-browser cookie stays. "Keep it here" keeps the planner by choice, and the next account is asked. A save names its account and is refused for another. There is no service worker.
+10. **Dependencies.** `npm audit` for production lists one moderate advisory (esbuild's development server, through `drizzle-kit`), which the app does not run. Installed versions are past the latest security releases found for Better Auth (1.7.16) and Next.js (16.5.2). No secrets were found in this branch's history by pattern search.
+11. **Email.** See 4, 10 and 14.
+
+## Not tested
+
+- Anything on real Vercel or Neon: forwarded headers, the pooler, function memory and time, cold starts, https itself.
+- Image export and the rules assistant, beyond their shared request checks. The development server. Browsers other than Chrome.
+- Large or distributed load. The email flows, which do not exist on this branch.
