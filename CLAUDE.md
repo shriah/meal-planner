@@ -31,7 +31,7 @@ optional account syncs it as one snapshot (`src/services/sync.ts`, `src/server`,
 ## Commands
 
 - `npm test` — all tests. One file: `npx vitest run src/path/file.test.ts`.
-- `npx tsc --noEmit` — typecheck (no npm script for it).
+- `npm run typecheck` — makes the route types (`next typegen`), which plain `tsc` fails without on a fresh checkout, then runs `tsc --noEmit`.
 - `npm run lint`
 - `npm run db:generate` — writes a migration after a change to `src/server/db/schema.ts`; `npm run db:migrate` applies them in production.
 - `npm run rule-cases` — runs the rule case library and writes `rule-cases-report.html`.

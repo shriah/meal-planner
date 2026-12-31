@@ -88,7 +88,10 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
     everyWeek(runs, 'tiffin, then rice, then breads', (w) => at(w, 'breakfast').every((m) => m.main.category === 'other')
       && at(w, 'lunch').every((m) => m.main.category === 'rice-based') && at(w, 'dinner').every((m) => m.main.category === 'bread-based'));
     everyWeek(runs, 'curry and subzi at lunch, curry at dinner', (w) => at(w, 'lunch').every((m) => holds(m, 'Curry') && holds(m, 'Subzi')) && at(w, 'dinner').every((m) => holds(m, 'Curry')));
-    everyWeek(runs, 'a plain breakfast', (w) => at(w, 'breakfast').every((m) => m.dishes.length === 1));
+    everyWeek(runs, 'no curry or subzi at breakfast', (w) => at(w, 'breakfast').every((m) => !holds(m, 'Curry') && !holds(m, 'Subzi')));
+    everyWeek(runs, 'a chutney or sambar with idli and dosa, and nothing with what is eaten plain', (w) => at(w, 'breakfast').every((m) =>
+      ['Idli', 'Dosa', 'Masala Dosa', 'Uttapam', 'Pongal'].includes(m.main.name) ? m.dishes.some((d) => d.name.endsWith('Chutney') || d.name === 'Sambar') : m.dishes.length === 1));
+    expect(runs.some(({ week }) => at(week, 'breakfast').some((m) => m.main.name === 'Idli')), 'idli is planned').toBe(true);
     everyWeek(runs, 'more South Indian than North Indian, but some of it', (w) => withTag(w, 'south-indian').length > withTag(w, 'north-indian').length && withTag(w, 'north-indian').length >= 3);
   });
 
@@ -108,6 +111,7 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
     everyWeek(runs, 'meat or fish 4 or 5 times', (w) => between(withTag(w, 'non-veg').length, 4, 5));
     everyWeek(runs, 'fish at least twice', (w) => withTag(w, 'fish').length >= 2);
     everyWeek(runs, 'no curry at breakfast', (w) => at(w, 'breakfast').every((m) => !holds(m, 'Curry')));
+    everyWeek(runs, 'sambar as the curry or beside the meal, not both', (w) => w.every((m) => new Set(m.dishes.map((d) => d.name)).size === m.dishes.length));
     everyWeek(runs, 'no rice at dinner', (w) => at(w, 'dinner').every((m) => m.main.category !== 'rice-based'));
   });
 
@@ -147,6 +151,14 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
     everyWeek(runs, 'no meat or fish', (w) => withTag(w, 'non-veg').length === 0);
     everyWeek(runs, 'no egg on Tuesday', (w) => withTag(w.filter((m) => m.day === 'tuesday'), 'eggetarian').length === 0);
     expect(runs.some(({ week }) => withTag(week, 'eggetarian').length > 0), 'eggs are allowed').toBe(true);
+  });
+
+  it('no chutneys, which this household never wants, so idli comes with sambar', async () => {
+    const runs = await household({ never: ['Coconut Chutney', 'Tomato Chutney'] });
+    expectSound(runs);
+    everyWeek(runs, 'no chutney', (w) => !all(w).some((d) => d.name.endsWith('Chutney')));
+    expect(runs.some(({ week }) => all(week).some((d) => d.name === 'Idli')), 'idli is still planned').toBe(true);
+    everyWeek(runs, 'sambar with idli', (w) => w.filter((m) => m.main.name === 'Idli').every((m) => m.dishes.some((d) => d.name === 'Sambar')));
   });
 
   it('rice at every lunch and dinner, against the meals the library starts with, and dishes never wanted', async () => {

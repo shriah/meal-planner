@@ -743,7 +743,6 @@ describe('exportPlan', () => {
   it.each([
     ['shows the server\'s own words when it refuses', async () => Response.json({ error: 'Too many requests.' }, { status: 429 }), 'Too many requests.'],
     ['says so when the answer is not ours', async () => new Response('<html>', { status: 502 }), 'Export failed. Try again.'],
-    ['is not a failure when the share sheet is closed', async () => { throw new DOMException('closed', 'AbortError'); }, null],
   ])('%s', async (_, answer, message) => {
     usePlanStore.setState({ plan: makePlan() });
     vi.stubGlobal('fetch', vi.fn(answer));

@@ -72,7 +72,9 @@ flowchart TD
   Zod schema, and a rate limit per client and per server instance. The limit is in memory: a restart forgets it and each
   instance counts on its own, so it stops accidents and simple abuse only. It trusts the last `x-forwarded-for` address,
   which is right behind exactly one proxy.
-- **Image export.** `src/services/export-schema.ts` is shared by the plan store and the route. Satori measures the height.
+- **Image export.** `src/services/export-schema.ts` is shared by the plan store and the route. Satori measures the height. `fonts.ts` beside the route gives it Inter and,
+  when a dish name needs one, the Noto font of an Indian script from `public/fonts`; a script with no font there is drawn as empty boxes.
+  `src/lib/hand-over-file.ts` shares the image on a phone and downloads it elsewhere.
 - **`DatabaseGate`** (`src/components`, over `src/db/open.ts`) opens and seeds the database before anything reads it, and names the
   problem when it cannot: storage unavailable or full, an older tab blocking an upgrade, or a newer version in another tab
   (this tab then closes its connection, so old code never writes to a newer database). Pages listed in
@@ -406,6 +408,8 @@ A meal can be left out of the week (plan: `docs/superpowers/plans/2026-12-31-mvp
   or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
   key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the
   starting answer.
+- **Starting links.** The seed also gives idli, dosa, masala dosa, uttapam and pongal a Usually "comes with" link to the chutneys and Sambar
+  (`seededComesWith`), and keeps Sambar and Rasam the extras away from the curries of the same name.
 - **State** is on the `app_state` row: `setup` (`pending` is written only by the seed) and `setup_answers`, the starting point of the next run. `SetupGate` sends `/` to `/setup` while
   pending. The review plans a trial week (`trySetup`) and names what it could not keep.
 - **Checked by** `src/setup/households.test.ts`: real households over the seeded library on eight seeds, read from the dishes rather than the rules.
@@ -616,7 +620,7 @@ Everything stored can be taken as one **snapshot**, a plain JSON value that know
   in `localStorage`; without one, and without an account, `SettingsLink` shows a dot once a week is planned. Saving or restoring asks the browser to keep the data.
 - **After a restore** call `announceRestored()` (`src/services/restored.ts`): every open tab reloads, which also drops a plan still
   being generated or an open form that would write old data back.
-- `/settings` is a list of section components, each inside `SettingsSection`.
+- `/settings` is a list of section components, each inside `SettingsSection`, whose `id` a link can go to (`/settings#backup`, from setup's first step).
 - **Known limit.** IndexedDB does not tell its next id. On another browser a new dish can get the id of the newest dish deleted
   before the snapshot, and a past week that still names that dish would show the new one.
 

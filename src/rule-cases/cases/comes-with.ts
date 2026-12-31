@@ -30,6 +30,7 @@ export const limitRule = (dish: ComponentRecord, max: number, per: 'week' | 'day
 });
 
 const STEWS = ['Kerala Stew (Veg)', 'Kerala Stew (Non-Veg)'];
+const CHUTNEYS = ['Coconut Chutney', 'Tomato Chutney'];
 const REPORT = 'The 2026-11-09 Idiyappam report: ';
 
 /** The Monday lunch holds exactly these extras. */
@@ -148,6 +149,16 @@ const PAIRING_CASES: RuleCase[] = [
         highlights: (slot, lib) => idsOf(slot).includes(lib.dish('Idiyappam').id),
       },
     ],
+  },
+  {
+    kind: 'plan',
+    id: 'starting-idli-comes-with-a-chutney',
+    group: 'Pairings',
+    name: 'Idli usually comes with one of two chutneys',
+    why: 'A new library had no link for its tiffin, and extras are planned only when a rule asks for them, so the first week after setup had Idli on its own. The starting library now links Idli to its chutneys, at Usually.',
+    rules: (lib) => [caseLink(lib.dish('Idli'), { mode: 'comes', to: 'extra', values: CHUTNEYS.map((n) => lib.dish(n).id), strength: 'usually' })],
+    given: (lib) => [mealRule(lib.dish('Idli'), ['breakfast'])],
+    expect: [everyMealWithOneOf('Idli', CHUTNEYS), eachPlanned(CHUTNEYS, 'Idli'), nearNoRulesCount('Idli'), noHardProblems()],
   },
   {
     kind: 'plan',

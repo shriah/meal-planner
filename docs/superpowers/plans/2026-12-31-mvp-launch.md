@@ -46,12 +46,21 @@ earlier weeks, password reset by email (needs an email provider), several people
 
 ## For the owner to do
 
-Create the Vercel project (Hobby) and the Neon database (Free), set the secrets, review the privacy text, and deploy.
+None of this is done yet; the steps are in the README under "Put it online".
+
+- [ ] Fill in `src/app/privacy/operator.ts` (name, contact, hosting company, database company) and review the privacy text. Until
+  then the public page shows highlighted placeholders.
+- [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address.
+- [ ] Create the Vercel project (Hobby), choose its region next to the database, and set `DATABASE_URL` (pooled),
+  `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` for Production.
+- [ ] Deploy, then try the whole flow on a real iPhone and a real Android phone: the release check used desktop Chrome at phone size only.
+- [ ] Decide what to tell someone who forgets their password: there is no reset, because no email is sent.
+
 Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
 charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.
 
 ## Done means
 
-Every track: tests, `npx tsc --noEmit` and `npm run lint` pass; planner and rule changes also pass `npm run rule-cases`;
+Every track: tests, `npm run typecheck` and `npm run lint` pass; planner and rule changes also pass `npm run rule-cases`;
 UI is checked in a real browser at 390 px and at desktop width. Release: a new person goes from first visit to a planned
 week, a shopping list, a backup and a shared link on a phone-sized screen.
