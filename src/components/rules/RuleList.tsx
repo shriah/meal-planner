@@ -85,6 +85,9 @@ export function RuleList() {
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-[28px] font-semibold font-heading">Rules</h1>
         <div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline">
+            <Link href="/setup">Guided setup</Link>
+          </Button>
           <Button asChild>
             <Link href="/rules/new">
               <Plus className="h-4 w-4 mr-2" />

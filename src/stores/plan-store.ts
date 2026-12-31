@@ -65,9 +65,10 @@ function keptLocks(pins: WeekPartPins): DishLocks {
 }
 
 export const usePlanStore = create<PlanStore>((set, get) => {
-  function applyOutcome(outcome: PlanningOutcome, weekStart: string, locks: DishLocks, droppedLocks: number) {
+  /** Shows a generated week and saves it; a caller that leaves the page waits for the save. */
+  async function applyOutcome(outcome: PlanningOutcome, weekStart: string, locks: DishLocks, droppedLocks: number): Promise<void> {
     set({ plan: outcome.plan, locks, droppedLocks, problems: outcome.problems, ruleIssues: outcome.ruleIssues, paired: outcome.paired, stoppedEarly: outcome.stoppedEarly, isGenerating: false })
-    saveWeekPlan(weekStart, outcome.plan, locks)
+    await saveWeekPlan(weekStart, outcome.plan, locks)
   }
 
   function saveLocks(locks: DishLocks) {
@@ -231,7 +232,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
         const outcome = await generatePlan({ pins })
         // A lock changed meanwhile stays as the user left it.
         const now = get().locks
-        applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
+        await applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
       } catch {
         set({ isGenerating: false })
       }
@@ -242,7 +243,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       set({ isGenerating: true, problemsDismissed: false })
       try {
         const outcome = await generatePlan()
-        applyOutcome(outcome, currentWeekStart, {}, 0)
+        await applyOutcome(outcome, currentWeekStart, {}, 0)
       } catch {
         set({ isGenerating: false })
       }

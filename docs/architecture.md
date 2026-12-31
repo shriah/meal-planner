@@ -380,6 +380,23 @@ built-in's label) and a `message` that adds where; links of the form `/rules#rul
 setting goes to the dish that owns it. A rule being edited is checked against the
 library automatically once editing pauses.
 
+### Guided setup
+
+`/setup` turns a few answers into ordinary stored rules (plan: `docs/superpowers/plans/2026-12-31-mvp-setup.md`).
+
+- **Questions are data** (`src/setup/questions.ts`). A question's choices come from the library and the earlier answers; one with no choices is not
+  asked, so a deleted part, category or tag takes its question with it. An answer is a list of choice ids. The first part and the varied parts after it are the meal
+  and its sides; diet, fish and region tags are found by the group's `legacy` marker and value id (`convertedTag` in `src/db/parts.ts`).
+- **Answers to rules** (`src/setup/rules.ts`): one maker per kind of answer, each result validated by `validateDraft`. A region is a preferred weekly count
+  (`REGION_SHARE`), not a `prefer` rule, which would leave no other region.
+- **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name
+  or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
+  key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the
+  starting answer.
+- **State** is on the `app_state` row: `setup` (`pending` is written only by the seed) and `setup_answers`, the starting point of the next run. `SetupGate` sends `/` to `/setup` while
+  pending. The review plans a trial week (`trySetup`) and names what it could not keep.
+- **Checked by** `src/setup/households.test.ts`: real households over the seeded library on eight seeds, read from the dishes rather than the rules.
+
 ### Rule cleanup on delete
 
 Deleting a part, dish, category, tag group or tag value rewrites or removes the stored rules that name it, in the delete's own
