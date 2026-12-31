@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as authRoute from '@/app/api/auth/[...all]/route'
+import * as shareLinkRoute from '@/app/api/share-link/route'
 import * as syncRoute from '@/app/api/sync/route'
 import * as snapshotRoute from '@/app/api/sync/snapshot/route'
 import { migrateServerDb, serverDb } from '@/server/db/client'
@@ -13,6 +14,7 @@ type Handler = (request: Request) => Promise<Response>
 type Routes = Record<string, Partial<Record<string, Handler>>>
 
 export const routes: Routes = {
+  '/api/share-link': shareLinkRoute,
   '/api/sync': syncRoute,
   '/api/sync/snapshot': snapshotRoute,
 }

@@ -35,6 +35,14 @@ const nextConfig: NextConfig = {
         { key: "Strict-Transport-Security", value: "max-age=31536000" },
       ],
     },
+    // Whoever has the address of a shared plan can read it, so it is kept out of search engines and other sites' logs.
+    {
+      source: "/share/:path*",
+      headers: [
+        { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+        { key: "Referrer-Policy", value: "no-referrer" },
+      ],
+    },
   ],
 };
 

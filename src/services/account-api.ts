@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import { shareLinkSchema, type MakeLink } from './share-link-protocol'
 import { accountCopySchema, accountSnapshotSchema, type AccountCopy, type AccountSnapshot, type SaveRequest } from './sync-protocol'
 
 // The browser's side of the account routes.
@@ -21,6 +22,8 @@ export class Refused extends Error {
 const TIMEOUT_MS = 30_000
 
 async function call(method: string, path: string, body?: unknown): Promise<Response> {
+  // Better Auth's own refusals carry a code that says more than the status: see `callAuth`.
+  const isAuth = path.startsWith('/api/auth/')
   let response: Response
   try {
     response = await fetch(path, {
@@ -32,8 +35,8 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
   } catch (cause) {
     throw new Unreachable('The account could not be reached.', { cause })
   }
-  if (response.status === 401 && path.startsWith('/api/sync')) throw new SignedOut('Signed out.')
-  if (response.status >= 500 || (response.status === 429 && path.startsWith('/api/sync'))) throw new Unreachable('The account could not be reached.')
+  if (response.status === 401 && !isAuth) throw new SignedOut('Signed out.')
+  if (response.status >= 500 || (response.status === 429 && !isAuth)) throw new Unreachable('The account could not be reached.')
   return response
 }
 
@@ -67,6 +70,18 @@ export async function saveToAccount(save: SaveRequest): Promise<{ kept: boolean;
   if (!response.ok && response.status !== 409) throw await refusal(response)
   return { kept: response.ok, copy: await read(response, accountCopySchema) }
 }
+
+async function shareLink(method: 'GET' | 'POST' | 'DELETE', body?: MakeLink): Promise<string | null> {
+  const response = await call(method, '/api/share-link', body)
+  if (!response.ok) throw await refusal(response)
+  return (await read(response, shareLinkSchema)).token
+}
+
+/** The token of the account's share link, or null when sharing is off. */
+export const readShareLink = () => shareLink('GET')
+export const removeShareLink = () => shareLink('DELETE')
+/** Makes the link, or replaces the one given. "This week" on the shared page follows this browser's time zone. */
+export const makeShareLink = (replaces: string | null) => shareLink('POST', { replaces, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
 
 /** What Better Auth answers when it refuses, in the app's words. */
 const AUTH_MESSAGES: Record<string, string> = {
