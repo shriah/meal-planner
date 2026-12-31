@@ -1,6 +1,3 @@
-'use client'
-
-import { useEffect, useState } from 'react';
 import { isInitialised, markInitialised } from '@/db/app-state';
 import { db, type RuleRecord } from '@/db/client';
 import { is, type Matcher, type Meal } from '@/planner';
@@ -117,15 +114,4 @@ async function seed(data: SeedData): Promise<void> {
     ];
   });
   await db.rules.bulkAdd(owned.map((r) => ({ ...r, enabled: true, created_at: now })));
-}
-
-export function SeedBootstrap({ children }: { children: React.ReactNode }) {
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    runSeed().then(() => setReady(true));
-  }, []);
-
-  if (!ready) return null;
-  return <>{children}</>;
 }
