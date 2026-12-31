@@ -379,6 +379,19 @@ built-in's label) and a `message` that adds where; links of the form `/rules#rul
 setting goes to the dish that owns it. A rule being edited is checked against the
 library automatically once editing pauses.
 
+### Skipped meals
+
+A meal can be left out of the week (plan: `docs/superpowers/plans/2026-12-31-mvp-planner.md`).
+
+- **Every week:** a `skip_meal` rule, scoped by days, meals or both. It compiles to a per-meal count marked `skips`. `buildModel` takes such constraints out of scoring
+  and turns them into closed slots (`skippedSlots`, `CompiledModel.closed`): the solver fixes every part of a closed slot empty, and a count is not asked of a
+  meal, day, run of days or week when every meal where a dish of the library could meet it is closed.
+- **By hand:** `ModelInput.meals` (`MealChoices`) says `skip` or `plan` for a meal and wins over rules. A pinned dish also keeps its meal.
+- **Stored** on `PlanSlot`: `skipped` with every part empty, `skippedBy` (the rule; absent when skipped by hand) and `unskipped` (planned by hand against a rule).
+  Planning a week again passes only the choices made by hand (`mealChoices`); checking a stored plan or changing one meal takes every meal as it is (`mealsAsPlanned`).
+- An `exclude` rule matching every dish is not a skip: it stays a rule that cannot be met, and is reported.
+- **The current week (v32).** `active_plan`, a second copy of the running week, is dropped; a plan held only there first moves to the week it was saved in.
+
 ### Guided setup
 
 `/setup` turns a few answers into ordinary stored rules (plan: `docs/superpowers/plans/2026-12-31-mvp-setup.md`).
@@ -388,6 +401,7 @@ library automatically once editing pauses.
   and its sides; diet, fish and region tags are found by the group's `legacy` marker and value id (`convertedTag` in `src/db/parts.ts`).
 - **Answers to rules** (`src/setup/rules.ts`): one maker per kind of answer, each result validated by `validateDraft`. A region is a preferred weekly count
   (`REGION_SHARE`), not a `prefer` rule, which would leave no other region.
+- **Meals not eaten at home** become `skip_meal` rules, one per meal. How often and region counts are worked out from the meals left (`mealsAWeek`, `meatDays`).
 - **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name
   or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
   key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the

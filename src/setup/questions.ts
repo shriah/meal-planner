@@ -62,7 +62,7 @@ const mainPart = (lib: SetupLibrary) => lib.parts[0];
 const sideParts = (lib: SetupLibrary) => lib.parts.slice(1).filter((p) => p.varied && lib.dishes.some((d) => d.part_id === p.id));
 
 /** The first part's categories that hold a dish. */
-const mainCategories = (lib: SetupLibrary) =>
+export const mainCategories = (lib: SetupLibrary) =>
   lib.categories.filter((c) => c.part_id === mainPart(lib)?.id && lib.dishes.some((d) => d.category_id === c.id));
 
 /** Household words for the starting categories, by stored name; a renamed or new category goes by its own name. */
@@ -101,8 +101,36 @@ export function allowedDishes(lib: SetupLibrary, answers: Answers): ComponentRec
   return lib.dishes.filter((d) => !never.has(d.id) && !without.some((t) => hasTag(d, t)));
 }
 
-/** Days on which meat and fish are possible. */
-export const meatDays = (answers: Answers): number => DAYS.length - (answers['veg-days']?.length ?? 0);
+// ─── Meals eaten ──────────────────────────────────────────────────────────────
+
+export const SKIP = 'skip';
+export const skipDaysQuestion = (meal: Meal) => `skip-${meal}`;
+export const mainQuestion = (meal: Meal) => `main-${meal}`;
+export const sidesQuestion = (meal: Meal) => `with-${meal}`;
+
+/** The days a meal is not eaten at home, in week order. */
+export const skippedDays = (answers: Answers, meal: Meal): Day[] =>
+  answers[SKIP]?.includes(meal) ? DAYS.filter((d) => answers[skipDaysQuestion(meal)]?.includes(d)) : [];
+/** How many times each meal is eaten in a week. */
+export const mealsAWeek = (answers: Answers, meal: Meal): number => DAYS.length - skippedDays(answers, meal).length;
+
+/** Whether the answers leave room for a dish at a meal: its category is chosen there, or its part goes with the meal. */
+function fitsMeal(lib: SetupLibrary, answers: Answers, dish: ComponentRecord, meal: Meal): boolean {
+  if (dish.part_id === mainPart(lib)?.id) {
+    const chosen = answers[mainQuestion(meal)] ?? [];
+    return chosen.length === 0 || chosen.includes(String(dish.category_id));
+  }
+  // A part asked for at no meal is not kept out of any.
+  const asked = MEALS.filter((m) => answers[sidesQuestion(m)]?.includes(String(dish.part_id)));
+  return asked.length === 0 || asked.includes(meal);
+}
+
+/** The days on which a meat or fish dish carrying `tag` can be eaten: not a vegetarian day, at a meal eaten at home. */
+export function meatDays(lib: SetupLibrary, answers: Answers, tag: string): number {
+  const dishes = allowedDishes(lib, answers).filter((d) => hasTag(d, tag));
+  const meals = MEALS.filter((meal) => dishes.some((d) => fitsMeal(lib, answers, d, meal)));
+  return DAYS.filter((day) => !answers['veg-days']?.includes(day) && meals.some((meal) => !skippedDays(answers, meal).includes(day))).length;
+}
 
 // ─── How often ────────────────────────────────────────────────────────────────
 
@@ -129,7 +157,7 @@ export const meatTag = (lib: SetupLibrary) => convertedTag(lib.tagGroups, 'dieta
 export const fishTag = (lib: SetupLibrary) => convertedTag(lib.tagGroups, 'protein', 'fish');
 
 const offers = (lib: SetupLibrary, answers: Answers, tag: string | undefined): tag is string =>
-  tag !== undefined && meatDays(answers) > 0 && allowedDishes(lib, answers).some((d) => hasTag(d, tag));
+  tag !== undefined && meatDays(lib, answers, tag) > 0;
 
 function fishChoices(lib: SetupLibrary, answers: Answers): readonly HowOften[] {
   if (!offers(lib, answers, meatTag(lib)) || !offers(lib, answers, fishTag(lib))) return [];
@@ -186,27 +214,45 @@ const MEAL_START: Record<Meal, { main: readonly string[]; sides: number }> = {
   dinner: { main: ['bread-based'], sides: 1 },
 };
 
-export const mainQuestion = (meal: Meal) => `main-${meal}`;
-export const sidesQuestion = (meal: Meal) => `with-${meal}`;
+const DAY_CHOICES: Choice[] = DAYS.map((d: Day) => ({ id: d, label: titleCase(d).slice(0, 3) }));
+
+const WEEKDAYS: readonly Day[] = DAYS.slice(0, 5);
+
+const skipQuestions: Question[] = [
+  {
+    id: SKIP,
+    label: 'Any meals you do not eat at home?',
+    help: 'Choose none to plan every meal.',
+    pick: 'many',
+    choices: (lib) => (lib.dishes.length > 0 ? MEALS.map((meal) => ({ id: meal, label: titleCase(meal) })) : []),
+    start: () => [],
+  },
+  // The days are asked only of a meal chosen above, so a household that eats everything at home sees one row.
+  ...MEALS.map((meal): Question => ({
+    id: skipDaysQuestion(meal),
+    label: `Days without ${meal}`,
+    pick: 'days',
+    choices: (_lib, answers) => (answers[SKIP]?.includes(meal) ? DAY_CHOICES : []),
+    start: () => WEEKDAYS,
+  })),
+];
 
 const mealQuestions = (meal: Meal): Question[] => [
   {
     id: mainQuestion(meal),
     label: titleCase(meal),
     pick: 'many',
-    choices: (lib) => mainCategories(lib).map((c) => ({ id: String(c.id), label: categoryLabel(c) })),
+    choices: (lib, answers) => (mealsAWeek(answers, meal) === 0 ? [] : mainCategories(lib)).map((c) => ({ id: String(c.id), label: categoryLabel(c) })),
     start: (lib) => mainCategories(lib).filter((c) => MEAL_START[meal].main.includes(c.name)).map((c) => String(c.id)),
   },
   {
     id: sidesQuestion(meal),
     label: `Also at ${meal}`,
     pick: 'many',
-    choices: (lib) => sideParts(lib).map((p) => ({ id: String(p.id), label: p.name })),
+    choices: (lib, answers) => (mealsAWeek(answers, meal) === 0 ? [] : sideParts(lib)).map((p) => ({ id: String(p.id), label: p.name })),
     start: (lib) => sideParts(lib).slice(0, MEAL_START[meal].sides).map((p) => String(p.id)),
   },
 ];
-
-const DAY_CHOICES: Choice[] = DAYS.map((d: Day) => ({ id: d, label: titleCase(d).slice(0, 3) }));
 
 export const SETUP_STEPS: readonly SetupStep[] = [
   {
@@ -243,9 +289,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
         `${categoryLabel(c)}: ${lib.dishes.filter((d) => d.category_id === c.id).slice(0, 3).map((d) => d.name).join(', ')}`);
       return examples.length ? `Choose one or more for each meal, or none if anything will do. ${examples.join('. ')}.` : undefined;
     },
-    // Meals that are not eaten ("no breakfast on weekdays") belong here, as a question of their own with a rule maker in
-    // `rules.ts`, once the planner can leave a meal out. `mealsAWeek` in `rules.ts` must then count only the meals left.
-    questions: MEALS.flatMap(mealQuestions),
+    questions: [...skipQuestions, ...MEALS.flatMap(mealQuestions)],
   },
   {
     id: 'often',
