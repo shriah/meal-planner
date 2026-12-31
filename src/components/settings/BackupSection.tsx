@@ -47,7 +47,7 @@ export function BackupSection() {
   }, 'The backup could not be restored. Nothing was changed.')
 
   return (
-    <SettingsSection title="Backup">
+    <SettingsSection id="backup" title="Backup">
       <p className="text-muted-foreground">
         {signedIn
           ? 'Your account holds only the latest copy of your dishes, rules and plans. A file is a copy from an earlier day, and one you can open without your password.'
