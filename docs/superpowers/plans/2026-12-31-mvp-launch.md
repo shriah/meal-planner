@@ -37,12 +37,13 @@ hosted Postgres by environment variable in production. The aim is free hosting, 
 host has no disk of its own, which rules out a SQLite file, and Postgres can move between hosts. No polling, so the database
 can sleep, and a synced copy stays under 4 MB, which free functions accept. The browser copy stays the working copy and the app works without an account. The
 server keeps one snapshot per account with a revision number; a save against an old revision is refused and the person
-chooses which copy to keep. No merging of two copies.
+chooses which copy to keep. No merging of two copies. An account is confirmed, and a forgotten password replaced, through a
+link sent by email (Resend); see `2026-12-31-mvp-email.md`.
 
 ## Not in the MVP
 
 Ingredient amounts, calorie tracking, a native app, social features, a fourth meal, rules with dates, rules reading
-earlier weeks, password reset by email (needs an email provider), several people editing one plan.
+earlier weeks, several people editing one plan.
 
 ## For the owner to do
 
@@ -51,10 +52,13 @@ None of this is done yet; the steps are in the README under "Put it online".
 - [ ] Fill in `src/app/privacy/operator.ts` (name, contact, hosting company, database company) and review the privacy text. Until
   then the public page shows highlighted placeholders.
 - [ ] Create the Neon project (Free) and run `npm run db:migrate` against its direct address.
+- [ ] Have a domain of your own, add it at Resend (Free) with its DNS records and DMARC, and make a send-only key limited to it (README,
+  "Email: Resend"). Without a domain Resend delivers only to your own address, so nobody else can make an account.
 - [ ] Create the Vercel project (Hobby), choose its region next to the database, and set `DATABASE_URL` (pooled),
-  `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` for Production.
+  `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `RESEND_API_KEY` and `EMAIL_FROM` for Production.
 - [ ] Deploy, then try the whole flow on a real iPhone and a real Android phone: the release check used desktop Chrome at phone size only.
-- [ ] Decide what to tell someone who forgets their password: there is no reset, because no email is sent.
+- [ ] Sign up and use "Forgot password?" with addresses at two mail companies, and look whether the emails land in spam. No email was really
+  sent while building.
 
 Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
 charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.

@@ -4,9 +4,9 @@ import { useId, useState } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { MIN_PASSWORD_LENGTH } from '@/services/account-rules'
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@/services/account-rules'
 
-/** A password. A new one can be shown, since one mistyped here cannot be reset. */
+/** A password. A new one can be shown, to check it before it is set. */
 export function PasswordField({ label, value, onChange, isNew = false }: {
   label: string
   value: string
@@ -24,7 +24,7 @@ export function PasswordField({ label, value, onChange, isNew = false }: {
         type={shown ? 'text' : 'password'}
         required
         minLength={isNew ? MIN_PASSWORD_LENGTH : undefined}
-        maxLength={128}
+        maxLength={MAX_PASSWORD_LENGTH}
         autoComplete={isNew ? 'new-password' : 'current-password'}
         aria-describedby={isNew ? `${id}-hint` : undefined}
         className="h-9 text-sm md:text-sm"
@@ -33,7 +33,7 @@ export function PasswordField({ label, value, onChange, isNew = false }: {
       />
       {isNew && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p id={`${id}-hint`} className="text-xs text-muted-foreground">At least {MIN_PASSWORD_LENGTH} characters.</p>
+          <p id={`${id}-hint`} className="text-xs text-muted-foreground">At least {MIN_PASSWORD_LENGTH} characters. A few unrelated words are good.</p>
           <div className="flex items-center gap-2">
             <Checkbox id={`${id}-show`} checked={shown} onCheckedChange={(checked) => setShown(checked === true)} />
             <Label htmlFor={`${id}-show`} className="text-xs">Show password</Label>

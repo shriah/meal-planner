@@ -26,3 +26,11 @@ export const shareLink = pgTable('share_link', {
   timeZone: text('time_zone').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
 })
+
+/** How many emails were asked for, per address and in total (`email-limits.ts`). Not tied to an account: there may be none. */
+export const emailCount = pgTable('email_count', {
+  /** The address is in it only as a keyed hash. */
+  key: text('key').primaryKey(),
+  count: integer('count').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+})

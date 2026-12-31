@@ -9,7 +9,7 @@ import { rateLimit } from './db/schema'
 // This counts them per account. So that a stranger's guesses cannot keep the owner out, a browser that has signed in to the
 // account before is counted apart from all others; it is known by a signed cookie (OWASP calls this a device cookie).
 
-/** An hour: Better Auth deletes older counts from the table they share. */
+/** Less than the longest window in `auth.ts`: Better Auth deletes older counts from the table they share. */
 const WINDOW_MS = 60 * 60 * 1000
 export const SIGN_INS_PER_ACCOUNT = 100
 
@@ -48,8 +48,13 @@ export async function limitSignIn(ctx: GenericEndpointContext): Promise<void> {
 
 /** Run after every request to Better Auth: marks the browser as the account's own whenever it was given a session. */
 export async function rememberBrowser(ctx: GenericEndpointContext): Promise<void> {
-  const { newSession, secret } = ctx.context
-  if (!newSession) return
+  const { newSession } = ctx.context
+  if (newSession) await rememberBrowserOf(ctx, newSession.user.email)
+}
+
+/** Marks the browser as one that belongs to an account. */
+export async function rememberBrowserOf(ctx: GenericEndpointContext, email: string): Promise<void> {
+  const { secret } = ctx.context
   const { name, attributes } = cookie(ctx)
-  await ctx.setSignedCookie(name, emailMark(newSession.user.email, secret), secret, attributes)
+  await ctx.setSignedCookie(name, emailMark(email, secret), secret, attributes)
 }

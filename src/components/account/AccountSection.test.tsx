@@ -32,17 +32,29 @@ afterEach(() => {
 })
 
 describe('AccountSection', () => {
-  it('says at sign-up that a password cannot be reset, and says why a sign-up failed', async () => {
-    fetched.mockResolvedValue(Response.json({ code: 'USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL' }, { status: 422 }))
+  it('creates an account with the email only, and can send the link again', async () => {
+    fetched.mockImplementation(async () => Response.json({ status: true }))
     render(<AccountSection />)
     await userEvent.click(screen.getByRole('button', { name: 'Create an account' }))
-    expect(screen.getByText('A forgotten password cannot be reset yet.')).toBeInTheDocument()
-
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Email'), 'me@example.com')
-    await userEvent.type(screen.getByLabelText('Password'), 'long enough password')
-    await userEvent.click(screen.getByRole('button', { name: 'Create account' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('There is already an account with this email.')
+    await userEvent.click(screen.getByRole('button', { name: 'Send the link' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('We sent a link to me@example.com.')
     expect(SYNC_ACCOUNT.read()).toBeNull()
+
+    fetched.mockImplementation(async () => Response.json({ code: 'EMAIL_NOT_SENT' }, { status: 503 }))
+    await userEvent.click(screen.getByRole('button', { name: 'Send it again' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The email could not be sent. Try again in a few minutes.')
+    expect(fetched.mock.calls.map(([path, init]) => [path, init?.body])).toEqual(Array(2).fill(['/api/auth/sign-up/email', '{"email":"me@example.com"}']))
+  })
+
+  it('does not say whether a forgotten password had an account', async () => {
+    fetched.mockImplementation(async () => Response.json({ status: true }))
+    render(<AccountSection />)
+    await userEvent.type(screen.getByLabelText('Email'), 'me@example.com')
+    await userEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Send the link' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('If me@example.com has an account, a link to set a new password is on its way.')
   })
 
   it('shows both copies when both changed, and writes nothing by itself', async () => {
