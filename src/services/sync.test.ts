@@ -353,4 +353,19 @@ describe('leaving', () => {
     await leaveAccount({ clear: true })
     expect(getApiKey()).toBeNull()
   })
+
+  it('does not load another account’s planner when the session changes between two requests', async () => {
+    await addDish('Laptop dish')
+    await sync()
+    const stranger = new TestBrowser()
+    await stranger.signUp(`stranger-${email}`)
+    const { accountId } = await (await stranger.fetch('/api/sync')).json() as { accountId: string }
+    const snapshot = await takeSnapshot()
+    await stranger.send('PUT', '/api/sync/snapshot', { accountId, baseRevision: 0, saveId: crypto.randomUUID(), snapshot })
+    await phone.use()
+    vi.stubGlobal('fetch', (path: string, init?: RequestInit) => (path === '/api/sync/snapshot' ? stranger : phone.browser).fetch(path, init))
+    await sync()
+    expect(kind()).toBe('signed-out')
+    expect(await has('Laptop dish')).toBe(false)
+  })
 })

@@ -126,7 +126,8 @@ let loaded: { saveId: string; side: AccountSide } | undefined
 /** The account's copy as it would be stored here, read once however often a choice is looked at again. */
 async function loadAccountCopy(current: AccountCopy): Promise<AccountSide | null> {
   if (loaded && loaded.saveId === current.saveId) return loaded.side
-  const { snapshot, revision, savedAt, saveId } = await readAccountSnapshot()
+  const { accountId, snapshot, revision, savedAt, saveId } = await readAccountSnapshot()
+  if (accountId !== current.accountId) throw new SignedOut('Another account is signed in.')
   if (!snapshot || !saveId) return null
   const side = { revision, savedAt, snapshot: await checkSnapshot(snapshot) }
   loaded = { saveId, side }
