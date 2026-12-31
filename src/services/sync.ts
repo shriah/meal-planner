@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { clearApiKey } from '@/assistant/key-store'
 import { isInitialised } from '@/db/app-state'
 import { db } from '@/db/client'
 import { forgetLastBackup } from './backup'
@@ -174,11 +175,12 @@ export async function isAllSaved(): Promise<boolean> {
   return account?.fingerprint === await fingerprint(tables) || isStartingLibrary(tables)
 }
 
-/** Deletes the planner from this browser. Every tab reloads into a new library. */
+/** Deletes the planner from this browser, and the Gemini key, which the next person must not use. Every tab reloads into a new library. */
 async function clearPlanner(): Promise<void> {
   await db.transaction('rw', db.tables, () => Promise.all(db.tables.map((table) => table.clear())))
   CHANGED_AT.write(null)
   forgetLastBackup()
+  clearApiKey()
   reloadAllTabs()
 }
 

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getApiKey, setApiKey } from '@/assistant/key-store'
 import { db } from '@/db/client'
 import { openDatabase } from '@/db/open'
 import { forgetAttempts, PASSWORD, startServer, TestBrowser } from '@/test/accounts-server'
@@ -343,5 +344,13 @@ describe('leaving', () => {
     await keepThisBrowser(choice())
     expect(kind()).toBe('saved')
     expect(await has('Phone dish')).toBe(true)
+  })
+
+  it('clearing this browser also removes the Gemini key', async () => {
+    setApiKey('a-key')
+    await leaveAccount({ clear: false })
+    expect(getApiKey()).toBe('a-key')
+    await leaveAccount({ clear: true })
+    expect(getApiKey()).toBeNull()
   })
 })
