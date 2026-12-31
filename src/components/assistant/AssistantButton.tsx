@@ -13,8 +13,9 @@ export function AssistantButton() {
   return (
     <>
       <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-        <MessageSquare className="h-4 w-4 mr-2" />
-        Ask assistant
+        <MessageSquare className="h-4 w-4 sm:mr-2" />
+        {/* A phone's nav has room for the icon only. */}
+        <span className="sr-only sm:not-sr-only">Ask assistant</span>
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="w-full sm:max-w-lg">

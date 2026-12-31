@@ -47,7 +47,8 @@ export default function RootLayout({
             {children}
           </main>
         </DatabaseGate>
-        <footer className="mt-auto border-t px-4 py-4 text-xs text-muted-foreground sm:px-8">
+        <footer className="mt-auto border-t px-4 py-4 text-xs text-muted-foreground flex gap-4 sm:px-8">
+          <Link href="/settings" className="hover:text-foreground">Settings</Link>
           <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
         </footer>
         <Toaster />

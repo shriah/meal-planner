@@ -51,7 +51,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          The assistant is off unless you switch it on. When you ask it something, your browser sends Google your messages from
+          The assistant is off unless you switch it on or gave it a key before this setting existed. When you ask it something, your browser sends Google your messages from
           that chat, the names of your parts, categories and tags, and the dishes, rules and planned meals that matter to the question.
           It uses your own Gemini key and does not go through our server.
         </p>

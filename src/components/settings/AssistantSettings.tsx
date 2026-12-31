@@ -26,7 +26,7 @@ export function AssistantSettings() {
         <Checkbox id="assistant-on" checked={on} onCheckedChange={(checked) => setAssistantOn(checked === true)} />
         <Label htmlFor="assistant-on" className="text-sm">Use the rules assistant</Label>
       </div>
-      {on && <p className="text-sm">“Ask assistant” is at the top of every page.{!hasKey && ' It asks for your key the first time.'}</p>}
+      {on && <p className="text-sm">Its button is at the top of every page.{!hasKey && ' It asks for your key the first time.'}</p>}
       {hasKey && (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm text-muted-foreground">Your Gemini key is kept in this browser.</span>
