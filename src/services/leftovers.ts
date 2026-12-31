@@ -9,8 +9,13 @@ export const mealKey = (s: Pick<PlanSlot, 'day' | 'meal_slot'>): MealKey => `${s
 /** "Tuesday lunch". */
 export const mealName = (key: MealKey) => key.replace('-', ' ').replace(/^./, (c) => c.toUpperCase());
 
+/** "Tue lunch", where there is little room. */
+export const shortMealName = (key: MealKey) => mealName(key).replace(/^(...)\w*/, '$1');
+
 /** The meals of a week in the order they are eaten. */
 const WEEK: readonly MealKey[] = ALL_DAYS.flatMap((day) => MEALS.map((meal): MealKey => `${day}-${meal}`));
+/** Whether a meal is the week's last, with none after it to have a dish again at. */
+export const isLastMeal = (key: MealKey) => key === WEEK[WEEK.length - 1];
 const isBefore = (a: MealKey, b: MealKey) => WEEK.indexOf(a) < WEEK.indexOf(b);
 
 /** Every meal's leftovers: dish id to the meal it was cooked for. */
@@ -41,8 +46,10 @@ export function heldByLeftovers(plan: WeeklyPlan): DishLocks {
 }
 
 /** The meal's `leftovers` set to `next`, or taken away when there are none. */
-function withLeftovers({ leftovers: _, ...slot }: PlanSlot, next: Record<number, MealKey>): PlanSlot {
-  return Object.keys(next).length ? { ...slot, leftovers: next } : slot;
+function withLeftovers(slot: PlanSlot, next: Record<number, MealKey>): PlanSlot {
+  const out: PlanSlot = { ...slot, leftovers: next };
+  if (Object.keys(next).length === 0) delete out.leftovers;
+  return out;
 }
 
 /** The plan's leftovers put back after planning, wherever the dish is still in its meal. */

@@ -1,6 +1,6 @@
-import { DAYS, is, type WeekPartPins } from '@/planner';
+import { all, DAYS, is, type WeekPartPins } from '@/planner';
 import { everyPicked, firstInPart, idsOf, noHardProblems, type Pick } from '../expect';
-import { CASE_PART_ID, caseLink, TEST_LIBRARY } from '../library';
+import { CASE_PART_ID, TEST_LIBRARY } from '../library';
 import type { CaseRule, PlanExpectation, RuleCase } from '../types';
 
 const SAMBAR = TEST_LIBRARY.dish('Sambar').id;
@@ -71,7 +71,7 @@ const LEFTOVER_CASES: RuleCase[] = [
     why: 'Rules about what one meal holds see a leftover as any dish: Sambar always comes with Papad, so Wednesday lunch has Papad too, though Sambar was cooked the day before and may come only once a week.',
     pins: SAMBAR_TWICE,
     leftovers: SAMBAR_AGAIN,
-    rules: (lib) => [caseLink(lib.dish('Sambar'), { mode: 'comes', to: 'extra', values: [lib.dish('Papad').id], strength: 'always' })],
+    rules: (lib) => [{ name: 'Sambar comes with Papad', spec: { template: 'comes_with', params: { match: is('id', SAMBAR), of: all(is('part', CASE_PART_ID.extra), is('id', lib.dish('Papad').id)), strength: 'must' } } }],
     given: () => [perWeek('Sambar once a week', { max: 1 })],
     expect: [everyPicked('Wednesday lunch has Sambar and Papad', isWednesdayLunch, (s, lib) => has('Sambar')(s, lib) && has('Papad')(s, lib)), noHardProblems()],
   },

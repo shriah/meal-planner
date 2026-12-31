@@ -14,10 +14,10 @@ export function DayColumnHeader({ day }: { day: DayOfWeek }) {
   const lockDay = usePlanStore(s => s.lockDay)
   const unlockDay = usePlanStore(s => s.unlockDay)
   const hasPlan = usePlanStore(s => s.plan !== null)
-  // Every dish of the day is locked (the dishes Lock Day locks), and the day holds at least one.
+  // Every dish of the day is locked (the dishes Lock Day locks: leftovers have no lock), and the day holds at least one.
   const allLocked = usePlanStore(s => {
     const meals = s.plan?.slots.filter(m => m.day === day) ?? []
-    const pairs = meals.flatMap(m => mealDishIds(m, []).map(id => [`${m.day}-${m.meal_slot}` as const, id] as const))
+    const pairs = meals.flatMap(m => mealDishIds(m, []).filter(id => m.leftovers?.[id] === undefined).map(id => [`${m.day}-${m.meal_slot}` as const, id] as const))
     return pairs.length > 0 && pairs.every(([key, id]) => s.locks[key]?.includes(id))
   })
 

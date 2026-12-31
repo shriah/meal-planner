@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { MealCell } from './MealCell'
 import { usePlanStore } from '@/stores/plan-store'
 import type { ComponentRecord } from '@/types/component'
-import type { PlanSlot } from '@/types/plan'
+import type { MealKey, PlanSlot } from '@/types/plan'
 import { is } from '@/planner'
 import { singleParts, type RuleRecord } from '@/rules'
 
@@ -146,5 +146,49 @@ describe('a skipped meal', () => {
     cleanup()
     cell(lunch(), false)
     expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull()
+  })
+})
+
+describe('leftovers', () => {
+  const removeLeftover = usePlanStore.getState().removeLeftover
+  const cell = (planSlot: PlanSlot, change = true, againAt?: (id: number) => MealKey[]) => {
+    const onHaveAgain = vi.fn()
+    const { day, meal_slot } = planSlot
+    render(<MealCell day={day} slot={meal_slot} planSlot={planSlot} parts={PARTS} componentsMap={componentsMap} problems={[]} againAt={againAt}
+      onPickerOpen={change ? vi.fn() : undefined} onHaveAgain={change ? onHaveAgain : undefined} />)
+    return onHaveAgain
+  }
+  const LEFT = { 20: 'monday-breakfast' } as const
+  beforeEach(() => usePlanStore.setState({ locks: {}, isGenerating: false }))
+  afterEach(() => { cleanup(); usePlanStore.setState({ removeLeftover }) })
+
+  it('every dish can be had again, and says where it is', () => {
+    const onHaveAgain = cell(lunch(), true, id => (id === 20 ? ['monday-dinner', 'tuesday-lunch'] : []))
+    expect(screen.getByText('Again Mon dinner, Tue lunch')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Have Dal again' }))
+    expect(onHaveAgain).toHaveBeenCalledWith(20)
+  })
+
+  it('a leftover names the meal it was cooked for and has Remove in place of its lock', () => {
+    const remove = vi.fn()
+    usePlanStore.setState({ removeLeftover: remove })
+    cell({ ...lunch(), leftovers: LEFT })
+    const curry = within(screen.getByRole('group', { name: 'Curry' }))
+    expect(curry.getByText('Left over from Mon breakfast')).toBeTruthy()
+    expect(curry.queryByRole('button', { name: /^(Lock|Have) / })).toBeNull()
+    fireEvent.click(curry.getByRole('button', { name: 'Remove leftover Dal from Monday lunch' }))
+    expect(remove).toHaveBeenCalledWith('monday-lunch', 20)
+  })
+
+  it("offers nothing for the week's last meal, a removed dish, or a week that cannot change", () => {
+    cell({ ...lunch(), day: 'sunday', meal_slot: 'dinner' })
+    expect(screen.queryByRole('button', { name: / again$/ })).toBeNull()
+    cleanup()
+    cell(lunch({ 2: [999] }))
+    expect(screen.queryByRole('button', { name: 'Have Removed dish again' })).toBeNull()
+    cleanup()
+    cell({ ...lunch(), leftovers: LEFT }, false)
+    expect(screen.getByText('Left over from Mon breakfast')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /again$|^Remove/ })).toBeNull()
   })
 })
