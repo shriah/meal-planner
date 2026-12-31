@@ -16,6 +16,8 @@ const plan = z.looseObject({
     meal_slot: z.enum(['breakfast', 'lunch', 'dinner']),
     parts: idsByKey,
     skipped: z.literal(true).optional(),
+    skippedBy: id.optional(),
+    unskipped: z.literal(true).optional(),
     leftovers: z.record(z.string(), z.string()).optional(),
   })),
 });

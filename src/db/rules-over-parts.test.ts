@@ -231,11 +231,18 @@ describe('converted rules plan as Stage 2 planned the old ones', () => {
     extra_ids: [...(p[4] ?? [])],
   });
 
+  // Since Stage 2 the planner's last clean-up also adds a dish where that improves the week. In seed 2 it adds Rasam to
+  // Monday lunch (soft score 23, not 27); nothing else in the three weeks moved.
+  const rasam = library.find((c) => c.name === 'Rasam' && c.part_id === 4)!.id;
+  const addedSince: Record<number, { day: string; meal_slot: string; extra: number }> = { 2: { day: 'monday', meal_slot: 'lunch', extra: rasam } };
+
   it.each([1, 2, 3])('seed %i gives the same week', (seed) => {
     const out = planFromData({ library, categories, rules: tagRules, parts }, { seed, timeLimitMs: Infinity });
     expect(out.ruleIssues).toEqual([]);
     // The fixture holds Stage 2's weeks, one dish in Base, Curry and Subzi.
     for (const s of out.plan.slots) for (const part of [1, 2, 3]) expect(s.parts[part]?.length ?? 0).toBeLessThanOrEqual(1);
-    expect(out.plan.slots.map(stage2Slot)).toEqual(stage2.weeks[seed - 1]);
+    const added = addedSince[seed];
+    expect(out.plan.slots.map(stage2Slot)).toEqual(stage2.weeks[seed - 1].map((s) =>
+      added && s.day === added.day && s.meal_slot === added.meal_slot ? { ...s, extra_ids: [...s.extra_ids, added.extra] } : s));
   });
 });

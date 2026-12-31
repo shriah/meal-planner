@@ -251,7 +251,8 @@ export function solve(m: CompiledModel, opts: SolveOptions = {}): SolveResult {
     { length: SLOT_COUNT },
     (_, i) => opts.pins?.[`${DAYS[Math.floor(i / MEALS.length)]}-${MEALS[i % MEALS.length]}`] ?? {},
   );
-  const pinOf = (i: number, k: number): readonly number[] | undefined => pins[i][m.parts[k].id];
+  /** The dishes a part is fixed to, or undefined when it is free. Every part of a skipped meal is fixed empty. */
+  const pinOf = (i: number, k: number): readonly number[] | undefined => (m.closed.has(i) ? NOTHING : pins[i][m.parts[k].id]);
   /** Whether the part at position `k` of meal `i` is not pinned. */
   const isFree = (i: number, k: number) => pinOf(i, k) === undefined;
   // Meals where the user locked a part after the first, other than the pivot part (`pivotPart`, the curry), with

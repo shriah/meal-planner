@@ -300,3 +300,8 @@ describe('a kept-off require rule', () => {
     expect(describeSpec(RuleSpecSchema.parse(specOf(c)))).toBe('Always include a dish (none chosen yet)');
   });
 });
+
+it('a rule that skips meals is left as it is by any delete', () => {
+  const spec: RuleSpecInput = { template: 'skip_meal', params: { scope: { days: ['sunday'] } } };
+  expect(clean(spec, { components: [1], categories: [2], parts: [1, 2] })).toEqual({ kind: 'same' });
+});

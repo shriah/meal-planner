@@ -62,9 +62,9 @@ function suppressedAs(j: Justification, s: NonNullable<Justification['suppressed
   return { ...j, suppressed: { ...s, legacy: role } };
 }
 
-function planWeeks(lib: CaseLibrary, rules: RuleRecord[], pins: PlanCase['pins'], budget: CaseBudget = BUDGET): CaseWeeks & { issues: RuleIssue[] } {
+function planWeeks(lib: CaseLibrary, rules: RuleRecord[], pins: PlanCase['pins'], budget: CaseBudget = BUDGET, meals?: PlanCase['meals']): CaseWeeks & { issues: RuleIssue[] } {
   const { constraints, issues } = compileRules(rules, knownIds(lib), rulePartsOf(lib));
-  const model = { library: lib.dishes, parts: lib.parts, constraints };
+  const model = { library: lib.dishes, parts: lib.parts, constraints, ...(meals && { meals }) };
   const results = SEEDS.map((seed) => planWeek(model, { ...budget, seed, pins }));
   return {
     parts: results.map((r) => r.slots),
@@ -97,7 +97,7 @@ export function runPlanCase(c: PlanCase, budget: CaseBudget = BUDGET): CaseResul
   const lib = libraryFor(c);
   const own = c.rules(lib);
   const given = c.given?.(lib) ?? [];
-  const weeks = planWeeks(lib, recordsOf(c, own, given, c.absent), c.pins, budget);
+  const weeks = planWeeks(lib, recordsOf(c, own, given, c.absent), c.pins, budget, c.meals);
   let base: CaseWeeks | undefined;
   let unlocked: CaseWeeks | undefined;
   const ctx = {
@@ -144,7 +144,7 @@ export function runPlanCase(c: PlanCase, budget: CaseBudget = BUDGET): CaseResul
   // By part, each named ("Main: Biryani · Side: Raita, Salan"); a converted library lists the dishes, as its parts are today's types.
   const sampleWeek: NonNullable<CaseResult['sampleWeek']> = weeks.parts[sampleIdx].map((slot) => ({
     slot,
-    text: isConverted(lib)
+    text: slot.skipped ? 'Skipped' : isConverted(lib)
       ? lib.parts.flatMap((p) => slot.parts[p.id] ?? []).map(nameOf).join(', ')
       : lib.parts.filter((p) => (slot.parts[p.id] ?? []).length).map((p) => `${p.name}: ${slot.parts[p.id].map(nameOf).join(', ')}`).join(' · '),
     highlight: c.expect.some((e) => e.highlights?.(slot, lib) === true),

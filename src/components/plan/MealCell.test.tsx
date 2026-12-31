@@ -110,3 +110,41 @@ describe('MealCell', () => {
     expect(screen.getByText('Rice').getAttribute('role')).toBeNull()
   })
 })
+
+describe('a skipped meal', () => {
+  const skipped: PlanSlot = { day: 'monday', meal_slot: 'lunch', parts: { 1: [], 2: [], 3: [], 4: [] }, skipped: true, skippedBy: 3 }
+  const cell = (planSlot: PlanSlot, change: boolean) => render(
+    <MealCell day="monday" slot="lunch" planSlot={planSlot} parts={PARTS} componentsMap={componentsMap} problems={[]} skipRule="No weekday lunch" onPickerOpen={change ? vi.fn() : undefined} />,
+  )
+  const original = { skipMeal: usePlanStore.getState().skipMeal, planMeal: usePlanStore.getState().planMeal }
+  beforeEach(() => usePlanStore.setState({ locks: {}, isGenerating: false }))
+  afterEach(() => { cleanup(); usePlanStore.setState(original) })
+
+  it('says so with the rule, shows no part rows, and can be planned', async () => {
+    const planMeal = vi.fn().mockResolvedValue(undefined)
+    usePlanStore.setState({ planMeal })
+    cell(skipped, true)
+    expect(screen.getByText('Skipped')).toBeTruthy()
+    expect(screen.getByText('No weekday lunch')).toBeTruthy()
+    expect(screen.queryAllByRole('group')).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Plan Monday lunch' }))
+    expect(planMeal).toHaveBeenCalledWith('monday-lunch')
+    await screen.findByText('Plan this meal')
+  })
+
+  it('a planned meal offers Skip', () => {
+    const skipMeal = vi.fn().mockResolvedValue(undefined)
+    usePlanStore.setState({ skipMeal })
+    cell(lunch(), true)
+    fireEvent.click(screen.getByRole('button', { name: 'Skip Monday lunch' }))
+    expect(skipMeal).toHaveBeenCalledWith('monday-lunch')
+  })
+
+  it('offers neither on a week that cannot change', () => {
+    cell(skipped, false)
+    expect(screen.queryByRole('button')).toBeNull()
+    cleanup()
+    cell(lunch(), false)
+    expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull()
+  })
+})

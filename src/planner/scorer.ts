@@ -148,6 +148,8 @@ export interface CompiledModel {
    * else many.
    */
   readonly single: readonly boolean[];
+  /** The slots of skipped meals: nothing is placed there. */
+  readonly closed: ReadonlySet<number>;
   readonly constraints: readonly Constraint[];
   /** Internal, mutable scoring state. A model must not be scored concurrently. */
   readonly state: ScoringState;
@@ -216,10 +218,33 @@ export function cappedPart(c: CountConstraint): number | undefined {
   return undefined;
 }
 
+/** The slots a constraint marked `skips` leaves unplanned, or undefined for any other. */
+export function skippedSlots(c: Constraint): number[] | undefined {
+  if (c.kind !== 'count' || !c.skips) return undefined;
+  const { days, meals } = c.scope ?? {};
+  return Array.from({ length: SLOT_COUNT }, (_, t) => t)
+    .filter((t) => (!days || days.includes(slotDay(t))) && (!meals || meals.includes(slotMeal(t))));
+}
+
+/** The slots of time group `t` of a count: one meal, a day, a meal over the week, some days in a row, or the week. */
+function groupSlots(kind: Time, win: number, t: number): number[] {
+  return Array.from({ length: SLOT_COUNT }, (_, i) => i).filter((i) => {
+    const day = Math.floor(i / MEALS.length);
+    switch (kind) {
+      case 'slot': return i === t;
+      case 'day': return day === t;
+      case 'meal': return i % MEALS.length === t;
+      case 'window': return day >= t && day < t + win;
+      default: return true;
+    }
+  });
+}
+
 /** The parts that hold one dish in a meal: those a constraint caps at one per meal. A pair claims such a part. */
 export const capped = (m: CompiledModel): ReadonlySet<number> => m.state.capped;
 
-export function compileModel(library: readonly ComponentLike[], constraints: readonly Constraint[], parts: readonly PlannerPart[]): CompiledModel {
+/** `closed`: the slots of skipped meals. Nothing is placed there and no count asks for anything only they could give. */
+export function compileModel(library: readonly ComponentLike[], constraints: readonly Constraint[], parts: readonly PlannerPart[], closed: ReadonlySet<number> = new Set()): CompiledModel {
   // Before the pairs, which claim these parts: the caps are usually the last rules.
   const capParts: number[] = [];
   for (const c of constraints) {
@@ -275,11 +300,21 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
       else if (kind === 'day') inScope[t] = +(!days || days.includes(DAYS[t]));
       else if (kind === 'meal') inScope[t] = +(!meals || meals.includes(MEALS[t]));
     }
+    const select = compileMatcher(c.select);
+    if (closed.size) {
+      for (let t = 0; t < T; t++) {
+        const slots = groupSlots(kind, win, t);
+        if (!slots.some((i) => closed.has(i))) continue;
+        // "Fruit every day at breakfast" is met at breakfast only: with that meal skipped, it asks nothing that day.
+        const fits = slots.filter((i) => library.some((d) => select({ c: d, part: d.part_id, day: slotDay(i), meal: slotMeal(i) })));
+        if ((fits.length ? fits : slots).every((i) => closed.has(i))) inScope[t] = 0;
+      }
+    }
     const b = c.bounds;
     const perComponent = byComponent(c.groupBy);
     counts.push({
       def: c,
-      sel: addMatcher(compileMatcher(c.select)),
+      sel: addMatcher(select),
       when: c.when ? addMatcher(compileMatcher(c.when.exists)) : -1,
       time: kind, win, T, byComponent: perComponent, inScope,
       counts: new Int32Array(T * (perComponent ? N : 1)),
@@ -319,6 +354,7 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
     byId: new Map(library.map((c) => [c.id, c])),
     parts,
     single: parts.map((p, k) => k === 0 || capped.has(p.id)),
+    closed,
     constraints,
     state: {
       idIndex,

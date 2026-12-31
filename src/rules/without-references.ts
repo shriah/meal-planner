@@ -129,6 +129,9 @@ export function withoutReferences(spec: RuleSpec, removed: Removed): Cleanup {
   };
 
   switch (spec.template) {
+    // Names meals only, so nothing deleted from the library touches it.
+    case 'skip_meal':
+      return SAME;
     case 'exclude': case 'limit': case 'allowed_meals': case 'allowed_days': case 'prefer':
       return matchOnly();
     case 'no_repeat': {

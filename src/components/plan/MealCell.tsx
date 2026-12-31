@@ -1,9 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, Plus } from 'lucide-react'
+import { AlertTriangle, Ban, Plus } from 'lucide-react'
 import { PlanComponentRow, PairedNote } from './PlanComponentRow'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { usePlanStore } from '@/stores/plan-store'
 import { mealRows } from '@/services/meal-order'
 import type { PlanSlot, DayOfWeek, MealKey } from '@/types/plan'
 import type { PlanProblem, PairedSide } from '@/services/plan-generation'
@@ -26,11 +28,13 @@ interface MealCellProps {
   onPickerOpen?: (part: number, replacing?: number) => void
   /** Parts after the first that the stored rules cap at one dish a meal (`singleParts`): swapped, not added to. */
   single?: ReadonlySet<number>
+  /** Name of the rule that skips this meal, when one does. */
+  skipRule?: string
 }
 
 const EMPTY = '—'
 
-export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen, single }: MealCellProps) {
+export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen, single, skipRule }: MealCellProps) {
   const hasProblem = problems.length > 0
   const [showProblems, setShowProblems] = useState(false)
 
@@ -41,6 +45,8 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
       </div>
     )
   }
+
+  if (planSlot.skipped) return <SkippedMeal meal={`${day}-${slot}`} rule={skipRule} canPlan={!!onPickerOpen} />
 
   const meal: MealKey = `${day}-${slot}`
   const nameOf = (id: number) => componentsMap.get(id)?.name ?? 'Removed dish'
@@ -123,6 +129,49 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
             )
           })}
         </div>
+      )}
+      {onPickerOpen && <SkipButton meal={meal} />}
+    </div>
+  )
+}
+
+const mealName = (meal: MealKey) => meal.replace('-', ' ').replace(/^./, c => c.toUpperCase())
+
+function SkipButton({ meal }: { meal: MealKey }) {
+  const skipMeal = usePlanStore(s => s.skipMeal)
+  const isGenerating = usePlanStore(s => s.isGenerating)
+  return (
+    <Button
+      variant="ghost" size="sm" disabled={isGenerating} onClick={() => void skipMeal(meal)} aria-label={`Skip ${mealName(meal)}`}
+      className="mt-auto h-8 self-start px-2 text-xs font-normal text-muted-foreground"
+    >
+      <Ban className="h-3 w-3" />
+      Skip meal
+    </Button>
+  )
+}
+
+/** A meal nothing is planned for, by hand or by the rule named. */
+function SkippedMeal({ meal, rule, canPlan }: { meal: MealKey; rule?: string; canPlan: boolean }) {
+  const planMeal = usePlanStore(s => s.planMeal)
+  const isGenerating = usePlanStore(s => s.isGenerating)
+  const [planning, setPlanning] = useState(false)
+  async function plan() {
+    setPlanning(true)
+    await planMeal(meal)
+    setPlanning(false)
+  }
+  return (
+    <div className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed p-3 text-center">
+      <span className="text-sm text-muted-foreground">Skipped</span>
+      {rule && <span className="text-xs text-muted-foreground">{rule}</span>}
+      {canPlan && (
+        <Button
+          variant="ghost" size="sm" disabled={planning || isGenerating} onClick={() => void plan()} aria-label={`Plan ${mealName(meal)}`}
+          className="h-8 px-2 text-xs"
+        >
+          {planning ? 'Planning…' : 'Plan this meal'}
+        </Button>
       )}
     </div>
   )

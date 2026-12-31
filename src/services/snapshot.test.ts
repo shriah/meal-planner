@@ -18,11 +18,15 @@ const throughJson = (s: Snapshot): Snapshot => JSON.parse(JSON.stringify(s));
 async function fillLibrary() {
   await runSeed();
   const [first, second] = await db.components.toArray();
+  const none = Object.fromEntries((await db.parts.toArray()).map((p) => [p.id, []]));
   await db.components.update(first.id, { ingredients: ['wheat flour', 'oil'], notes: 'பூரி — fried' });
   const plan: WeeklyPlan = {
     slots: ALL_DAYS.flatMap((day) => (['breakfast', 'lunch', 'dinner'] as const).map((meal_slot) => {
       if (day === 'sunday' && meal_slot === 'dinner') return { day, meal_slot, parts: {}, skipped: true as const };
+      // As a skip rule leaves a meal, and one planned by hand against that rule.
+      if (day === 'monday' && meal_slot === 'breakfast') return { day, meal_slot, parts: none, skipped: true as const, skippedBy: 7 };
       const slot = { day, meal_slot, parts: { [first.part_id]: [first.id], [second.part_id + 1]: [second.id] } };
+      if (day === 'tuesday' && meal_slot === 'breakfast') return { ...slot, unskipped: true as const };
       return day === 'tuesday' && meal_slot === 'lunch' ? { ...slot, leftovers: { [first.id]: 'monday-dinner' as const } } : slot;
     })),
   };
@@ -61,7 +65,14 @@ describe('snapshot', () => {
     await restoreSnapshot(snapshot);
 
     expect(await contents()).toEqual(snapshot.tables);
-    expect((await getActivePlan())?.plan.slots).toHaveLength(21);
+    const slots = (await getActivePlan())?.plan.slots;
+    expect(slots).toHaveLength(21);
+    expect(slots?.filter((s) => s.skipped || s.unskipped || s.leftovers).map((s) => [s.day, s.meal_slot, s.skipped, s.skippedBy, s.unskipped, Object.values(s.leftovers ?? {})])).toEqual([
+      ['monday', 'breakfast', true, 7, undefined, []],
+      ['tuesday', 'breakfast', undefined, undefined, true, []],
+      ['tuesday', 'lunch', undefined, undefined, undefined, ['monday-dinner']],
+      ['sunday', 'dinner', true, undefined, undefined, []],
+    ]);
     expect((await getWeekPlan('2026-01-05'))?.locks['monday-lunch']).toHaveLength(1);
     // The library counts as started, so the next open does not seed it again.
     await runSeed();
