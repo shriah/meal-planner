@@ -46,7 +46,9 @@ earlier weeks, password reset by email (needs an email provider), several people
 
 ## For the owner to do
 
-Choose hosting, create the production database, set the secrets, review the privacy text, and deploy.
+Create the Vercel project (Hobby) and the Neon database (Free), set the secrets, review the privacy text, and deploy.
+Hosting is Vercel Hobby because the app is free and has no ads; its terms allow only personal, non-commercial use. Before
+charging or showing ads, move to Netlify's free plan or pay for Vercel Pro, so nothing may depend on one host alone.
 
 ## Done means
 
