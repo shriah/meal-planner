@@ -61,7 +61,7 @@ describe('SetupWizard', () => {
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
     expect((await getSetupState()).setup).toBe('done');
-    expect((await getWeekPlan(getISOWeekStart(new Date())))!.plan.slots).toHaveLength(21);
+    expect((await getWeekPlan(getISOWeekStart(new Date())))!.slots.slots).toHaveLength(21);
     expect((await db.rules.toArray()).map((r) => r.name)).toContain('Never Baingan Bharta');
   });
 
