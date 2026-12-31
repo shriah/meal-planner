@@ -8,7 +8,9 @@ import { linkKey, LinkList, useLinkWarnings } from './links/LinkList'
 import { LinkPreview } from './links/LinkPreview'
 import { cleanScope, linkOptions } from './links/LinkEditor'
 import { DAYS, MEALS, type Day, type Meal } from '@/planner'
+import { IngredientsField } from './IngredientsField'
 import { linkNames, ShareLibraryLookup, useLibraryLookup } from './LibraryLookup'
+import { useKnownIngredients } from './useKnownIngredients'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -21,6 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { addIngredients } from '@/lib/ingredients'
 import type { ComponentRecord, Frequency } from '@/types/component'
 
 /** Which days a dish may be planned on; anything but 'any' is stored as an `allowed_days` rule. */
@@ -75,6 +78,10 @@ interface FormState {
   category: number | typeof NONE | null
   /** The tag groups the user changed (group id -> value ids); null until one is changed. Others keep their stored values. */
   tags: Tags | null
+  /** The ingredients once the user has changed them; null keeps the stored ones and writes nothing. */
+  ingredients: string[] | null
+  /** An ingredient typed and not added yet; saving adds it. */
+  ingredientText: string
   /** The dish's links once the user has changed one; null keeps what the dish's rules say and writes no link rule. */
   links: DishLink[] | null
   /** The stored links at the first edit; only links that differ from them (matched by rule id) are written. */
@@ -100,7 +107,7 @@ function initialFormState(
   // Only the days, meals and never-auto are read here; links are read live, so no parts are needed. The part, category
   // and tags are read live too (edited ?? stored), so nothing here can move the dish.
   const owned = readOwned(ownedRules, [])
-  const untouched = { part: null, category: null, tags: null }
+  const untouched = { part: null, category: null, tags: null, ingredients: null, ingredientText: '' }
   if (component) {
     return {
       name: component.name,
@@ -154,6 +161,9 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
   const part = form.part ?? storedPart
   const category = form.category ?? storedCategory ?? NONE
   const shownTags: Tags = { ...storedTags, ...form.tags }
+  const storedIngredients = stored?.ingredients ?? []
+  const ingredients = form.ingredients ?? storedIngredients
+  const knownIngredients = useKnownIngredients(lookup.dishes)
   const parts = lookup.parts
   const isFirstPart = parts.length > 0 && parts[0].id === part
   // A stored meals rule is shown (and written) whatever the dish's part, so one left by a move or a reorder of the
@@ -263,9 +273,10 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
   async function handleSave() {
     setSaving(true)
     try {
-      // A new dish is written whole. An existing one gets its name and frequency, and the part, category and tags only
+      // A new dish is written whole. An existing one gets its name and frequency, and the part, category, tags and ingredients only
       // where they differ from what is stored, so a form that opened before the library loaded cannot move it.
       const categoryId = category === NONE ? null : category
+      const newIngredients = addIngredients(ingredients, form.ingredientText, knownIngredients)
       const record = mode === 'add' || !component
         ? {
             name: form.name,
@@ -274,6 +285,7 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
             part_id: part,
             ...(categoryId !== null && { category_id: categoryId }),
             tags: shownTags,
+            ...(newIngredients.length > 0 && { ingredients: newIngredients }),
           }
         : {
             name: form.name,
@@ -281,6 +293,7 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
             ...(part !== storedPart && { part_id: part }),
             ...(categoryId !== storedCategory && { category_id: categoryId }),
             ...(!sameTags(shownTags, storedTags) && { tags: shownTags }),
+            ...(!sameSet(newIngredients, storedIngredients) && { ingredients: newIngredients }),
           }
 
       const changes = pendingChanges()
@@ -346,6 +359,13 @@ export function ComponentForm({ component, partId, onSave, onDiscard, mode, draf
           </SelectContent>
         </Select>
       </div>
+
+      <IngredientsField
+        value={ingredients}
+        text={form.ingredientText}
+        known={knownIngredients}
+        onChange={({ value, text }) => setForm(s => ({ ...s, ingredientText: text, ...(value && { ingredients: value }) }))}
+      />
 
       <Separator />
 
