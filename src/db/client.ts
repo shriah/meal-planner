@@ -1,4 +1,5 @@
-import Dexie, { type EntityTable, type Transaction } from 'dexie';
+import type { EntityTable, Transaction } from 'dexie';
+import { VersionedDexie } from './versioned-dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
 import type { CategoryRecord } from '@/types/category';
 import type { CategoryKind, OldCategory } from './old-category';
@@ -95,7 +96,7 @@ const BUILT_IN_CATEGORY_SEEDS: CategorySeedInput[] = [
   { kind: 'extra', name: 'sweet' },
 ];
 
-const db = new Dexie('FoodPlannerDB') as Dexie & {
+const db = new VersionedDexie('FoodPlannerDB') as VersionedDexie & {
   categories: EntityTable<CategoryRecord, 'id'>;
   components: EntityTable<ComponentRecord, 'id'>;
   rules: EntityTable<RuleRecord, 'id'>;
