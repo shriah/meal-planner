@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import type { EmailProblem } from './account-rules'
 import { shareLinkSchema, type MakeLink } from './share-link-protocol'
 import { accountCopySchema, accountSnapshotSchema, MAX_SYNC_BYTES, type AccountCopy, type AccountSnapshot, type SaveRequest } from './sync-protocol'
 
@@ -37,7 +38,7 @@ async function call(method: string, path: string, body?: object | string): Promi
     throw new Unreachable('The account could not be reached.', { cause })
   }
   if (response.status === 401 && !isAuth) throw new SignedOut('Signed out.')
-  if (response.status >= 500 || (response.status === 429 && !isAuth)) throw new Unreachable('The account could not be reached.')
+  if (!isAuth && (response.status >= 500 || response.status === 429)) throw new Unreachable('The account could not be reached.')
   return response
 }
 
@@ -92,13 +93,26 @@ export const removeShareLink = () => shareLink('DELETE')
 /** Makes the link, or replaces the one given. "This week" on the shared page follows this browser's time zone. */
 export const makeShareLink = (replaces: string | null) => shareLink('POST', { replaces, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
 
-/** What Better Auth answers when it refuses, in the app's words. */
+const EMAIL_MESSAGES: Record<EmailProblem, string> = {
+  TOO_MANY_EMAILS: 'Several emails were asked for with this address. Look for them, also in spam: their links work for an hour. After that you can ask again.',
+  NO_EMAILS_TODAY: 'We cannot send any more emails today. Try again tomorrow.',
+  EMAIL_NOT_SENT: 'The email could not be sent. Try again in a few minutes.',
+}
+
+/** The link in the email was used, is too old, or was replaced by a later one. */
+const LINK_IS_OVER = 'This link no longer works. A link works once, for an hour.'
+
+/** What the server answers when it refuses, in the app's words. */
 const AUTH_MESSAGES: Record<string, string> = {
-  INVALID_EMAIL_OR_PASSWORD: 'The email or the password is not right.',
+  ...EMAIL_MESSAGES,
+  // The same with no account and with one not confirmed, so that it does not tell which.
+  INVALID_EMAIL_OR_PASSWORD: 'The email or the password is not right. If you have just created the account, open the link in our email first.',
+  EMAIL_NOT_VERIFIED: 'This email is not confirmed yet. Choose “Forgot password?” to get a link.',
+  INVALID_TOKEN: LINK_IS_OVER,
+  // The account was deleted after the link was sent.
+  USER_NOT_FOUND: LINK_IS_OVER,
   INVALID_PASSWORD: 'The password is not right.',
   INVALID_EMAIL: 'That is not an email address.',
-  USER_ALREADY_EXISTS: 'There is already an account with this email. Sign in instead.',
-  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'There is already an account with this email. Sign in instead.',
   PASSWORD_TOO_SHORT: 'The password is too short.',
   PASSWORD_TOO_LONG: 'The password is too long.',
 }
@@ -107,17 +121,33 @@ async function callAuth(action: string, body: object): Promise<unknown> {
   const response = await call('POST', `/api/auth/${action}`, body)
   const answer: unknown = await response.json().catch(() => undefined)
   if (response.ok) return answer
-  if (response.status === 429) throw new Refused('Too many tries. Wait a few minutes and try again.')
   const code = answer && typeof answer === 'object' && 'code' in answer && typeof answer.code === 'string' ? answer.code : ''
   if (Object.hasOwn(AUTH_MESSAGES, code)) throw new Refused(AUTH_MESSAGES[code])
+  if (response.status === 429) throw new Refused(tooManyTries(response))
+  if (response.status >= 500) throw new Unreachable('The account could not be reached.')
   if (response.status === 401) throw new SignedOut('Signed out.')
   throw new Refused('That did not work. Reload the page and try again.')
 }
 
-export async function signUp(email: string, password: string): Promise<AccountCopy> {
-  // Better Auth wants a name; the app has no use for one.
-  await callAuth('sign-up/email', { name: '', email, password })
-  return readAccountCopy()
+/** Better Auth says how many seconds are left. */
+function tooManyTries(response: Response): string {
+  const minutes = Number(response.headers.get('x-retry-after')) / 60
+  return `Too many tries. ${minutes > 60 ? 'Try again tomorrow.' : 'Wait a few minutes and try again.'}`
+}
+
+/** Asks for the email that finishes a new account. It is sent whoever has the address. */
+export async function requestAccount(email: string): Promise<void> {
+  await callAuth('sign-up/email', { email })
+}
+
+/** Asks for the email that sets a new password. Does not say whether there is an account to send it to. */
+export async function requestPasswordReset(email: string): Promise<void> {
+  await callAuth('request-password-reset', { email })
+}
+
+/** Sets the password through the link in an email. Ends every session of the account. */
+export async function setPassword(token: string, newPassword: string): Promise<void> {
+  await callAuth('reset-password', { token, newPassword })
 }
 
 export async function signIn(email: string, password: string): Promise<AccountCopy> {

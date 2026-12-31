@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { db } from '@/db/client'
 import { openDatabase } from '@/db/open'
 import { forgetAttempts, PASSWORD, startServer, TestBrowser } from '@/test/accounts-server'
-import { changePassword, deleteAccount, endSession, signIn, signUp } from './account-api'
+import { changePassword, deleteAccount, endSession, signIn } from './account-api'
 import { restoreSnapshot, takeSnapshot, type Snapshot } from './snapshot'
 import { isAllSaved, keepAccountCopy, keepThisBrowser, leaveAccount, startAccount, syncNow, useSyncStatus, type Choice } from './sync'
 import { SYNC_ACCOUNT } from './sync-account'
@@ -71,6 +71,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+/** Signs up in the browser in use, link and all. */
+async function signUp(address: string, password: string) {
+  expect((await Device.current!.browser.signUp(address, password)).status).toBe(200)
+  return signIn(address, password)
+}
 
 const joinAs = async (device: Device, address = email) => {
   await device.use()

@@ -48,10 +48,8 @@ describe('signing in', () => {
     expect((await serverDb().select().from(account)).every((a) => a.password && !a.password.includes(PASSWORD))).toBe(true)
   })
 
-  it('refuses a short password and an email already used', async () => {
-    const { email } = await signedUp()
+  it('refuses a short password', async () => {
     expect((await new TestBrowser().signUp('short@example.com', 'short')).status).toBe(400)
-    expect((await new TestBrowser().signUp(email)).status).toBe(422)
   })
 
   it('limits guesses at a password, whatever address the caller claims', async () => {
@@ -70,7 +68,9 @@ describe('signing in', () => {
     expect((await new TestBrowser().send('POST', '/api/auth/sign-in/email', { email, password: PASSWORD }, elsewhere)).status).toBe(403)
     expect((await browser.send('POST', '/api/auth/delete-user', { password: PASSWORD }, elsewhere)).status).toBe(403)
     expect((await browser.send('PUT', '/api/sync/snapshot', {}, elsewhere)).status).toBe(403)
-    expect((await browser.send('POST', '/api/auth/request-password-reset', { email })).status).toBe(404)
+    for (const closed of ['send-verification-email', 'verify-email', 'reset-password/token', 'change-email', 'verify-password']) {
+      expect((await browser.send('POST', `/api/auth/${closed}`, { email })).status).toBe(404)
+    }
     expect((await browser.send('POST', '/api/auth/update-user', { name: 'x' })).status).toBe(404)
     expect(await dish()).toBe('Idli')
   })

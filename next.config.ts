@@ -44,6 +44,14 @@ const nextConfig: NextConfig = {
         { key: "Referrer-Policy", value: "no-referrer" },
       ],
     },
+    // Reached only from a link in an email.
+    {
+      source: "/set-password",
+      headers: [
+        { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+        { key: "Referrer-Policy", value: "no-referrer" },
+      ],
+    },
   ],
 };
 

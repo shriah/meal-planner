@@ -5,7 +5,10 @@ import * as syncRoute from '@/app/api/sync/route'
 import * as snapshotRoute from '@/app/api/sync/snapshot/route'
 import { serverDb } from '@/server/db/client'
 import { openLocalDb } from '@/server/db/local'
-import { rateLimit, user } from '@/server/db/schema'
+import { emailCount, rateLimit, user } from '@/server/db/schema'
+import { setSendEmail, type Email } from '@/server/email'
+import { answerTimes } from '@/server/even-time'
+import { readLinkFragment, SET_PASSWORD_PATH, type EmailedLink } from '@/services/account-rules'
 
 const ORIGIN = 'http://localhost'
 type Handler = (request: Request) => Promise<Response>
@@ -22,6 +25,8 @@ export const routes: Routes = {
  * `TEST_DATABASE_URL` it is a real Postgres instead, already migrated and yours to fill.
  */
 export async function startServer(): Promise<() => Promise<void>> {
+  answerTimes.stepMs = 0
+  setSendEmail(keepEmail)
   const url = process.env.TEST_DATABASE_URL
   if (!url) return openLocalDb('memory://')
   process.env.DATABASE_URL = url
@@ -29,8 +34,24 @@ export async function startServer(): Promise<() => Promise<void>> {
   return async () => {}
 }
 
-/** Forgets the sign-in attempts counted so far. */
-export const forgetAttempts = () => serverDb().delete(rateLimit)
+/** Forgets the sign-in attempts and the emails counted so far. */
+export async function forgetAttempts(): Promise<void> {
+  await serverDb().delete(rateLimit)
+  await serverDb().delete(emailCount)
+}
+
+/** Every email sent, oldest first. */
+export const outbox: Email[] = []
+export const keepEmail = async (email: Email): Promise<void> => { outbox.push(email) }
+export const emailsTo = (address: string) => outbox.filter(({ to }) => to === address)
+
+/** The link in an email, as our page reads it. */
+export function linkIn({ text }: Email): EmailedLink {
+  const link = new RegExp(`^${ORIGIN}${SET_PASSWORD_PATH}(#\\S+)$`, 'm').exec(text)
+  const read = link && readLinkFragment(link[1])
+  if (!read) throw new Error('No link in this email.')
+  return read
+}
 
 let addresses = 0
 
@@ -63,7 +84,17 @@ export class TestBrowser {
     return this.fetch(path, { method, headers: { 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) })
   }
 
-  signUp = (email: string, password = PASSWORD) => this.send('POST', '/api/auth/sign-up/email', { name: '', email, password })
+  askToSignUp = (email: string) => this.send('POST', '/api/auth/sign-up/email', { email })
+  askToReset = (email: string) => this.send('POST', '/api/auth/request-password-reset', { email })
+  setPassword = (token: string, newPassword = PASSWORD) => this.send('POST', '/api/auth/reset-password', { token, newPassword })
+
+  /** All of signing up, with the link opened in this browser. */
+  async signUp(email: string, password = PASSWORD): Promise<Response> {
+    const asked = await this.askToSignUp(email)
+    if (!asked.ok) return asked
+    const set = await this.setPassword(linkIn(emailsTo(email).at(-1)!).token, password)
+    return set.ok ? this.signIn(email, password) : set
+  }
   signIn = (email: string, password = PASSWORD) => this.send('POST', '/api/auth/sign-in/email', { email, password })
 }
 

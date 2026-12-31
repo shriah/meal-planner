@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { MIN_PASSWORD_LENGTH } from '@/services/account-rules'
 
-/** A password. A new one can be shown, since one mistyped here cannot be reset. */
+/** A password. A new one can be shown, to check it before it is set. */
 export function PasswordField({ label, value, onChange, isNew = false }: {
   label: string
   value: string
