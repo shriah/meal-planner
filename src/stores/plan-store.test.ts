@@ -7,7 +7,9 @@ import { usePlanStore } from './plan-store';
 import { getWeekPlan, saveWeekPlan } from '@/services/plan-db';
 import { upgradeSlot, type LegacyPlanSlot, type LegacyWeeklyPlan } from '@/db/plan-upgrade';
 import { getISOWeekStart, addWeeks } from '@/services/week-utils';
-import type { PlanSlot, WeeklyPlan } from '@/types/plan';
+import type { MealKey, PlanSlot, WeeklyPlan } from '@/types/plan';
+import { buildShoppingList } from '@/services/shopping-list';
+import { restoreSnapshot, takeSnapshot } from '@/services/snapshot';
 import * as planningService from '@/services/planning';
 import { getParts } from '@/services/parts-db';
 import { movePart } from '@/services/parts-edit';
@@ -233,7 +235,7 @@ describe('plan-store', () => {
 
       await usePlanStore.getState().regenerate();
 
-      expect(spy).toHaveBeenCalledWith({ meals: {}, pins: { 'monday-breakfast': { [P.base]: [1] } } });
+      expect(spy).toHaveBeenCalledWith({ leftovers: {}, meals: {}, pins: { 'monday-breakfast': { [P.base]: [1] } } });
       expect(usePlanStore.getState().droppedLocks).toBe(2);
       expect(usePlanStore.getState().locks).toEqual({ 'monday-breakfast': [1] });
       usePlanStore.getState().dismissDroppedLocks();
@@ -524,6 +526,7 @@ describe('plan-store', () => {
     const { base, curry } = legacyPartIds(await db.parts.toArray());
     expect(generateSpy).toHaveBeenCalledWith({
       meals: {},
+      leftovers: {},
       pins: {
         'monday-lunch': {
           [base]: [1],
@@ -557,6 +560,7 @@ describe('plan-store', () => {
     const { curry } = legacyPartIds(await db.parts.toArray());
     expect(generateSpy).toHaveBeenCalledWith({
       meals: {},
+      leftovers: {},
       pins: {
         'monday-lunch': {
           [curry]: [999],
@@ -837,5 +841,211 @@ describe('skipping a meal', () => {
     await usePlanStore.getState().exportPlan({ 1: 'Rice' });
     const { slots } = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { slots: { text: string }[] };
     expect(slots.slice(0, 3).map((s) => s.text)).toEqual(['Rice', 'Skipped', 'Rice']);
+  });
+});
+
+describe('having a dish again', () => {
+  const [RICE, ROTI, SAMBAR, DAL, PAPAD, BEANS] = [1, 2, 20, 21, 40, 30];
+  const at = (key: string) => usePlanStore.getState().plan!.slots.find((s) => `${s.day}-${s.meal_slot}` === key)!;
+  const curries = (key: string) => at(key).parts[P.curry];
+  const leftovers = () => Object.fromEntries(usePlanStore.getState().plan!.slots.flatMap((s) => (s.leftovers ? [[`${s.day}-${s.meal_slot}`, s.leftovers]] : [])));
+  const hard = () => usePlanStore.getState().problems.filter((p) => p.level === 'hard');
+  const store = () => usePlanStore.getState();
+  const again = (to: MealKey) => store().haveAgain('tuesday-lunch', SAMBAR, to);
+  /** Waits for the re-plan a dish picked by hand starts. */
+  const swap = async (key: MealKey, part: number, dish: number, replacing?: number) => {
+    const generated = vi.spyOn(planningService, 'generatePlan');
+    store().swapDish(key, part, dish, replacing);
+    const picked = at(key);
+    await vi.waitFor(() => expect(at(key)).not.toBe(picked));
+    generated.mockRestore();
+  };
+  const SOURCE = { [SAMBAR]: 'tuesday-lunch' };
+
+  beforeEach(async () => {
+    await db.rules.clear();
+    await db.components.clear();
+    const dish = (id: number, name: string, part_id: number) => ({ id, name, part_id, tags: {}, created_at: '' });
+    await db.components.bulkPut([
+      dish(RICE, 'Rice', P.base), dish(ROTI, 'Roti', P.base), dish(SAMBAR, 'Sambar', P.curry), dish(DAL, 'Dal', P.curry),
+      dish(PAPAD, 'Papad', P.extra), dish(BEANS, 'Beans', P.subzi),
+    ]);
+    const rules = [
+      ...capRules(await getParts()),
+      { name: 'No curry twice', spec: { template: 'no_repeat', params: { match: { field: 'part', op: 'eq', value: P.curry }, within: 'week' } } },
+    ];
+    await db.rules.bulkAdd(rules.map((r) => ({ ...r, enabled: true, created_at: '' })) as RuleRecord[]);
+    // Rice at every meal, with Sambar for Tuesday lunch and Dal and Beans for Tuesday dinner.
+    const plan = makePlan();
+    plan.slots[4] = { ...plan.slots[4], parts: { ...plan.slots[4].parts, [P.curry]: [SAMBAR] } };
+    plan.slots[5] = { ...plan.slots[5], parts: { ...plan.slots[5].parts, [P.curry]: [DAL], [P.subzi]: [BEANS] } };
+    usePlanStore.setState({ plan });
+  });
+
+  it('takes the place of the curry there as a leftover, keeps the rest of the meal and the week, breaks no repeat rule, and is stored', async () => {
+    const before = store().plan!.slots;
+    await again('tuesday-dinner');
+    expect(at('tuesday-dinner')).toMatchObject({ parts: { [P.base]: [RICE], [P.curry]: [SAMBAR], [P.subzi]: [BEANS] }, leftovers: SOURCE });
+    store().plan!.slots.forEach((s, i) => { if (i !== 5) expect(s).toBe(before[i]); });
+    expect(hard()).toEqual([]);
+    expect(store().locks).toEqual({});
+    await vi.waitFor(async () => expect((await getWeekPlan(store().currentWeekStart))?.slots.slots[5].leftovers).toEqual(SOURCE));
+  });
+
+  it('joins the dishes of a part that holds many', async () => {
+    const plan = store().plan!;
+    usePlanStore.setState({ plan: { slots: plan.slots.map((s, i) => (i === 4 ? { ...s, parts: { ...s.parts, [P.extra]: [PAPAD] } } : i === 5 ? { ...s, parts: { ...s.parts, [P.extra]: [99] } } : s)) } });
+    await db.components.put({ id: 99, name: 'Pickle', part_id: P.extra, tags: {}, created_at: '' });
+    await store().haveAgain('tuesday-lunch', PAPAD, 'tuesday-dinner');
+    expect(at('tuesday-dinner').parts[P.extra]).toEqual([99, PAPAD]);
+    expect(leftovers()).toEqual({ 'tuesday-dinner': { [PAPAD]: 'tuesday-lunch' } });
+  });
+
+  it('brings what the dish always comes with', async () => {
+    await db.rules.add({ ...buildLink({ id: SAMBAR, name: 'Sambar' }, { mode: 'comes', target: { part: P.extra, kind: 'dish' }, values: [PAPAD], strength: 'always' }, await getParts()), enabled: true, created_at: '' } as RuleRecord);
+    await again('tuesday-dinner');
+    expect(at('tuesday-dinner').parts).toMatchObject({ [P.curry]: [SAMBAR], [P.extra]: [PAPAD] });
+    expect(hard().filter((p) => p.day === 'tuesday' && p.meal === 'dinner')).toEqual([]);
+
+    // The side it brought leaves with it, and Beans, which it did not bring, stays.
+    await store().removeLeftover('tuesday-dinner', SAMBAR);
+    expect(at('tuesday-dinner').parts).toMatchObject({ [P.base]: [RICE], [P.subzi]: [BEANS], [P.extra]: [] });
+  });
+
+  it('a dish of the first part takes its place too, and is not a second main dish', async () => {
+    await swap('tuesday-lunch', P.base, ROTI, RICE);
+    await store().haveAgain('tuesday-lunch', ROTI, 'wednesday-lunch');
+    expect(at('wednesday-lunch').parts[P.base]).toEqual([ROTI]);
+    expect(leftovers()).toEqual({ 'wednesday-lunch': { [ROTI]: 'tuesday-lunch' } });
+  });
+
+  it('a meal that has the dish already becomes the leftover, with nothing else changed', async () => {
+    const plan = store().plan!;
+    usePlanStore.setState({ plan: { slots: plan.slots.map((s, i) => (i === 7 ? { ...s, parts: { ...s.parts, [P.curry]: [SAMBAR] } } : s)) }, locks: { 'wednesday-lunch': [SAMBAR] } });
+    const was = at('wednesday-lunch');
+    await again('wednesday-lunch');
+    expect(at('wednesday-lunch')).toEqual({ ...was, leftovers: SOURCE });
+    expect(store().locks).toEqual({});
+    expect(hard()).toEqual([]);
+  });
+
+  it('does not go into a skipped meal, over a locked dish, into an earlier meal, or on a past week', async () => {
+    await store().skipMeal('wednesday-lunch');
+    store().setLock('tuesday-dinner', DAL, true);
+    const plan = store().plan;
+    await again('wednesday-lunch');
+    await again('tuesday-dinner');
+    await again('monday-lunch');
+    usePlanStore.setState({ isReadOnly: true });
+    await again('thursday-lunch');
+    expect(store().plan).toBe(plan);
+  });
+
+  it('Regenerate keeps it and the dish it comes from, with no lock and no broken rule', async () => {
+    await again('wednesday-lunch');
+    store().lockDay('wednesday');
+    expect(store().locks['wednesday-lunch']).toEqual([RICE]);
+    store().unlockDay('wednesday');
+    for (let i = 0; i < 3; i++) await store().regenerate();
+    expect(curries('tuesday-lunch')).toEqual([SAMBAR]);
+    expect(curries('wednesday-lunch')).toEqual([SAMBAR]);
+    expect(leftovers()).toEqual({ 'wednesday-lunch': SOURCE });
+    expect(store().locks).toEqual({});
+    expect(store().droppedLocks).toBe(0);
+    expect(hard()).toEqual([]);
+  });
+
+  it('stays when another first dish is picked for either meal', async () => {
+    await again('tuesday-dinner');
+    await swap('tuesday-lunch', P.base, ROTI, RICE);
+    await swap('tuesday-dinner', P.base, ROTI, RICE);
+    expect([curries('tuesday-lunch'), curries('tuesday-dinner')]).toEqual([[SAMBAR], [SAMBAR]]);
+    expect(leftovers()).toEqual({ 'tuesday-dinner': SOURCE });
+  });
+
+  it.each([['swapped out', () => swap('tuesday-lunch', P.curry, DAL, SAMBAR)], ['skipped with its meal', () => store().skipMeal('tuesday-lunch')]])(
+    'when the dish it comes from is %s, the next meal cooks it', async (_, change) => {
+      await again('tuesday-dinner');
+      await again('thursday-lunch');
+      await change();
+      expect([curries('tuesday-dinner'), curries('thursday-lunch')]).toEqual([[SAMBAR], [SAMBAR]]);
+      expect(leftovers()).toEqual({ 'thursday-lunch': { [SAMBAR]: 'tuesday-dinner' } });
+    });
+
+  it('is gone when it is swapped out or its meal is skipped, and the dish it came from is an ordinary one', async () => {
+    await again('tuesday-dinner');
+    await again('thursday-lunch');
+    await swap('tuesday-dinner', P.curry, DAL, SAMBAR);
+    await store().skipMeal('thursday-lunch');
+    expect(leftovers()).toEqual({});
+    expect(curries('tuesday-lunch')).toEqual([SAMBAR]);
+    await db.components.delete(DAL);
+    await store().regenerate();
+    // Free again: nothing asks for a curry, so none is kept.
+    expect(curries('tuesday-lunch')).toEqual([]);
+  });
+
+  it('having a leftover again counts from the meal it was cooked for', async () => {
+    await again('tuesday-dinner');
+    await store().haveAgain('tuesday-dinner', SAMBAR, 'wednesday-lunch');
+    expect(leftovers()).toEqual({ 'tuesday-dinner': SOURCE, 'wednesday-lunch': SOURCE });
+  });
+
+  it('Remove takes it out and leaves the rest of the meal and the week', async () => {
+    await again('tuesday-dinner');
+    const before = store().plan!.slots;
+    await store().removeLeftover('tuesday-dinner', SAMBAR);
+    expect(leftovers()).toEqual({});
+    expect(at('tuesday-dinner').parts).toMatchObject({ [P.base]: [RICE], [P.subzi]: [BEANS] });
+    expect(curries('tuesday-dinner')).not.toContain(SAMBAR);
+    store().plan!.slots.forEach((s, i) => { if (i !== 5) expect(s).toBe(before[i]); });
+    expect(hard()).toEqual([]);
+  });
+
+  it('Remove on the first dish plans the meal a new one', async () => {
+    await swap('tuesday-lunch', P.base, ROTI, RICE);
+    await store().haveAgain('tuesday-lunch', ROTI, 'wednesday-lunch');
+    await store().removeLeftover('wednesday-lunch', ROTI);
+    expect(at('wednesday-lunch').parts[P.base]).toHaveLength(1);
+    expect(leftovers()).toEqual({});
+  });
+
+  it('a dish deleted from the library is gone from both meals at the next Regenerate', async () => {
+    await again('tuesday-dinner');
+    await db.components.delete(SAMBAR);
+    await store().regenerate();
+    expect(store().plan!.slots.some((s) => Object.values(s.parts).flat().includes(SAMBAR))).toBe(false);
+    expect(leftovers()).toEqual({});
+  });
+
+  it('a skip rule added later leaves both meals planned', async () => {
+    await again('wednesday-lunch');
+    await db.rules.add({ name: 'No lunch', enabled: true, created_at: '', spec: { template: 'skip_meal', params: { scope: { meals: ['lunch'] } } } } as RuleRecord);
+    await store().regenerate();
+    expect(store().plan!.slots.filter((s) => s.meal_slot === 'lunch' && !s.skipped).map((s) => s.day)).toEqual(['tuesday', 'wednesday']);
+    expect(leftovers()).toEqual({ 'wednesday-lunch': SOURCE });
+  });
+
+  it('is bought for once, kept by a backup, and named in the image', async () => {
+    await db.components.update(SAMBAR, { ingredients: ['Toor dal'] });
+    await db.components.update(RICE, { ingredients: ['Rice'] });
+    await again('tuesday-dinner');
+    const dishes = await db.components.toArray();
+    const toBuy = (plan: WeeklyPlan) => buildShoppingList({ plan, dishes, ingredients: [], list: undefined }).sections.flatMap((s) => s.items.map((i) => i.name));
+    expect(toBuy(store().plan!)).toEqual(['Rice', 'Toor dal']);
+    // The dinner alone asks for nothing: the dal is bought for lunch.
+    expect(toBuy({ slots: [at('tuesday-dinner')] })).toEqual(['Rice']);
+
+    const week = store().currentWeekStart;
+    await vi.waitFor(async () => expect((await getWeekPlan(week))?.slots).toEqual(store().plan));
+    const snapshot = await takeSnapshot();
+    await db.saved_plans.clear();
+    await restoreSnapshot(JSON.parse(JSON.stringify(snapshot)));
+    expect((await getWeekPlan(week))?.slots).toEqual(store().plan);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 500 }));
+    await store().exportPlan({ [RICE]: 'Rice', [SAMBAR]: 'Sambar' });
+    const { slots } = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { slots: { text: string }[] };
+    expect([slots[4].text, slots[5].text]).toEqual(['Rice, Sambar', 'Rice, Sambar (leftover)']);
   });
 });

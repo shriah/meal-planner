@@ -46,7 +46,7 @@ describe('makeCompare', () => {
     const calls: { input: PlanningInput; opts: PlanningOptions }[] = [];
     const spy = async (input: PlanningInput, opts: PlanningOptions) => { calls.push({ input, opts }); return planFromData(input, opts); };
     const pins: WeekPartPins = { 'monday-lunch': { 1: [1] } };
-    await makeCompare(data, pins, spy)(exclude(is('id', 2)), 'No paneer');
+    await makeCompare(data, { pins }, spy)(exclude(is('id', 2)), 'No paneer');
     expect(calls).toHaveLength(2);
     expect(calls[0].opts).toEqual({ seed: COMPARE_SEED, pins });
     expect(calls[1].opts).toEqual({ seed: COMPARE_SEED, pins });

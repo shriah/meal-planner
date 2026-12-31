@@ -1,8 +1,7 @@
 // Plans the week with two rule sets (same seed and pins) and reports which meals change.
-import type { MealChoices, WeekPartPins } from '@/planner';
 import { linkRule, ownedSlot, PLAIN_OWNED_SLOTS, type LinkChange, type LinkParts, type OwnedRule, type OwnedRuleChanges, type RuleRecord } from '@/rules';
 import type { Comparison } from '@/assistant/types';
-import { diffPlans, type PlanningInput, type PlanProblem } from './plan-generation';
+import { diffPlans, type PlanningInput, type PlanningOptions, type PlanProblem } from './plan-generation';
 import { runPlanning } from './planning';
 
 /** Both runs use this seed so any difference comes from the rules, not from chance. */
@@ -10,18 +9,20 @@ export const COMPARE_SEED = 1;
 
 const problemKey = (p: PlanProblem) => `${p.ruleId ?? ''}|${p.day ?? ''}|${p.meal ?? ''}|${p.message}`;
 
+/** What the current plan fixes in both runs. */
+export type KeptChoices = Pick<PlanningOptions, 'pins' | 'meals' | 'leftovers'>;
+
 export async function compareRuleSets(
   input: PlanningInput,
   after: RuleRecord[],
-  opts: { seed: number; pins?: WeekPartPins; meals?: MealChoices; touches?: (componentId: number) => boolean },
+  { touches, ...planOpts }: KeptChoices & { seed: number; touches?: (componentId: number) => boolean },
   run = runPlanning,
 ): Promise<Comparison> {
-  const planOpts = { seed: opts.seed, pins: opts.pins, ...(opts.meals && { meals: opts.meals }) };
   const before = await run(input, planOpts);
   const next = await run({ ...input, rules: after }, planOpts);
 
   const names = new Map(input.library.map((c) => [c.id, c.name]));
-  const changes = diffPlans(before.plan, next.plan, names, opts.touches, input.parts);
+  const changes = diffPlans(before.plan, next.plan, names, touches, input.parts);
   const seen = new Set(before.problems.filter((p) => p.level === 'hard').map(problemKey));
   const newHardProblems = next.problems.filter((p) => p.level === 'hard' && !seen.has(problemKey(p)));
   return {

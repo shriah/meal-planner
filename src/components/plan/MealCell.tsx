@@ -6,6 +6,7 @@ import { PlanComponentRow, PairedNote } from './PlanComponentRow'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { usePlanStore } from '@/stores/plan-store'
+import { isLastMeal, mealName } from '@/services/leftovers'
 import { mealRows } from '@/services/meal-order'
 import type { PlanSlot, DayOfWeek, MealKey } from '@/types/plan'
 import type { PlanProblem, PairedSide } from '@/services/plan-generation'
@@ -26,6 +27,10 @@ interface MealCellProps {
   paired?: PairedSide[]
   /** Opens the picker for a part, to swap `replacing` or (without it) to add a dish. Absent on a week that cannot change. */
   onPickerOpen?: (part: number, replacing?: number) => void
+  /** Opens the choice of a later meal to have a dish of this one again. Absent on a week that cannot change. */
+  onHaveAgain?: (dishId: number) => void
+  /** The later meals a dish of this meal is left over for. */
+  againAt?: (dishId: number) => MealKey[]
   /** Parts after the first that the stored rules cap at one dish a meal (`singleParts`): swapped, not added to. */
   single?: ReadonlySet<number>
   /** Name of the rule that skips this meal, when one does. */
@@ -34,7 +39,7 @@ interface MealCellProps {
 
 const EMPTY = '—'
 
-export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen, single, skipRule }: MealCellProps) {
+export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, paired = [], onPickerOpen, onHaveAgain, againAt, single, skipRule }: MealCellProps) {
   const hasProblem = problems.length > 0
   const [showProblems, setShowProblems] = useState(false)
 
@@ -110,6 +115,9 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
                     pairedWith={pairedWith(id)}
                     emphasis={i === 0}
                     onPickerOpen={onPickerOpen && (() => onPickerOpen(part, id))}
+                    leftoverFrom={planSlot.leftovers?.[id]}
+                    againAt={againAt?.(id)}
+                    onHaveAgain={onHaveAgain && componentsMap.has(id) && !isLastMeal(meal) ? () => onHaveAgain(id) : undefined}
                   />
                 ))}
           </div>
@@ -134,8 +142,6 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
     </div>
   )
 }
-
-const mealName = (meal: MealKey) => meal.replace('-', ' ').replace(/^./, c => c.toUpperCase())
 
 function SkipButton({ meal }: { meal: MealKey }) {
   const skipMeal = usePlanStore(s => s.skipMeal)

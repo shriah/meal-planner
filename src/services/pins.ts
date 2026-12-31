@@ -2,7 +2,8 @@
 import type { MealChoices, PartPins, WeekPartPins } from '@/planner';
 import type { ComponentRecord } from '@/types/component';
 import type { DishLocks, MealKey, PlanSlot, WeeklyPlan } from '@/types/plan';
-import type { PairedSide } from './plan-generation';
+import { heldByLeftovers, leftoversOf, mealKey } from './leftovers';
+import type { PairedSide, PlanningOptions } from './plan-generation';
 
 type Dish = Pick<ComponentRecord, 'id' | 'part_id'>;
 /** The library's parts, in meal order: the first holds the meal's one first dish. */
@@ -10,8 +11,6 @@ type Parts = readonly { id: number }[];
 
 /** A dish picked by hand for a part. With `replacing`, it takes that dish's place; without, it is added to the part's locked dishes. */
 export type MealPick = { part: number; id: number; replacing?: number };
-
-const keyOf = (s: PlanSlot): MealKey => `${s.day}-${s.meal_slot}`;
 
 /**
  * The meal as picked, plus only what the pick brings. `found` is a plan of the meal with its other parts free:
@@ -49,15 +48,15 @@ export function settleMeal(picked: PlanSlot, pick: MealPick, found: PlanSlot, pa
 export function mealChoices(plan: WeeklyPlan): MealChoices {
   const out: MealChoices = {};
   for (const s of plan.slots) {
-    if (s.skipped && s.skippedBy === undefined) out[keyOf(s)] = 'skip';
-    else if (s.unskipped) out[keyOf(s)] = 'plan';
+    if (s.skipped && s.skippedBy === undefined) out[mealKey(s)] = 'skip';
+    else if (s.unskipped) out[mealKey(s)] = 'plan';
   }
   return out;
 }
 
 /** Every meal as the plan holds it, whatever the rules say now: for checking a plan, or changing one meal of it. */
 export function mealsAsPlanned(plan: WeeklyPlan): MealChoices {
-  return Object.fromEntries(plan.slots.map((s) => [keyOf(s), s.skipped ? 'skip' : 'plan']));
+  return Object.fromEntries(plan.slots.map((s) => [mealKey(s), s.skipped ? 'skip' : 'plan']));
 }
 
 /** One meal pinned exactly as it is: every part, `[]` where it holds no dish. Part ids not in `parts` are left out. */
@@ -88,23 +87,44 @@ function lockedByPart(ids: readonly number[], partOf: ReadonlyMap<number, number
 
 const partsOf = (dishes: readonly Dish[]) => new Map(dishes.map((d) => [d.id, d.part_id ?? undefined]));
 
-/** Pins for a re-plan: each meal's locked dishes, pinned in their parts (a pinned part is exactly its locked dishes). */
+/**
+ * Pins for a re-plan: each meal's locked dishes, pinned in their parts (a pinned part is exactly its locked dishes).
+ * Leftovers and the dishes they come from are pinned with them, after the locks; `dropped` counts locks only.
+ */
 export function pinsFromLocks(plan: WeeklyPlan, locks: DishLocks, dishes: readonly Dish[], parts: Parts): { pins: WeekPartPins; dropped: number } {
   const partOf = partsOf(dishes);
+  const held = heldByLeftovers(plan);
   const pins: WeekPartPins = {};
   let dropped = 0;
   for (const s of plan.slots) {
-    const key = keyOf(s);
-    const mine = lockedByPart(locks[key] ?? [], partOf, parts);
-    dropped += mine.dropped;
-    if (Object.keys(mine.pins).length) pins[key] = mine.pins;
+    const key = mealKey(s);
+    const mine = locks[key] ?? [];
+    dropped += lockedByPart(mine, partOf, parts).dropped;
+    const all = lockedByPart([...mine, ...(held[key] ?? [])], partOf, parts).pins;
+    if (Object.keys(all).length) pins[key] = all;
   }
   return { pins, dropped };
 }
 
+/** Everything of a plan that planning the week again keeps: its locks, its leftovers and the meals decided by hand. */
+export function keptChoices(plan: WeeklyPlan, locks: DishLocks, dishes: readonly Dish[], parts: Parts): Required<Pick<PlanningOptions, 'pins' | 'meals' | 'leftovers'>> {
+  return { pins: pinsFromLocks(plan, locks, dishes, parts).pins, meals: mealChoices(plan), leftovers: leftoversOf(plan) };
+}
+
+/** The locks that can still be kept, as `pinsFromLocks` pins them: without those it counts as dropped. */
+export function keptLocks(plan: WeeklyPlan, locks: DishLocks, dishes: readonly Dish[], parts: Parts): DishLocks {
+  const partOf = partsOf(dishes);
+  const out: DishLocks = {};
+  for (const s of plan.slots) {
+    const ids = Object.values(lockedByPart(locks[mealKey(s)] ?? [], partOf, parts).pins).flat();
+    if (ids.length) out[mealKey(s)] = ids;
+  }
+  return out;
+}
+
 /**
  * Pins for re-planning one meal: every other meal is pinned exactly as it is, every part. In this meal the first part
- * (when the meal holds a dish there) and the locked dishes are pinned; a dish picked by hand sets its part (in the
+ * (when the meal holds a dish there), the locked dishes and those held by leftovers are pinned; a dish picked by hand sets its part (in the
  * first part it takes the place of the dish there). The meal's other parts stay free.
  */
 export function pinsForMeal(
@@ -112,12 +132,13 @@ export function pinsForMeal(
 ): WeekPartPins {
   const pins: WeekPartPins = {};
   const first = parts[0]?.id;
+  const locked = [...(locks[key] ?? []), ...(heldByLeftovers(plan)[key] ?? [])];
   for (const s of plan.slots) {
-    if (keyOf(s) !== key) {
-      pins[keyOf(s)] = mealPins(s, parts);
+    if (mealKey(s) !== key) {
+      pins[mealKey(s)] = mealPins(s, parts);
       continue;
     }
-    const mine: Record<number, number[]> = { ...lockedByPart(locks[key] ?? [], partsOf(dishes), parts).pins };
+    const mine: Record<number, number[]> = { ...lockedByPart(locked, partsOf(dishes), parts).pins };
     // The meal's first-part dish is kept; a meal holding none there (its parts were reordered) has one chosen.
     if (first !== undefined && s.parts[first]?.length) mine[first] = [...s.parts[first]];
     if (pick) {
@@ -127,4 +148,15 @@ export function pinsForMeal(
     pins[key] = mine;
   }
   return pins;
+}
+
+/**
+ * Pins for filling the place a dish left in one meal: every other meal is pinned exactly, and in this one each part that
+ * still holds something. Its empty parts are free, for what the new dish brings.
+ */
+export function pinsAround(plan: WeeklyPlan, parts: Parts, key: MealKey): WeekPartPins {
+  return Object.fromEntries(plan.slots.map((s) => {
+    const pins = mealPins(s, parts);
+    return [mealKey(s), mealKey(s) === key ? Object.fromEntries(Object.entries(pins).filter(([, ids]) => ids.length > 0)) : pins];
+  }));
 }

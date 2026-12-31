@@ -4,7 +4,7 @@ import { ConstraintSchema, type Constraint } from './constraints';
 import { matcherFields, type Matcher } from './matcher';
 import { cappedPart, compileModel, skippedSlots, type CompiledModel, type Justification, type Score } from './scorer';
 import { solve, type SolveOptions, type SolveResult } from './solver';
-import { DAYS, MEALS, SLOT_COUNT, emptyPlan, slotIndex, slotDay, slotMeal, type ComponentLike, type MealChoices, type PartSlot, type Pins, type PlannerPart, type PlanState } from './types';
+import { DAYS, MEALS, SLOT_COUNT, emptyPlan, slotIndex, slotDay, slotMeal, type ComponentLike, type LeftoverDishes, type MealChoices, type PartSlot, type Pins, type PlannerPart, type PlanState } from './types';
 
 /** What a week's meals were decided to be, beyond their dishes: skipped (by a rule or the caller) or planned against a rule. */
 type MealMark = Pick<PartSlot, 'skipped' | 'skippedBy' | 'unskipped'>;
@@ -47,6 +47,8 @@ export interface ModelInput {
   constraints?: readonly Constraint[];
   /** Meals decided by the caller, whatever the rules say of them. */
   meals?: MealChoices;
+  /** Dishes the caller fixed in a meal as leftovers of an earlier one. It must also pin them there and where they are cooked. */
+  leftovers?: LeftoverDishes;
 }
 
 const choiceAt = (meals: MealChoices | undefined, i: number) => meals?.[`${slotDay(i)}-${slotMeal(i)}`];
@@ -106,7 +108,12 @@ export function buildModel(input: ModelInput): CompiledModel {
   }
   // A skip rule decides which meals there are; it is not scored, so a meal planned against it is planned in full.
   const closed = new Set([...marksOf(input)].flatMap(([i, mark]) => (mark.skipped ? [i] : [])));
-  return compileModel(input.library, constraints.filter((c) => !skippedSlots(c)), input.parts, closed);
+  const leftovers = new Map<number, ReadonlySet<number>>();
+  for (let i = 0; i < SLOT_COUNT; i++) {
+    const ids = input.leftovers?.[`${slotDay(i)}-${slotMeal(i)}`];
+    if (ids?.length) leftovers.set(i, new Set(ids));
+  }
+  return compileModel(input.library, constraints.filter((c) => !skippedSlots(c)), input.parts, closed, leftovers);
 }
 
 export interface PlanResult {

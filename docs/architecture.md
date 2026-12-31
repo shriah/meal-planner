@@ -478,6 +478,9 @@ Every step that places a dish brings its pairings with it (see below), so a base
 - **Pair** constraint: when a meal holds a dish matching `when`, it should also hold a dish matching `of` (a set of candidates);
   missing it is a hard violation (`must`) or costs `cost` (`prefer`).
 - Locked parts of the plan are **pins** the search never moves; rules they break are reported.
+- **Leftovers** (`ModelInput.leftovers`) are pinned dishes cooked for an earlier meal. A count over one meal sees them as any dish. A count over
+  several meals leaves them out of its maximum, which says how often a dish is made, unless that maximum is 0, which says it may not be
+  eaten; its minimum counts them (`atMost` in `scorer.ts`, rule cases `leftover-*`). Nothing reads a rule's name or type for this.
 - A **locked side pulls its meal** toward a base that brings it (`lockNudge`, added to the search's score only, never
   to the reported score or its justifications). For a locked dish of a part after the first (not the joint part: a
   locked curry does not pull) that some base brings by a link, plain or conditional, a meal whose free base does not
@@ -557,6 +560,19 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   paired sides with the candidates and the rule that brought them (`SlotPair`, `PairedSide`; `bringsWith` returns `{ wants }`), and the plan board labels such a side "with <base>", also on a reloaded plan. The meal picker
   (`slotConflicts`) places a candidate base with its unit before counting problems. `explain_plan_slot` reports paired sides, naming the bringing rule in `pairedWith.how` ("Idiyappam comes with Kerala Stew (Veg)",
   "Sambar is served with Pongal"), and never gives a missing pairing as the reason a base is left out; the prompt tells the assistant to give only reasons a tool returned.
+
+## Leftovers
+
+"Again" on a dish of the board plans it for a later meal of the same week. That meal's slot lists it in `parts` and in `leftovers` (dish id to the
+meal it was cooked for). `src/services/leftovers.ts` holds the logic, pure:
+
+- `heldByLeftovers`: planning again keeps every leftover and the dish it comes from. `pinsFromLocks` and `pinsForMeal` pin them with the
+  locks, but they are never stored as locks, and a leftover has no lock of its own.
+- `settleLeftovers`: every change to a plan goes through it. A leftover whose dish left its meal is dropped; when the meal it was cooked for lost the dish
+  (swapped out, or skipped), the next meal with it becomes the one it is cooked for.
+- `laterMeals`: where a dish may go and what it would replace; the sheet shows it and `haveAgain` in the store enforces it.
+
+A caller that plans from a stored plan passes what the plan keeps: `keptChoices` (`pins.ts`) for a whole week. A plan is judged with its leftovers known.
 
 ## Shopping list
 
@@ -640,6 +656,7 @@ expectations checked over 8 planned weeks (seeds 1–8). Groups: Pairings, Days 
 
 - Cases use their own test library (`library.ts`), never the seed library or user data.
 - Runs use a fixed iteration budget (`run.ts`: the same `searchBudget` as the app, with no time limit), so results do not depend on machine speed.
+- A case about `leftovers` keeps its pins when its subject is taken away, so it fails unless a leftover differs from planning the dish twice.
 - A case's `rules`, `pins` and `without` (default rules by `default_key`) are what it is about; supporting rules go in
   `given`. `rule-cases.test.ts` plans every case without its subject (`failsWithoutSubject` in `run.ts`) and fails it if all
   its expectations still pass, since such a case proves nothing.
