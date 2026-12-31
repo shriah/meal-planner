@@ -3,13 +3,14 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { usePlanStore } from '@/stores/plan-store'
-import { formatWeekLabel, addWeeks, getISOWeekStart } from '@/services/week-utils'
+import { useThisWeek } from '@/lib/this-week'
+import { formatWeekLabel, addWeeks } from '@/services/week-utils'
 
 export function WeekNavigator() {
   const currentWeekStart = usePlanStore(s => s.currentWeekStart)
   const navigateToWeek = usePlanStore(s => s.navigateToWeek)
 
-  const thisWeek = getISOWeekStart(new Date())
+  const thisWeek = useThisWeek()
   const isCurrentWeek = currentWeekStart === thisWeek
   const isPastOrFuture = !isCurrentWeek
 
