@@ -31,7 +31,10 @@ const MESSAGES: Record<DatabaseProblem, { title: string; text: string[] }> = {
   },
   outdated: {
     title: 'Food Planner has been updated',
-    text: ['Another tab is using a newer version. Reload this page to use it too. Your dishes, rules and plans are kept.'],
+    text: [
+      'This page is from before the update. Reload it to use the new version. Your dishes, rules and plans are kept.',
+      'If this message stays, close the app’s other tabs and reload again.',
+    ],
   },
   unknown: {
     title: 'Your planner could not be opened',

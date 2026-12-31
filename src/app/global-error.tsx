@@ -7,7 +7,8 @@ import { ErrorScreen } from '@/components/ErrorScreen'
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   return (
     <html lang="en">
-      <body>
+      {/* The app's fonts come from the layout this replaces. */}
+      <body style={{ fontFamily: 'system-ui, sans-serif' }}>
         <title>Something went wrong · Food Planner</title>
         <ErrorScreen source="app" error={error} retry={retry} />
       </body>
