@@ -119,7 +119,7 @@ const ExplainArgs = z.object({
   day: z.preprocess(lower, z.enum(ALL_DAYS as [string, ...string[]])),
   meal: z.preprocess(lower, z.enum(MEALS)),
   dish: z.union([z.string().trim().min(1), z.number().int()]).optional(),
-}).passthrough();
+}).loose();
 // spec arrives as JSON text (as declared); an already-parsed object is accepted too.
 const SpecArg = z.union([z.string(), z.record(z.string(), z.unknown())]);
 const SimulateArgs = z.object({ name: z.string().trim().min(1), spec: SpecArg });
@@ -145,7 +145,7 @@ const ProposePairingArgs = z.object({
   links: LinksArgs.optional(),
 });
 const MAX_CHANGES = 21;
-const NoArgs = z.object({}).passthrough();
+const NoArgs = z.object({}).loose();
 
 const capped = <T>(items: T[], key: string) => ({
   [key]: items.slice(0, MAX_LIST_ITEMS),

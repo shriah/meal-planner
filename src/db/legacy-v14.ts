@@ -51,8 +51,8 @@ const LimitParams = z
     strength: StrengthSchema, cost: CostSchema,
   })
   .strict()
-  .refine((p) => p.min !== undefined || p.max !== undefined, { message: 'set a minimum, a maximum, or both', path: ['max'] })
-  .refine((p) => p.min === undefined || p.max === undefined || p.min <= p.max, { message: 'minimum must not exceed maximum', path: ['min'] });
+  .refine((p) => p.min !== undefined || p.max !== undefined, { error: 'set a minimum, a maximum, or both', path: ['max'] })
+  .refine((p) => p.min === undefined || p.max === undefined || p.min <= p.max, { error: 'minimum must not exceed maximum', path: ['min'] });
 
 const NoRepeatParams = z
   .object({
@@ -82,7 +82,7 @@ const RequireWithParams = z
     strength: StrengthSchema, cost: CostSchema,
   })
   .strict()
-  .refine((p) => p.components.length + p.extraCategories.length > 0, { message: 'choose at least one component or extra category', path: ['components'] });
+  .refine((p) => p.components.length + p.extraCategories.length > 0, { error: 'choose at least one component or extra category', path: ['components'] });
 
 const PairsWithParams = z
   .object({ match: MatcherSchema, baseCategories: ids.min(1), scope: ScopeSchema.optional(), strength: StrengthSchema, cost: CostSchema })
@@ -91,19 +91,19 @@ const PairsWithParams = z
 const ids1 = z.array(z.number().int()).min(1);
 /** The curry and subzi a "comes with" link waits for: both parts must hold, any one dish of a part will do. */
 const WhenSchema = z.object({ curry: ids1.optional(), subzi: ids1.optional() }).strict()
-  .refine((w) => w.curry !== undefined || w.subzi !== undefined, { message: 'name a curry or a subzi' });
+  .refine((w) => w.curry !== undefined || w.subzi !== undefined, { error: 'name a curry or a subzi' });
 
 const ComesWithParams = z
   .object({ match: MatcherSchema, of: MatcherSchema, when: WhenSchema.optional(), scope: ScopeSchema.optional(), strength: StrengthSchema, cost: CostSchema })
   .strict()
   // The scorer takes the pair's role from the first candidate, so `of` must pin one kind of dish.
   .refine((p) => 'all' in p.of && p.of.all.length >= 1 && isLeaf(p.of.all[0]) && p.of.all[0].field === 'componentType' && p.of.all[0].op === 'eq',
-    { message: 'name one kind of dish first, then the dishes', path: ['of'] })
+    { error: 'name one kind of dish first, then the dishes', path: ['of'] })
   .refine((p) => {
     if (!p.when) return true;
     const kind = 'all' in p.of && isLeaf(p.of.all[0]) ? p.of.all[0].value : undefined;
     return kind !== 'curry' && !(kind === 'subzi' && p.when.subzi);
-  }, { message: 'a link cannot bring a dish into a part it waits for', path: ['when'] });
+  }, { error: 'a link cannot bring a dish into a part it waits for', path: ['when'] });
 
 const AllowedDaysParams = z
   .object({ match: MatcherSchema, days: z.array(z.enum(DAYS)).min(1), strength: StrengthSchema, cost: CostSchema })

@@ -12,7 +12,7 @@ export interface LegacyRuleRecord {
   id: number;
   name: string;
   enabled: boolean;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   spec: { template: string; params: Record<string, any> };
   created_at: string;
   default_key?: string;

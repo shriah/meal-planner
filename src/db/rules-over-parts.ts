@@ -21,7 +21,7 @@ export interface ConvertRulesContext {
   partOf: ReadonlyMap<number, number>;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 type Params = Record<string, any>;
 
 /** What a no-repeat without `roles` counted. */

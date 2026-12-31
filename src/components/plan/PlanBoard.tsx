@@ -5,7 +5,7 @@ import { X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
 import { singleParts } from '@/rules'
 import { ShareLibraryLookup, useLibraryLookup } from '@/components/library/LibraryLookup'
-import { getISOWeekStart } from '@/services/week-utils'
+import { useThisWeek } from '@/lib/this-week'
 import { ALL_DAYS } from '@/types/plan'
 import type { DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
@@ -48,6 +48,8 @@ export function PlanBoard() {
   // Parts the stored caps hold to one dish a meal, as the store reads them when a dish is picked.
   const single = useMemo(() => singleParts(lookup.parts, lookup.rules), [lookup.parts, lookup.rules])
 
+  const thisWeek = useThisWeek()
+
   // Until the parts have loaded every dish would land under "Other", so the board waits for them.
   if (!hydrated || !lookup.loaded) {
     return (
@@ -59,7 +61,7 @@ export function PlanBoard() {
 
   const hasPlan = plan !== null && plan.slots.length > 0
   const isPastWeek = isReadOnly
-  const isFutureWeek = !isReadOnly && currentWeekStart > getISOWeekStart(new Date())
+  const isFutureWeek = !isReadOnly && currentWeekStart > thisWeek
 
   return (
     <ShareLibraryLookup value={lookup}>
