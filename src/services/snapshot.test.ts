@@ -152,6 +152,8 @@ describe('snapshot', () => {
       expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
       expect((await db.components.toArray()).map((c) => c.name)).toEqual(['Rice']);
       expect((await getWeekPlan('2026-01-05'))?.slots).toEqual({ slots });
+      // The running week's plan had no saved week of its own (v32 moves it to one and drops its table).
+      expect((await getWeekPlan('2025-12-29'))?.slots).toEqual({ slots });
     });
 
     it('gives starter dishes their ingredients (v30: before the shopping list)', async () => {
@@ -205,7 +207,7 @@ describe('snapshot', () => {
       ['a dish without a name', /damaged/, (s) => ({ ...s, tables: { ...s.tables, components: [{ ...s.tables.components[0], name: undefined }] } })],
       ['an ingredient in a shop group that does not exist', /damaged/, (s) => ({ ...s, tables: { ...s.tables, ingredients: [{ key: 'salt', name: 'Salt', group: 'moon' }] } })],
       ['a shopping list without its ticks', /damaged/, (s) => ({ ...s, tables: { ...s.tables, shopping_lists: [{ week_start: '2026-01-05', own: [] }] } })],
-      ['a plan without meals', /damaged/, (s) => ({ ...s, tables: { ...s.tables, active_plan: [{ id: 'current', plan: {}, locks: {}, updated_at: now }] } })],
+      ['a plan without meals', /damaged/, (s) => ({ ...s, tables: { ...s.tables, saved_plans: [{ id: 1, week_start: '2026-01-05', slots: {}, locks: {}, created_at: now }] } })],
     ];
 
     it.each(cases)('%s', async (_name, message, change) => {

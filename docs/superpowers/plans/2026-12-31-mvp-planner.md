@@ -20,7 +20,8 @@ Part 1, the planner missing valid weeks, is Stage 1 of `2026-12-31-rule-gaps.md`
 - **Closed meals:** nothing is placed in one. A count over a meal, a day, some days or the week is dropped when every meal where it could be met is closed.
 - **Stored plan:** `skipped: true` with empty parts. New optional fields: `skippedBy` (the rule's id, absent for a one-off skip) and `unskipped`
   (planned by hand though a rule skips it). Both are needed to tell a choice to keep from a result to work out again. Old plans need no upgrade,
-  so **Dexie v32 is unused**.
+  so skipping needs no upgrade. **Dexie v32** drops `active_plan`, which nothing reads since each week is one saved plan; a plan held only there is
+  first moved to the week it was saved in.
 - **Planning input:** `meals: { 'monday-breakfast': 'skip' | 'plan' }`, the choices made by hand. They win over rules.
 - **Checking a stored plan** (picker, assistant) takes each meal as the plan has it: skipped meals are closed, the others are open.
 
