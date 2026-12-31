@@ -6,6 +6,7 @@ import { readServerConfig } from './config'
 import { serverDb } from './db/client'
 import * as schema from './db/schema'
 import { logFailure } from './log'
+import { hashPassword, verifyPassword } from './password'
 
 const DAY = 60 * 60 * 24
 
@@ -20,7 +21,7 @@ function createAuth() {
     // With an https address the cookies are marked secure. Only this origin may change anything.
     ...(origin && { baseURL: origin }),
     database: drizzleAdapter(serverDb(), { provider: 'pg', schema }),
-    emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD_LENGTH },
+    emailAndPassword: { enabled: true, minPasswordLength: MIN_PASSWORD_LENGTH, password: { hash: hashPassword, verify: verifyPassword } },
     // Kept alive by use, so a phone opened every few weeks stays signed in.
     session: { expiresIn: 60 * DAY, updateAge: DAY },
     user: { deleteUser: { enabled: true } },
@@ -29,8 +30,8 @@ function createAuth() {
       session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }) } },
     },
     hooks: {
-      // Better Auth lets a session under a day old delete the account without the password; an open laptop should not.
       before: createAuthMiddleware(async (ctx) => {
+        // Better Auth lets a session under a day old delete the account without the password; an open laptop should not.
         if (ctx.path === '/delete-user' && !ctx.body?.password) throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Invalid password' })
       }),
     },
