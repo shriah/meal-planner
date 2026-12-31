@@ -119,16 +119,5 @@
     "prefer-const": "error",
     "prefer-rest-params": "error",
     "prefer-spread": "error"
-  },
-  "overrides": [
-    {
-      // Satori JSX is rendered once to an image (no reconciliation) and its types reject `key`.
-      "files": [
-        "src/services/export-template.tsx"
-      ],
-      "rules": {
-        "react/jsx-key": "off"
-      }
-    }
-  ]
+  }
 }

@@ -7,13 +7,26 @@ import { all, DAYS, MEALS, is, isLeaf, not, oneOf, type Day, type Matcher, type 
 import type { CurryCategory } from '@/types/component';
 import type { ConvertedPartKey as ComponentType } from '@/types/part';
 
+/**
+ * A stored rule's params: the ones read by name here and in the upgrades, whichever template holds them. `when` stays
+ * unknown because its shape depends on the template (a matcher in `require_with`, a `LinkWhen` in `comes_with`).
+ */
+interface LegacyParams {
+  [param: string]: unknown;
+  baseCategories?: number[];
+  components?: number[];
+  extraCategories?: number[];
+  scope?: LinkScope;
+  strength?: string;
+  cost?: number;
+}
+
 /** The stored shape of a rule as these builders read and write it. */
 export interface LegacyRuleRecord {
   id: number;
   name: string;
   enabled: boolean;
-  // oxlint-disable-next-line typescript/no-explicit-any
-  spec: { template: string; params: Record<string, any> };
+  spec: { template: string; params: LegacyParams };
   created_at: string;
   default_key?: string;
   owner_component_id?: number;
@@ -160,7 +173,7 @@ export function linkRule(component: { id: number; name: string }, link: LinkInpu
 /** The link a rule makes, or undefined when the rule is not a link. */
 export function readLink(rule: Pick<LegacyRuleRecord, 'spec'>): DishLink | undefined {
   const scoped = (link: DishLink): DishLink => {
-    const { scope } = scopeParams((rule.spec.params as { scope?: LinkScope }).scope);
+    const { scope } = scopeParams(rule.spec.params.scope);
     return scope ? { ...link, scope } : link;
   };
   if (rule.spec.template === 'pairs_with') return scoped({ mode: 'with', target: 'base_category', values: [...(rule.spec.params.baseCategories ?? [])], strength: strengthOf(rule.spec.params) });
@@ -183,7 +196,8 @@ export function readLink(rule: Pick<LegacyRuleRecord, 'spec'>): DishLink | undef
     if (!isLeaf(kind) || kind.field !== 'componentType' || !isLeaf(set)) return undefined;
     const target = LINK_TARGETS.find((t) => isSideTarget(t) && LINK_DISH_TYPE[t] === kind.value && LINK_FIELD[t] === set.field);
     if (!target) return undefined;
-    const when = p.when && { ...(p.when.curry && { curry: [...p.when.curry] }), ...(p.when.subzi && { subzi: [...p.when.subzi] }) };
+    const waits = p.when as LinkWhen | undefined;
+    const when = waits && { ...(waits.curry && { curry: [...waits.curry] }), ...(waits.subzi && { subzi: [...waits.subzi] }) };
     return scoped({ mode: 'comes', target, values: [set.value].flat() as LinkValue[], strength: strengthOf(p), ...(when && { when }) });
   }
   if (rule.spec.template !== 'avoid_with') return undefined;

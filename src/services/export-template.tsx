@@ -61,6 +61,43 @@ export function estimateHeight(payload: ExportPlanPayload): number {
   return height + 40 // safety buffer
 }
 
+// The repeated blocks are components because Satori's types take a `key` on a component but not on a plain tag.
+function SlotPill({ slot, text }: { slot: MealSlot; text: string }) {
+  const colors = SLOT_COLORS[slot]
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        backgroundColor: colors.bg,
+        borderRadius: 6,
+        padding: '6px 10px',
+        marginBottom: 4,
+      }}
+    >
+      <div style={{ fontSize: 11, fontWeight: 600, color: colors.text, marginBottom: 2 }}>
+        {SLOT_LABELS[slot].toUpperCase()}
+      </div>
+      <div style={{ fontSize: 13, color: colors.text }}>
+        {text}
+      </div>
+    </div>
+  )
+}
+
+function DayBlock({ day, slots }: { day: DayOfWeek; slots: SerializedSlot[] }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
+      <div style={{ fontSize: 16, fontWeight: 600, color: '#1a1a0a', marginBottom: 4 }}>
+        {DAY_LABELS[day]}
+      </div>
+      {ALL_SLOTS.map(slot => (
+        <SlotPill key={slot} slot={slot} text={slots.find(s => s.day === day && s.meal_slot === slot)?.text || '—'} />
+      ))}
+    </div>
+  )
+}
+
 export function buildPlanElement(payload: ExportPlanPayload) {
   const { slots, weekLabel } = payload
 
@@ -91,37 +128,7 @@ export function buildPlanElement(payload: ExportPlanPayload) {
       </div>
 
       {/* Day rows */}
-      {DAYS.map(day => (
-        <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
-          <div style={{ fontSize: 16, fontWeight: 600, color: '#1a1a0a', marginBottom: 4 }}>
-            {DAY_LABELS[day]}
-          </div>
-          {ALL_SLOTS.map(slot => {
-            const found = slots.find(s => s.day === day && s.meal_slot === slot)
-            const text = found?.text || '—'
-            const colors = SLOT_COLORS[slot]
-            return (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  backgroundColor: colors.bg,
-                  borderRadius: 6,
-                  padding: '6px 10px',
-                  marginBottom: 4,
-                }}
-              >
-                <div style={{ fontSize: 11, fontWeight: 600, color: colors.text, marginBottom: 2 }}>
-                  {SLOT_LABELS[slot].toUpperCase()}
-                </div>
-                <div style={{ fontSize: 13, color: colors.text }}>
-                  {text}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      ))}
+      {DAYS.map(day => <DayBlock key={day} day={day} slots={slots} />)}
     </div>
   )
 }
