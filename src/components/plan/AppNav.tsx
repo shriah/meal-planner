@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { AssistantButton } from '@/components/assistant/AssistantButton'
+import { SettingsLink } from '@/components/settings/SettingsLink'
 
 export function AppNav() {
   return (
@@ -20,6 +21,7 @@ export function AppNav() {
           Rules
         </Link>
         <AssistantButton />
+        <SettingsLink />
       </div>
     </nav>
   )
