@@ -1,9 +1,8 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Outfit, Noto_Sans } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
-import { SeedBootstrap } from "@/db/seed";
-import { AppNav } from "@/components/plan/AppNav";
+import { AppFrame } from "@/components/AppFrame";
 import { Toaster } from "sonner";
 
 const notoSansHeading = Noto_Sans({subsets:['latin'],variable:'--font-heading'});
@@ -21,9 +20,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Food Planner",
-  description: "Indian weekly meal planner",
+  title: { default: "Food Planner", template: "%s · Food Planner" },
+  description: "Plan a week of Indian meals at home. Your dishes and your rules, one plan for breakfast, lunch and dinner.",
+  applicationName: "Food Planner",
+  appleWebApp: { title: "Food Planner" },
 };
+
+export const viewport: Viewport = { themeColor: "#ffffff" };
 
 export default function RootLayout({
   children,
@@ -36,12 +39,7 @@ export default function RootLayout({
       className={cn("h-full", "antialiased", geistSans.variable, geistMono.variable, "font-sans", outfit.variable, notoSansHeading.variable)}
     >
       <body className="min-h-full flex flex-col">
-        <SeedBootstrap>
-          <AppNav />
-          <main className="flex-1">
-            {children}
-          </main>
-        </SeedBootstrap>
+        <AppFrame>{children}</AppFrame>
         <Toaster />
       </body>
     </html>

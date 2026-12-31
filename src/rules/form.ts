@@ -195,6 +195,10 @@ export const TEMPLATE_FORMS: { [T in TemplateId]: TemplateForm<T> } = {
     ],
     defaults: () => ({ match: TRUE, direction: 'prefer', weight: 2 }),
   },
+  skip_meal: {
+    fields: [{ key: 'scope', kind: 'scope', label: 'Meals to skip', help: 'With no days chosen, every day; with no meals chosen, the whole day.' }],
+    defaults: () => ({ scope: { meals: ['breakfast'] } }),
+  },
 };
 
 export function newSpec<T extends TemplateId>(template: T, ctx?: FormContext): Extract<RuleSpecInput, { template: T }> {

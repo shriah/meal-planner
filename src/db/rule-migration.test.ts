@@ -11,6 +11,7 @@ import type { TagGroupRecord } from '@/types/tags';
 import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
 import type { OldCategory } from '@/db/old-category';
 import { runSeed } from '@/db/seed';
+import { STARTER_DISH_INGREDIENTS, STARTER_INGREDIENTS } from '@/db/starter-ingredients';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
   pairingRule as newPairingRule, parseSpec, readLink as newReadLink, RuleSpecSchema, type RuleRecord,
@@ -33,6 +34,15 @@ async function occasionTags() {
   const group = (await db.tag_groups.toArray()).find((g) => g.legacy === 'occasion')!;
   return { of: (c: { tags?: Record<number, number[]> } | undefined) => (c?.tags?.[group.id] ?? []).map((id) => group.values.find((v) => v.id === id)!.name) };
 }
+
+/** The stored dishes without the ingredients v31 gives the ones named as starter dishes: for tests of earlier versions. */
+const withoutIngredients = <T extends object>(row: T): T => Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'ingredients')) as T;
+const dishesBeforeV31 = async () => (await db.components.orderBy('id').toArray()).map(withoutIngredients);
+
+// The current plan these tests store at 2026-01-01 has no saved plan for its week, so v32 moves it to one.
+const ACTIVE_WEEK = '2025-12-29';
+const movedActivePlan = () => db.saved_plans.where('week_start').equals(ACTIVE_WEEK).first();
+const savedPlans = async () => (await db.saved_plans.orderBy('id').toArray()).filter((p) => p.week_start !== ACTIVE_WEEK);
 
 const oldRule = (name: string, compiled_filter: unknown, enabled = true) =>
   ({ name, enabled, compiled_filter, created_at: '2026-01-01T00:00:00.000Z' });
@@ -394,7 +404,7 @@ describe('v14 rule migration', () => {
       { id: 5, name: 'Rice at lunch', enabled: true, created_at: now, spec: { template: 'allowed_meals', params: { match: is('base_category_id', 3), meals: ['lunch'], strength: 'must' } } },
       { id: 6, name: 'Condiment with rice', enabled: true, created_at: now, spec: { template: 'require_with', params: { when: oneOf('id', [1, 4]), components: [], extraCategories: [4], strength: 'must' } } },
     ]);
-    await v19.table('active_plan').put({ id: 'current', updated_at: now, locks: {}, plan: { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 4, curry_id: 5, extra_ids: [3, 6] }] } });
+    await v19.table('active_plan').put({ id: 'current', updated_at: '2026-01-01T00:00:00.000Z', locks: {}, plan: { slots: [{ day: 'monday', meal_slot: 'lunch', base_id: 4, curry_id: 5, extra_ids: [3, 6] }] } });
     v19.close();
 
     await db.open();
@@ -414,7 +424,7 @@ describe('v14 rule migration', () => {
     expect(rules.filter((r) => r.name === 'Rice at lunch')).toHaveLength(1);
     expect(rules.find((r) => r.name === 'Condiment with rice')?.spec).toMatchObject({ params: { when: oneOf('id', [1]), categories: [2] } });
     // v25 stores the plan by part.
-    expect((await db.active_plan.get('current'))?.plan.slots[0].parts).toEqual({ [PART.base]: [1], [PART.curry]: [2], [PART.subzi]: [], [PART.extra]: [3] });
+    expect((await movedActivePlan())?.slots.slots[0].parts).toEqual({ [PART.base]: [1], [PART.curry]: [2], [PART.subzi]: [], [PART.extra]: [3] });
     expect(rules.every((r) => RuleSpecSchema.safeParse(r.spec).success)).toBe(true);
   });
 });
@@ -506,8 +516,8 @@ describe('v21 parts and tag groups', () => {
     expect((await db.rules.toArray()).slice(0, before.rules.length)).toEqual([before.rules[0], { ...before.rules[1], spec: sambarLink.spec }]);
     // v25 then stores the plans by part; the old lock key named no role, so it is dropped (tested below).
     const byPart = { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [base]: [1], [curry]: [3], [subzi]: [], [extras]: [6] } }] };
-    expect(await db.active_plan.toArray()).toEqual([{ ...before.active[0], plan: byPart, locks: {} }]);
-    expect(await db.saved_plans.toArray()).toEqual([{ ...before.saved[0], slots: byPart, locks: {} }]);
+    expect(await movedActivePlan()).toMatchObject({ slots: byPart, locks: {} });
+    expect(await savedPlans()).toEqual([{ ...before.saved[0], slots: byPart, locks: {} }]);
   });
 
   it('gives an empty library its parts and tag groups and nothing else', async () => {
@@ -904,15 +914,15 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
   it('stores the current plan by part and its locks by dish', async () => {
     await openRealistic();
 
-    expect(await db.active_plan.get('current')).toEqual({
-      id: 'current', updated_at: now, plan: WEEK_BY_PART, locks: { 'monday-lunch': [10, 11, 13, 14] },
+    expect(await movedActivePlan()).toMatchObject({
+      created_at: now, slots: WEEK_BY_PART, locks: { 'monday-lunch': [10, 11, 13, 14] },
     });
   });
 
   it('converts every saved week, whose plan is at .slots.slots', async () => {
     await openRealistic();
 
-    expect(await db.saved_plans.orderBy('id').toArray()).toEqual([
+    expect(await savedPlans()).toEqual([
       { id: 1, week_start: '2026-01-05', slots: WEEK_BY_PART, locks: { 'monday-lunch': [10, 11, 13, 14] }, created_at: now },
       { id: 2, week_start: '2026-01-12', slots: { slots: [{ day: 'tuesday', meal_slot: 'breakfast', parts: { 1: [10], 2: [], 3: [], 4: [14] } }] },
         locks: { 'tuesday-breakfast': [14] }, created_at: now },
@@ -922,7 +932,7 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
   it('gives a dish with no part its part, category and tags, and leaves the others alone', async () => {
     await openRealistic();
 
-    const dishes = await db.components.orderBy('id').toArray();
+    const dishes = await dishesBeforeV31();
     const valueId = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number], name: string) => CONVERTED_TAG_GROUPS[k].values.indexOf(name as never) + 1;
     const group = (k: (typeof CONVERTED_TAG_GROUP_KEYS)[number]) => CONVERTED_TAG_GROUP_KEYS.indexOf(k) + 1;
     // v28 then drops the old fields every dish was stored with.
@@ -941,7 +951,6 @@ describe('v25 plans stored by part, locks by dish, every dish has a part', () =>
 
     expect(await db.parts.count()).toBe(0);
     expect(await db.components.count()).toBe(0);
-    expect(await db.active_plan.count()).toBe(0);
     expect(await db.saved_plans.count()).toBe(0);
   });
 });
@@ -1334,7 +1343,7 @@ describe('v28 dishes keep only their part, category and tags', () => {
   it('strips the old fields from every dish, keeping part, category and tags as stored', async () => {
     await openAt(27);
 
-    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+    expect(await dishesBeforeV31()).toEqual(EXPECTED);
   });
 
   // The converter's lookup over the fixture, as v28 builds it from the stored parts, categories and tag groups.
@@ -1350,7 +1359,7 @@ describe('v28 dishes keep only their part, category and tags', () => {
     expect(withoutOldFields(once as unknown as OldDish[], LOOKUP)).toEqual([]);
     await openAt(27);
     const written = new Map(once.map((r) => [r.id, r]));
-    for (const row of await db.components.orderBy('id').toArray()) if (written.has(row.id)) expect(row).toEqual(written.get(row.id));
+    for (const row of await dishesBeforeV31()) if (written.has(row.id)) expect(row).toEqual(written.get(row.id));
   });
 
   it('fills no category from the old fields of a dish moved out of its type\'s part', () => {
@@ -1360,10 +1369,10 @@ describe('v28 dishes keep only their part, category and tags', () => {
 
   it('upgrades a v24 and a v25 database to the same dishes', async () => {
     await openAt(24);
-    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+    expect(await dishesBeforeV31()).toEqual(EXPECTED);
 
     await openAt(25);
-    expect(await db.components.orderBy('id').toArray()).toEqual(EXPECTED);
+    expect(await dishesBeforeV31()).toEqual(EXPECTED);
   });
 
   it('leaves a dish it cannot give a part exactly as it was', async () => {
@@ -1465,7 +1474,7 @@ describe('a v25 database upgrades to today in one open', () => {
     expect(await db.notices.get(RULE_MIGRATION_NOTICE_V27_ID)).toBeUndefined();
 
     const withoutOld = (c: object) => Object.fromEntries(Object.entries(c).filter(([k]) => !(OLD_DISH_KEYS as readonly string[]).includes(k)));
-    expect(await db.components.orderBy('id').toArray()).toEqual([
+    expect(await dishesBeforeV31()).toEqual([
       withoutOld(COMPONENTS[0]),
       { ...withoutOld(COMPONENTS[1]), category_id: 3, tags: { 1: [1], 2: [6], 3: [1], 4: [] } },
       withoutOld(COMPONENTS[2]),
@@ -1473,7 +1482,7 @@ describe('a v25 database upgrades to today in one open', () => {
       COMPONENTS[4],
     ]);
 
-    expect(await db.active_plan.get('current')).toEqual({ id: 'current', updated_at: now, plan: PLAN, locks: LOCKS });
+    expect(await movedActivePlan()).toMatchObject({ created_at: now, slots: PLAN, locks: LOCKS });
   });
 });
 
@@ -1749,7 +1758,7 @@ describe('v29 saved meals are dropped', () => {
     await db.open();
   }
   const snapshot = async (d: Dexie) => JSON.stringify(await Promise.all(
-    ['parts', 'components', 'rules', 'active_plan', 'saved_plans', 'tag_groups'].map((t) => d.table(t).toArray()),
+    ['parts', 'components', 'rules', 'saved_plans', 'tag_groups'].map(async (t) => (await d.table(t).toArray()).filter((r) => r.week_start !== ACTIVE_WEEK).map(withoutIngredients)),
   ));
   const fillRealistic = async (v28: Dexie) => {
     await v28.table('parts').bulkAdd(PARTS);
@@ -1771,6 +1780,7 @@ describe('v29 saved meals are dropped', () => {
     expect(db.backendDB().objectStoreNames.contains('meals')).toBe(false);
     expect(db.tables.map((t) => t.name)).not.toContain('meals');
     expect(await snapshot(db)).toBe(before);
+    expect(await movedActivePlan()).toMatchObject({ slots: PLAN, locks: { 'monday-lunch': [10] } });
   });
 });
 
@@ -1829,5 +1839,190 @@ describe('v29 categories lose their stored kind', () => {
 
     expect(withoutCategoryKind(CATEGORIES as OldCategory[])).toEqual(EXPECTED.slice(0, 3));
     expect(withoutCategoryKind(await db.categories.toArray())).toEqual([]);
+  });
+});
+
+// v29 stores: saved meals dropped, categories keyed by part.
+const V29_STORES = {
+  categories: '++id, name, part_id',
+  components: '++id, part_id, category_id',
+  meals: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+};
+
+describe('v30 a used library is marked as started', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const PART = { id: 1, name: 'Base', position: 0, varied: true, legacy: 'base', created_at: now };
+  const DISH = { id: 10, name: 'Rice', part_id: 1, category_id: 1, tags: {}, created_at: now };
+  const RULE = { id: 1, name: 'Rule', enabled: true, spec: { template: 'allowed_meals', params: { match: { field: 'id', op: 'is', value: 10 }, meals: ['lunch'], strength: 'must' } }, created_at: now };
+
+  async function openV29(fill: (v29: Dexie) => Promise<void>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v29 = new Dexie('FoodPlannerDB');
+    v29.version(29).stores(V29_STORES);
+    await v29.open();
+    await fill(v29);
+    v29.close();
+    await db.open();
+  }
+
+  it('marks a library with a part and no dishes as started', async () => {
+    await openV29(async (v29) => { await v29.table('parts').add(PART); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+  });
+
+  it('marks a library with a dish and no parts as started, and gives it no parts', async () => {
+    await openV29(async (v29) => { await v29.table('components').add(DISH); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+    expect(await db.parts.count()).toBe(0);
+  });
+
+  it('leaves a library with neither unset, so it is still new', async () => {
+    await openV29(async () => {});
+
+    expect(await db.app_state.get('app')).toBeUndefined();
+  });
+
+  it('marks a library that has only tag groups as started', async () => {
+    await openV29(async (v29) => { await v29.table('tag_groups').add({ name: 'Dietary', position: 0, multiple: true, values: [], legacy: 'dietary', created_at: now }); });
+
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+    expect(await db.parts.count()).toBe(0);
+  });
+
+  it('marks a library that has only rules, categories or saved plans as started', async () => {
+    for (const [table, row] of [
+      ['rules', RULE],
+      ['categories', { id: 1, name: 'rice-based', part_id: 1, created_at: now }],
+      ['saved_plans', { week_start: '2026-01-05', slots: [], locks: {}, created_at: now }],
+    ] as const) {
+      await openV29(async (v29) => { await v29.table(table).add(row); });
+
+      expect(await db.app_state.toArray(), table).toEqual([{ id: 'app', initialised: true }]);
+    }
+  });
+
+  it('writes to no other table', async () => {
+    const rows = async (d: Dexie) => JSON.stringify(await Promise.all(['parts', 'components', 'rules', 'categories', 'saved_plans', 'notices'].map((t) => d.table(t).toArray())));
+    let before = '';
+    await openV29(async (v29) => {
+      await v29.table('parts').add(PART);
+      await v29.table('components').add(DISH);
+      await v29.table('rules').add(RULE);
+      before = await rows(v29);
+    });
+
+    expect(await rows(db)).toBe(before);
+  });
+});
+
+describe('v31 starter dishes get their ingredients', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-01T00:00:00.000Z';
+  const dish = (id: number, name: string, more: object = {}) => ({ id, name, part_id: 2, category_id: 1, tags: { 1: [2] }, frequency: 'rare', notes: 'mild', created_at: now, ...more });
+  const RULE = { id: 1, name: 'Rule', enabled: true, spec: { template: 'exclude', params: { match: { field: 'id', op: 'eq', value: 1 } } }, created_at: now };
+  const PLAN = { id: 'current', plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 2: [1] } }] }, locks: {}, updated_at: now };
+
+  async function openV30(dishes: object[]) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v30 = new Dexie('FoodPlannerDB');
+    v30.version(30).stores({ ...V29_STORES, app_state: 'id' });
+    await v30.open();
+    await v30.table('app_state').add({ id: 'app', initialised: true });
+    await v30.table('components').bulkAdd(dishes);
+    await v30.table('rules').add(RULE);
+    await v30.table('active_plan').add(PLAN);
+    v30.close();
+    await db.open();
+  }
+
+  it('fills a dish that still has a starter name and no ingredients, and leaves the rest of it as it was', async () => {
+    await openV30([dish(1, 'Dal Tadka'), dish(2, 'dal  makhani')]);
+
+    expect(await db.components.toArray()).toEqual([
+      dish(1, 'Dal Tadka', { ingredients: STARTER_DISH_INGREDIENTS['Dal Tadka'] }),
+      dish(2, 'dal  makhani', { ingredients: STARTER_DISH_INGREDIENTS['Dal Makhani'] }),
+    ]);
+  });
+
+  it('leaves a renamed dish, a dish of the user and a dish that has ingredients as they were', async () => {
+    const dishes = [dish(1, 'Dal Tadka (ours)'), dish(2, 'Khichdi'), dish(3, 'Rajma', { ingredients: ['Red beans'] })];
+    await openV30(dishes);
+
+    expect(await db.components.toArray()).toEqual(dishes);
+  });
+
+  it('stores the shop group of each starting ingredient, no list, and changes no other table', async () => {
+    await openV30([dish(1, 'Dal Tadka')]);
+
+    expect(await db.ingredients.count()).toBe(STARTER_INGREDIENTS.length);
+    expect(await db.ingredients.get('toordal')).toEqual({ key: 'toordal', name: 'Toor dal', group: 'grains' });
+    expect(await db.shopping_lists.count()).toBe(0);
+    expect(await db.rules.toArray()).toEqual([RULE]);
+    expect(await movedActivePlan()).toMatchObject({ slots: PLAN.plan, locks: {} });
+    expect(await db.app_state.toArray()).toEqual([{ id: 'app', initialised: true }]);
+  });
+
+  it('leaves an unused database new, for the seed to fill', async () => {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    await db.open();
+    expect(await db.ingredients.count()).toBe(0);
+
+    await runSeed();
+
+    expect(await db.ingredients.count()).toBe(STARTER_INGREDIENTS.length);
+    expect((await db.components.toArray()).filter((c) => !c.ingredients?.length)).toEqual([]);
+  });
+});
+
+describe('v32 drops the copy of the current plan', () => {
+  afterAll(() => db.close());
+  const now = '2026-01-07T12:00:00.000Z';
+  const week = (dish: number) => ({ slots: [{ day: 'monday', meal_slot: 'lunch', parts: { 1: [dish] } }] });
+  const ACTIVE = { id: 'current', plan: week(1), locks: { 'monday-lunch': [1] }, updated_at: now };
+
+  async function openV31(fill: (d: Dexie) => Promise<unknown>) {
+    db.close();
+    await Dexie.delete('FoodPlannerDB');
+    const v31 = new Dexie('FoodPlannerDB');
+    v31.version(31).stores({ ...V29_STORES, app_state: 'id', ingredients: 'key', shopping_lists: 'week_start' });
+    await v31.open();
+    await fill(v31);
+    v31.close();
+    await db.open();
+  }
+
+  it('leaves the saved weeks as they were when the current one is among them', async () => {
+    const saved = [
+      { id: 1, week_start: '2025-12-29', slots: week(3), locks: {}, created_at: now },
+      { id: 2, week_start: '2026-01-05', slots: week(2), locks: {}, created_at: now },
+    ];
+    await openV31(async (d) => { await d.table('saved_plans').bulkAdd(saved); await d.table('active_plan').add(ACTIVE); });
+    expect(await db.saved_plans.toArray()).toEqual(saved);
+    expect(db.backendDB().objectStoreNames.contains('active_plan')).toBe(false);
+  });
+
+  it('moves a plan no saved week holds to the week it was saved in', async () => {
+    await openV31((d) => d.table('active_plan').add(ACTIVE));
+    expect(await db.saved_plans.toArray()).toEqual([{ id: 1, week_start: '2026-01-05', slots: week(1), locks: { 'monday-lunch': [1] }, created_at: now }]);
+  });
+
+  it('opens with no current plan, an empty one, or one with no readable date', async () => {
+    for (const row of [undefined, { ...ACTIVE, plan: { slots: [] } }, { ...ACTIVE, updated_at: 'yesterday' }]) {
+      await openV31(async (d) => { if (row) await d.table('active_plan').add(row); });
+      expect(await db.saved_plans.count()).toBe(0);
+    }
   });
 });

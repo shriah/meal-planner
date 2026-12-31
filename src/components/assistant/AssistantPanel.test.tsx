@@ -11,7 +11,8 @@ import { GeminiError, type GeminiCall, type GeminiEvent } from '@/assistant/gemi
 import { getApiKey, setApiKey } from '@/assistant/key-store';
 import { EMPTY_REPLY_TEXT } from '@/assistant/agent';
 import { MAX_INPUT_CHARS } from '@/assistant/limits';
-import { saveActivePlan } from '@/services/plan-db';
+import { saveWeekPlan } from '@/services/plan-db';
+import { getISOWeekStart } from '@/services/week-utils';
 import { legacyPartIds } from '@/db/parts';
 import { usePlanStore } from '@/stores/plan-store';
 import { AssistantPanel } from './AssistantPanel';
@@ -67,7 +68,7 @@ describe('AssistantPanel: key', () => {
     render(<AssistantPanel gemini={gemini} />);
 
     expect(screen.getByText(/kept in this browser in plain text/)).toBeInTheDocument();
-    expect(screen.getByText(/sent to Google with each question/)).toBeInTheDocument();
+    expect(screen.getByText(/go to Google with your own Gemini key/)).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Ask the assistant' })).not.toBeInTheDocument();
     expect(calls).toHaveLength(0);
   });
@@ -311,7 +312,7 @@ describe('AssistantPanel: plan and empty replies', () => {
   it('loads the stored plan when the plan store is not hydrated, so tools see it', async () => {
     const first = legacyPartIds(await db.parts.toArray()).base;
     const [base] = (await db.components.toArray()).filter((c) => c.part_id === first);
-    await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [first]: [base.id] } }] }, locks: {} });
+    await saveWeekPlan(getISOWeekStart(new Date()), { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [first]: [base.id] } }] }, {});
     expect(usePlanStore.getState().hydrated).toBe(false);
     const { gemini, calls } = fakeGemini([callTool('get_plan', {}), say('Here it is')]);
     render(<AssistantPanel gemini={gemini} />);
@@ -328,7 +329,7 @@ describe('AssistantPanel: plan and empty replies', () => {
     const legacy = legacyPartIds(await db.parts.toArray());
     const base = all.find((c) => c.part_id === legacy.base)!;
     const [curry1, curry2] = all.filter((c) => c.part_id === legacy.curry);
-    await saveActivePlan({ plan: { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [legacy.base]: [base.id], [legacy.curry]: [curry1.id, curry2.id] } }] }, locks: {} });
+    await saveWeekPlan(getISOWeekStart(new Date()), { slots: [{ day: 'monday', meal_slot: 'lunch', parts: { [legacy.base]: [base.id], [legacy.curry]: [curry1.id, curry2.id] } }] }, {});
     const { gemini, calls } = fakeGemini([callTool('get_plan', {}), say('Here it is')]);
     render(<AssistantPanel gemini={gemini} />);
 

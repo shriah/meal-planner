@@ -60,8 +60,22 @@ export const slotMeal = (i: number): Meal => MEALS[i % MEALS.length];
 export const emptyPlan = (partCount: number): PlanState =>
   Array.from({ length: SLOT_COUNT }, () => ({ parts: Array.from({ length: partCount }, (): number[] => []) }));
 
-/** A meal by its parts: dish ids per part id. Every part of the model is present, `[]` when empty; the first part holds exactly one dish. */
-export interface PartSlot { day: Day; meal_slot: Meal; parts: Record<number, number[]> }
+/**
+ * A meal by its parts: dish ids per part id. Every part of the model is present, `[]` when empty; the first part holds
+ * exactly one dish, unless the meal is skipped, when every part is empty.
+ */
+export interface PartSlot {
+  day: Day; meal_slot: Meal; parts: Record<number, number[]>;
+  skipped?: true;
+  /** The rule that skipped the meal; absent when the caller did. */
+  skippedBy?: number;
+  /** The caller planned the meal though a rule skips it. */
+  unskipped?: true;
+}
+/** Meals the caller decides: skipped, or planned even where a rule skips them. A meal not named follows the rules. */
+export type MealChoices = Partial<Record<`${Day}-${Meal}`, 'skip' | 'plan'>>;
+/** Dish ids by meal: those eaten there but cooked for an earlier meal. A limit on how often a dish is made leaves them out. */
+export type LeftoverDishes = Partial<Record<`${Day}-${Meal}`, readonly number[]>>;
 /** Locked parts of one meal: a part id present is locked to exactly that list (`[]` = locked empty); absent = free. */
 export type PartPins = Readonly<Record<number, readonly number[]>>;
 export type WeekPartPins = Partial<Record<`${Day}-${Meal}`, PartPins>>;

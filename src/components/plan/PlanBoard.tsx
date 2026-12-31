@@ -1,19 +1,22 @@
 'use client'
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
 import { singleParts } from '@/rules'
 import { ShareLibraryLookup, useLibraryLookup } from '@/components/library/LibraryLookup'
+import { eatenAgainAt } from '@/services/leftovers'
 import { useThisWeek } from '@/lib/this-week'
 import { ALL_DAYS } from '@/types/plan'
-import type { DayOfWeek } from '@/types/plan'
+import type { DayOfWeek, MealKey } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
 import { DayColumnHeader } from './DayColumnHeader'
 import { SlotRowLabel } from './SlotRowLabel'
 import { MealCell } from './MealCell'
 import { PlanActionBar } from './PlanActionBar'
 import { PlanProblemsBanner } from './PlanProblemsBanner'
+import { HaveAgainSheet } from './HaveAgainSheet'
 import { MealPickerSheet } from './MealPickerSheet'
 import { WeekNavigator } from './WeekNavigator'
 import { Button } from '@/components/ui/button'
@@ -40,6 +43,9 @@ export function PlanBoard() {
     day: DayOfWeek; slot: MealSlot; part: number; replacing?: number
   } | null>(null)
 
+  // The dish to have again at a later meal, and the meal it is in.
+  const [again, setAgain] = useState<{ from: MealKey; dishId: number } | null>(null)
+
   useEffect(() => { initFromDB() }, [initFromDB])
 
   // Dishes (for names) and parts (for rows), shared with the picker.
@@ -59,6 +65,24 @@ export function PlanBoard() {
     )
   }
 
+  // Every part can be deleted, and a meal holds nothing without one.
+  if (lookup.parts.length === 0) {
+    return (
+      <div className="px-4 py-8 sm:px-8">
+        <h1 className="text-[28px] font-semibold font-heading mb-6">Weekly Plan</h1>
+        <div className="flex flex-col items-center justify-center py-12 gap-4">
+          <h2 className="text-xl font-semibold">Add a part to start planning</h2>
+          <p className="text-sm text-muted-foreground text-center max-w-md">
+            The library has no parts, so no meal can be planned. Add a part in the library, then come back.
+          </p>
+          <Button asChild size="lg">
+            <Link href="/library">Go to the library</Link>
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   const hasPlan = plan !== null && plan.slots.length > 0
   const isPastWeek = isReadOnly
   const isFutureWeek = !isReadOnly && currentWeekStart > thisWeek
@@ -69,7 +93,7 @@ export function PlanBoard() {
         <WeekNavigator />
         <Separator className="mb-4" />
 
-        <div className="flex items-center justify-between mb-6">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <h1 className="text-[28px] font-semibold font-heading">Weekly Plan</h1>
           <PlanActionBar />
         </div>
@@ -127,7 +151,8 @@ export function PlanBoard() {
         ) : (
           <div className="overflow-x-auto mt-4">
             <div
-              className="grid gap-2"
+              // As wide as its columns: a box narrower than them would take the meal names away with it when scrolled.
+              className="grid min-w-[976px] gap-2"
               style={{ gridTemplateColumns: '80px repeat(7, minmax(120px, 1fr))' }}
             >
               {/* Header row: empty corner + 7 day headers */}
@@ -155,7 +180,10 @@ export function PlanBoard() {
                         problems={problems.filter(p => p.level === 'hard' && p.day === day && p.meal === slot)}
                         paired={paired.filter(p => p.day === day && p.meal === slot)}
                         onPickerOpen={isReadOnly ? undefined : (part, replacing) => setPickerState({ day, slot, part, replacing })}
+                        onHaveAgain={isReadOnly ? undefined : dishId => setAgain({ from: `${day}-${slot}`, dishId })}
+                        againAt={dishId => eatenAgainAt(plan, `${day}-${slot}`, dishId)}
                         single={single}
+                        skipRule={lookup.rules.find(r => r.id === planSlot?.skippedBy)?.name}
                       />
                     )
                   })}
@@ -164,6 +192,8 @@ export function PlanBoard() {
             </div>
           </div>
         )}
+
+        {!isReadOnly && again && <HaveAgainSheet from={again.from} dishId={again.dishId} onClose={() => setAgain(null)} />}
 
         {!isReadOnly && pickerState && (
           <MealPickerSheet

@@ -1,4 +1,5 @@
-import Dexie, { type EntityTable, type Transaction } from 'dexie';
+import type { EntityTable, Transaction } from 'dexie';
+import { VersionedDexie } from './versioned-dexie';
 import { resolveSeededCurryCompatibilityIds, type SeedCategoryLookup } from '@/db/seed-data';
 import type { CategoryRecord } from '@/types/category';
 import type { CategoryKind, OldCategory } from './old-category';
@@ -7,9 +8,13 @@ import { OLD_DISH_KEYS, type BaseType, type OldDish } from './old-dish';
 import type { ConvertedPartKey } from '@/types/part';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
 import type { DishLocks, WeeklyPlan } from '@/types/plan';
+import { getISOWeekStart } from '@/services/week-utils';
 import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
+import type { AppStateRecord } from '@/db/app-state';
+import type { IngredientRecord, ShoppingListRecord } from '@/types/ingredient';
+import { STARTER_INGREDIENTS, withStarterIngredients } from '@/db/starter-ingredients';
 import {
   CONVERTED_PARTS, CONVERTED_TAG_GROUPS, CONVERTED_TAG_GROUP_KEYS, convertDish, convertLibrary, convertedValueIds, offListDishNames, tagValueIds, withoutCategoryKind, withoutOldFields,
   withTagValues, type ConvertLookup, type TagValueGroups,
@@ -25,12 +30,17 @@ import {
 
 export type { RuleRecord };
 
-/** One-time messages for the user, e.g. which old rules could not be converted. */
+/** What a delete did to one rule: `rewritten` (references removed), `removed`, or `switched off` (kept, disabled). */
+export interface RuleCleanupEntry { id: number; name: string; reason: 'rewritten' | 'removed' | 'switched off' }
+
+/** One-time messages for the user, e.g. which old rules could not be converted, or which rules a delete cleaned. */
 export interface NoticeRecord {
   id: string;
-  kind: 'rule-migration';
+  kind: 'rule-migration' | 'rule-cleanup';
   converted: number;
   dropped: DroppedRule[];
+  /** `rule-cleanup` only: the rules deletes have changed since the notice was last dismissed. */
+  changed?: RuleCleanupEntry[];
   created_at: string;
   dismissed: boolean;
 }
@@ -43,7 +53,8 @@ export interface SavedPlanRecord {
   created_at: string;
 }
 
-export interface ActivePlanRecord {
+/** The plan of the week it was last saved in, as stored before v32: since then every week is one saved plan. */
+interface ActivePlanRecord {
   id: 'current';
   plan: WeeklyPlan;
   locks: DishLocks;
@@ -89,16 +100,18 @@ const BUILT_IN_CATEGORY_SEEDS: CategorySeedInput[] = [
   { kind: 'extra', name: 'sweet' },
 ];
 
-const db = new Dexie('FoodPlannerDB') as Dexie & {
+const db = new VersionedDexie('FoodPlannerDB') as VersionedDexie & {
   categories: EntityTable<CategoryRecord, 'id'>;
   components: EntityTable<ComponentRecord, 'id'>;
   rules: EntityTable<RuleRecord, 'id'>;
   saved_plans: EntityTable<SavedPlanRecord, 'id'>;
   preferences: EntityTable<LegacyPreferencesRecord, 'id'>;
-  active_plan: EntityTable<ActivePlanRecord, 'id'>;
   notices: EntityTable<NoticeRecord, 'id'>;
   parts: EntityTable<PartRecord, 'id'>;
   tag_groups: EntityTable<TagGroupRecord, 'id'>;
+  app_state: EntityTable<AppStateRecord, 'id'>;
+  ingredients: EntityTable<IngredientRecord, 'key'>;
+  shopping_lists: EntityTable<ShoppingListRecord, 'week_start'>;
 };
 
 db.version(1).stores({
@@ -760,6 +773,8 @@ db.version(13).stores({
 // v14: rules move from compiled_filter to rule templates. Rules are converted by the meaning the old
 // form stated; any that cannot be converted faithfully are dropped and listed in a notice.
 export const RULE_MIGRATION_NOTICE_ID = 'rule-migration-v14';
+/** The one notice that reports what deletes did to rules. */
+export const RULE_CLEANUP_NOTICE_ID = 'rule-cleanup';
 /** The rules v27 could not move to `tags`; written only when there are some. */
 export const RULE_MIGRATION_NOTICE_V27_ID = 'rule-migration-v27';
 
@@ -1537,6 +1552,55 @@ db.version(29).stores({
   tag_groups: '++id',
 }).upgrade(async (tx) => {
   await tx.table('categories').bulkPut(withoutCategoryKind(await tx.table('categories').toArray() as OldCategory[]));
+});
+
+// v30 adds `app_state`, one row that says the library has been given its starting data ("new library" is decided by it,
+// never by emptiness). A library that already has any part, dish, tag group, rule, category or saved plan was used, so it is marked started; one with none
+// was never used and stays unset (still new). Only the `app_state` row is written.
+db.version(30).stores({
+  categories: '++id, name, part_id',
+  components: '++id, part_id, category_id',
+  meals: null,
+  rules: '++id, owner_component_id',
+  saved_plans: '++id, week_start',
+  preferences: 'id',
+  active_plan: 'id',
+  notices: 'id',
+  parts: '++id',
+  tag_groups: '++id',
+  app_state: 'id',
+}).upgrade(async (tx) => {
+  for (const name of ['parts', 'components', 'tag_groups', 'rules', 'categories', 'saved_plans']) {
+    if ((await tx.table(name).count()) > 0) {
+      await tx.table('app_state').put({ id: 'app', initialised: true });
+      return;
+    }
+  }
+});
+
+// v31 adds the shopping list: `ingredients` (an ingredient's shop group) and `shopping_lists` (what was ticked and added,
+// by week). The starting ingredients are stored, and a dish that has no ingredients and still has a starter dish's name
+// is given that dish's; every other dish, and every other table, is left as it was. A database created at this version
+// gets the same rows from the seed. Only the new tables are listed: Dexie carries the others over.
+db.version(31).stores({
+  ingredients: 'key',
+  shopping_lists: 'week_start',
+}).upgrade(async (tx) => {
+  await tx.table('ingredients').bulkPut(STARTER_INGREDIENTS);
+  const dishes = await tx.table('components').toArray() as ComponentRecord[];
+  await tx.table('components').bulkPut(dishes.map(withStarterIngredients).filter((dish, i) => dish !== dishes[i]));
+});
+
+// v32 drops `active_plan`, a copy of the running week's plan that nothing reads any more: every week is one saved plan.
+// The copy was always saved with its week, except by the oldest versions, so when the week it was saved in has no saved plan
+// it is moved there first. Every other table is left as it was.
+db.version(32).stores({ active_plan: null }).upgrade(async (tx) => {
+  const active = await tx.table('active_plan').get('current') as ActivePlanRecord | undefined;
+  const saved = new Date(active?.updated_at ?? NaN);
+  if (!active?.plan?.slots?.length || Number.isNaN(saved.getTime())) return;
+  const week_start = getISOWeekStart(saved);
+  if (await tx.table('saved_plans').where('week_start').equals(week_start).count()) return;
+  await tx.table('saved_plans').add({ week_start, slots: active.plan, locks: active.locks ?? {}, created_at: active.updated_at });
 });
 
 export { db };

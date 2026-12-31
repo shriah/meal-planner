@@ -1,6 +1,6 @@
 // The rule case model: a situation written in code (dishes, stored-style rules, the outcome it must
 // produce). Cases cover the rule engine and the planner only; nothing here touches app UI code.
-import type { Justification, PartSlot, PlannerPart, WeekPartPins } from '@/planner';
+import type { Justification, LeftoverDishes, MealChoices, PartSlot, PlannerPart, WeekPartPins } from '@/planner';
 import type { RuleIssue, RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
@@ -87,6 +87,13 @@ export interface PlanCase {
   defaults?: false;
   /** Dishes locked into meals, by part: `{ [partId]: dishIds }` for a meal, `[]` holding a part empty. */
   pins?: WeekPartPins;
+  /** Meals decided by hand on the plan board: skipped, or planned though a rule skips them. Part of the subject, as the pins are. */
+  meals?: MealChoices;
+  /**
+   * Dishes planned again on the plan board as leftovers of an earlier meal, by meal; `pins` holds them there and where they are
+   * cooked. That they are leftovers is part of the subject; the pins are then not, so the case fails when the dish is only planned twice.
+   */
+  leftovers?: LeftoverDishes;
   /** Rule issues the case expects (compileRules skipping a rule): each text must appear in an issue's name or message, and any other issue fails the case. */
   issues?: string[];
   expect: PlanExpectation[];

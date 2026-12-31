@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 import { runAssistant } from '@/assistant/agent'
 import { makeCompare } from '@/assistant/compare'
 import { streamGemini, type GeminiCall, type GeminiContent } from '@/assistant/gemini'
-import { clearApiKey, getApiKey, setApiKey } from '@/assistant/key-store'
+import { getApiKey, setApiKey } from '@/assistant/key-store'
 import { MAX_INPUT_CHARS, clampMessage, createRateLimiter } from '@/assistant/limits'
 import type { AssistantData } from '@/assistant/retrieve'
+import { removeKey } from '@/assistant/setting'
 import type { AssistantEffect } from '@/assistant/types'
 import { loadPlanningInput } from '@/services/planning'
-import { pinsFromLocks } from '@/services/pins'
+import { keptChoices } from '@/services/pins'
 import { getTagGroups } from '@/services/parts-db'
 import type { PartRecord } from '@/types/part'
 import { usePlanStore } from '@/stores/plan-store'
@@ -76,7 +77,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
       const data: AssistantData = { ...input, tagGroups, ...(plan ? { plan } : {}) }
       setNames(new Map(input.library.map((c) => [c.id, c.name])))
       setParts(input.parts)
-      const compare = makeCompare(data, plan ? pinsFromLocks(plan, locks, input.library, input.parts).pins : undefined)
+      const compare = makeCompare(data, plan ? keptChoices(plan, locks, input.library, input.parts) : undefined)
       const events = runAssistant(
         { message, history: history.current, data, apiKey, signal: controller.signal },
         { gemini, limiter: limiter.current, compare },
@@ -122,7 +123,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
         }}
         onRemove={() => {
           abort.current?.abort()
-          clearApiKey()
+          removeKey()
           setKey(null)
           setEditingKey(false)
           setRunning(false)

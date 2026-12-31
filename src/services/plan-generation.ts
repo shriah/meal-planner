@@ -1,7 +1,7 @@
 // Pure plan generation: data in, plan and its problems out. Runs in a Web Worker or in-thread.
 import {
   bringsWith, broughtScore, buildModel, compareBrought, candidateWeight, chooseCandidate, explain, fromPartSlots, mealBrings, partPosition, planWeek, score, slotIndex, slotPairs,
-  MEALS, type Brings, type Justification, type Meal, type ModelInput, type PlanState, type WeekPartPins,
+  MEALS, type Brings, type Justification, type Meal, skippedSlots, type MealChoices, type ModelInput, type PlanState, type WeekPartPins,
 } from '@/planner';
 import { compileRules, describeSpec, libraryNames, parseSpec, partsOfDishes, rulePartsOf, tagIdsOf, type Names, type RuleIssue, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
@@ -9,6 +9,8 @@ import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
 import { mealDishIds } from './meal-order';
+import { leftoverDishes, leftoversOf, markLeftovers, type MealLeftovers } from './leftovers';
+import { mealsAsPlanned } from './pins';
 import { ALL_DAYS, type DayOfWeek, type PlanSlot, type WeeklyPlan } from '@/types/plan';
 import type { SlotChange } from '@/assistant/types';
 
@@ -25,6 +27,10 @@ export interface PlanningInput {
 export interface PlanningOptions {
   /** Locked parts by meal: a pinned part is exactly its list. */
   pins?: WeekPartPins;
+  /** Meals decided by hand: skipped, or planned though a rule skips them. */
+  meals?: MealChoices;
+  /** Dishes eaten again as leftovers, which `pins` must hold where they are eaten and where they are cooked. */
+  leftovers?: MealLeftovers;
   seed?: number;
   /** Safety cap on the search, in ms. For tests; the default is the planner's own cap. */
   timeLimitMs?: number;
@@ -70,8 +76,11 @@ function whereText(g: Justification['group']): string {
   return 'this week';
 }
 
-/** Planner input for the stored data, the rules that were skipped, and a way to word each problem. */
-function modelFromData(input: PlanningInput) {
+/** What a stored plan's meals are, whatever the rules say now: for checking it. */
+const asStored = (plan: WeeklyPlan): Pick<PlanningOptions, 'meals' | 'leftovers'> => ({ meals: mealsAsPlanned(plan), leftovers: leftoversOf(plan) });
+
+/** Planner input for the stored data (`meals` and `leftovers`: what the caller fixed whatever the rules say), the rules that were skipped, and a way to word each problem. */
+function modelFromData(input: PlanningInput, { meals, leftovers }: Pick<PlanningOptions, 'meals' | 'leftovers'> = {}) {
   const { categories, rules, parts } = input;
   const library = input.library;
   const known = {
@@ -132,7 +141,7 @@ function modelFromData(input: PlanningInput) {
     return out;
   };
 
-  const model: ModelInput = { library, parts, constraints };
+  const model: ModelInput = { library, parts, constraints, ...(meals && { meals }), ...(leftovers && { leftovers: leftoverDishes(leftovers) }) };
   /** A stored plan as the planner's week. A part the model does not have is ignored. */
   const stateOf = (plan: WeeklyPlan): PlanState => fromPartSlots(plan.slots, parts);
   return { model, library, stateOf, issues, problemOf, problemsOf, ruleById };
@@ -147,13 +156,13 @@ export function planFromData(input: PlanningInput, opts: PlanningOptions = {}): 
     const problem: PlanProblem = { level: 'hard', reason: 'No parts', message: NO_PARTS_MESSAGE };
     return { plan: { slots }, problems: [problem], ruleIssues: [], paired: [], stoppedEarly: false };
   }
-  const { model, library, issues, problemOf, problemsOf, ruleById } = modelFromData(input);
+  const { model, library, issues, problemOf, problemsOf, ruleById } = modelFromData(input, opts);
   const result = planWeek(model, {
     pins: opts.pins,
     seed: opts.seed ?? Math.floor(Math.random() * 2 ** 31),
     timeLimitMs: opts.timeLimitMs,
   });
-  const slots: PlanSlot[] = result.slots;
+  const plan = markLeftovers({ slots: result.slots }, opts.leftovers ?? {});
   const partOf = new Map(library.map((c) => [c.id, c.part_id]));
   /** Whether the caller fixed (or held empty) the part the paired dish would fill in this meal. A first dish is never paired in. */
   const pinnedPart = (j: Justification): boolean => {
@@ -170,10 +179,10 @@ export function planFromData(input: PlanningInput, opts: PlanningOptions = {}): 
     return j.level === 'hard' && pinnedPart(j) ? { ...p, message: `${p.message} — replaced by your pick` } : p;
   });
   return {
-    plan: { slots },
+    plan,
     problems,
     ruleIssues: issues,
-    paired: pairedSides(input, { slots }),
+    paired: pairedSides(input, plan),
     stoppedEarly: result.stats.stopReason === 'time',
   };
 }
@@ -184,14 +193,14 @@ const candidatesOf = (b: Brings): number[] => [...new Set(b.wants.flatMap((w) =>
 /** Ids of the dishes that placing this first-part dish in a meal may bring with it (unit or asked). */
 export function broughtByBase(input: PlanningInput, id: number, day: DayOfWeek, meal: Meal): number[] {
   if (input.parts.length === 0) return [];
-  const { model } = modelFromData(input);
+  const { model } = modelFromData(input, { meals: { [`${day}-${meal}`]: 'plan' } });
   return candidatesOf(bringsWith(buildModel(model), id, model.parts[0].id, slotIndex(day, meal)));
 }
 
 /** The sides in each meal that a pairing brought (the candidate present), whether a unit member or only asked for. */
 export function pairedSides(input: PlanningInput, plan: WeeklyPlan): PairedSide[] {
   if (input.parts.length === 0) return [];
-  const { model, stateOf } = modelFromData(input);
+  const { model, stateOf } = modelFromData(input, asStored(plan));
   const m = buildModel(model);
   const state = stateOf(plan);
   const out: PairedSide[] = [];
@@ -227,7 +236,7 @@ export function slotConflicts(
   replacing?: number,
 ): Map<number, PlanProblem[]> {
   if (input.parts.length === 0) return new Map();
-  const { model, stateOf, problemOf } = modelFromData(input);
+  const { model, stateOf, problemOf } = modelFromData(input, asStored(plan));
   const m = buildModel(model);
   const state = stateOf(plan);
   const i = slotIndex(day, meal);
@@ -336,13 +345,20 @@ export function missingDishIds(input: PlanningInput, plan: WeeklyPlan): number[]
 export function explainPlan(input: PlanningInput, plan: WeeklyPlan): PlanProblem[] {
   // With no parts there is no meal to judge (`planFromData` says why the week is empty).
   if (input.parts.length === 0) return [];
-  const { model, stateOf, problemsOf } = modelFromData(input);
+  const { model, stateOf, problemsOf } = modelFromData(input, asStored(plan));
   const known = new Set(input.library.map((c) => c.id));
   const state = stateOf(plan);
   for (const slot of state) slot.parts = slot.parts.map((d) => d.filter((id) => known.has(id)));
   return problemsOf(score(buildModel(model), state, true).justifications);
 }
 
+/** The meals that hold dishes though this rule skips them: the rule came after the plan, or the meal was kept by hand. */
+export function mealsPlannedAgainst(input: PlanningInput, plan: WeeklyPlan, ruleId: number): { day: DayOfWeek; meal: Meal; byHand: boolean }[] {
+  const { model } = modelFromData(input);
+  const slots = new Set(model.constraints?.filter((c) => c.ruleId === ruleId).flatMap((c) => skippedSlots(c) ?? []));
+  return plan.slots.filter((s) => slots.has(slotIndex(s.day, s.meal_slot)) && slotIds(s).length > 0)
+    .map((s) => ({ day: s.day, meal: s.meal_slot, byHand: !!s.unskipped }));
+}
 
 /**
  * Slots whose dishes differ between two plans, in day-then-meal order, with the dishes named in the order of `parts`
@@ -357,14 +373,18 @@ export function diffPlans(
   parts: readonly { id: number }[] = [],
 ): SlotChange[] {
   const find = (p: WeeklyPlan, day: DayOfWeek, meal: Meal) => p.slots.find((s) => s.day === day && s.meal_slot === meal);
-  const text = (ids: number[]) => (ids.length ? ids.map((id) => names.get(id) ?? `dish ${id}`).join(' + ') : 'nothing');
+  const text = (ids: number[], slot: PlanSlot | undefined) => (slot?.skipped ? 'skipped' : ids.length ? ids.map((id) => names.get(id) ?? `dish ${id}`).join(' + ') : 'nothing');
   const out: SlotChange[] = [];
   for (const day of ALL_DAYS) {
     for (const meal of MEALS) {
-      const b = slotIds(find(before, day, meal), parts);
-      const a = slotIds(find(after, day, meal), parts);
-      if (b.join(',') === a.join(',')) continue;
-      out.push({ day, meal, before: text(b), after: text(a), touchedByRule: [...b, ...a].some(touches) });
+      const was = find(before, day, meal);
+      const now = find(after, day, meal);
+      const b = slotIds(was, parts);
+      const a = slotIds(now, parts);
+      // Only a rule about meals skips one, so a meal that starts or stops being skipped is the rule's doing.
+      const skipChanged = !!was?.skipped !== !!now?.skipped;
+      if (!skipChanged && b.join(',') === a.join(',')) continue;
+      out.push({ day, meal, before: text(b, was), after: text(a, now), touchedByRule: skipChanged || [...b, ...a].some(touches) });
     }
   }
   return out;

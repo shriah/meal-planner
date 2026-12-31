@@ -25,7 +25,6 @@ flowchart TD
         Comps[("components")]
         Cats[("categories")]
         RulesT[("rules: { name, enabled, spec }")]
-        Active[("active_plan")]
         Saved[("saved_plans")]
         Notices[("notices")]
     end
@@ -61,11 +60,31 @@ flowchart TD
     Worker -->|compileRules| RulesMod
     Worker -->|planWeek| Planner
     Worker -->|plan + problems + skipped rules| Gen
-    Gen -->|save| Active
+    Gen -->|save| Saved
     Nav --> Saved
     Exp --> API
     RulesT -.->|v14 upgrade converts old rules, lists dropped ones| Notices
 ```
+
+## Server routes, errors and headers
+
+- **`src/server/request-guard.ts`** is what every public route goes through: JSON only, a body limit counted as it is read, a
+  Zod schema, and a rate limit per client and per server instance. The limit is in memory: a restart forgets it and each
+  instance counts on its own, so it stops accidents and simple abuse only. It trusts the last `x-forwarded-for` address,
+  which is right behind exactly one proxy.
+- **Image export.** `src/services/export-schema.ts` is shared by the plan store and the route. Satori measures the height. `fonts.ts` beside the route gives it Inter and,
+  when a dish name needs one, the Noto font of an Indian script from `public/fonts`; a script with no font there is drawn as empty boxes.
+  `src/lib/hand-over-file.ts` shares the image on a phone and downloads it elsewhere.
+- **`DatabaseGate`** (`src/components`, over `src/db/open.ts`) opens and seeds the database before anything reads it, and names the
+  problem when it cannot: storage unavailable or full, an older tab blocking an upgrade, or a newer version in another tab
+  (this tab then closes its connection, so old code never writes to a newer database). Pages listed in
+  `PAGES_WITHOUT_DATABASE` show without it.
+- **Error reports.** `error.tsx`, `global-error.tsx`, the gate and `src/instrumentation-client.ts` call `reportError`, which posts to
+  `/api/client-errors`; that writes one line to the server log. A report (`src/lib/error-report.ts`) has the kind of error and
+  positions in our script files, never the message or the page address, since those can hold personal data.
+- **Security headers** are in `next.config.ts`. A new outside address called from the browser must be added to `connect-src`.
+  `runPlanning` falls back to the main thread when the worker is blocked, so check that the worker itself still runs after a policy change.
+- **`/privacy`** says what is stored and what leaves the browser. Change it with any feature that stores or sends something new.
 
 ## Rules model (`src/rules`)
 
@@ -107,10 +126,15 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
   named by the stored type value and hidden from the category UI. (The kind is gone since v29; see Stage 5.)
 - **Conversion.** `src/db/parts.ts` is a pure converter (`convertLibrary`, `convertDish`; `CONVERTED_PARTS`, `CONVERTED_TAG_GROUPS` fix the
   names and order: Base, Curry, Subzi, Extras; Dietary, Protein, Region, Occasion). The v21 upgrade runs it over stored rows, keeping every dish, rule and plan.
-- **New databases.** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
-  Since Stage 5 it creates the four starting parts only for a library with no parts and no dishes, and the four starting tag groups
-  only then and when there are no groups; a starting part or group the user deleted is never recreated. The seed itself runs only on a
-  library with no dishes that still holds all four starting parts and groups (it is written over them); otherwise it is skipped.
+- **New databases and the first-run flag (v30).** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
+  "New library" is decided by a stored flag, never by emptiness: the one `app_state` row (`{ id: 'app', initialised: true }`, `src/db/app-state.ts`).
+  `ensurePartsAndTagGroups` creates the four starting parts (and the four starting tag groups when there are none) only while the flag is unset and the
+  library has no parts and no dishes; it never writes the flag. `seed` returns at once when the flag is set, and sets it right after creating the starting parts, on every path past that gate, in the seed
+  transaction (a failure rolls it back; the transaction therefore includes `db.app_state`; so must any caller's transaction around `ensurePartsAndTagGroups`). Anything the user deletes stays deleted,
+  even a library emptied of every part, tag group and dish. The seed itself runs only on a library with no dishes that still holds all four starting parts and groups
+  (it is written over them); otherwise it is skipped. The v30 upgrade marks a library that has any part, dish, tag group, rule, category or saved plan as started and writes nothing else; a library with
+  none was never used, stays unset and is seeded on first open. No upgrade below v30 may call `ensurePartsAndTagGroups` or `loadConvertLookup` (`app_state` does not exist there).
+  `isInitialised` and `markInitialised` return Dexie promises rather than being `async`: an async wrapper called inside the seed's async chain lost the transaction.
 - **Reading and writing dishes.** A dish is stored as `part_id`, `category_id` and `tags` only; a save writes exactly the fields it is given
   (`saveComponent`/`updateComponent` in `src/services/food-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,
   so renaming is always safe.
@@ -150,7 +174,7 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
   `typePartIds` (`src/rules/legacy-parts.ts`) gives the type-to-part ids only while all four parts remain, and `rulePartsOf` uses it to
   rewrite rules still naming `role`/`componentType` (otherwise such a rule is named as not planned). The strict `legacyPartIds` (throws on a
   missing part) is for the seed, the rule-case library and tests only. A library with no parts plans an empty week with one problem
-  (`NO_PARTS_MESSAGE`, `plan-generation.ts`).
+  (`NO_PARTS_MESSAGE`, `plan-generation.ts`), and the plan page says "Add a part to start planning" with a link to the library.
 - **Rule shapes.** Leaves are `part` and `category` (a category id), not `role`, `componentType`, `base_category_id`, `extra_category_id` or
   `curry_category`. `only_allow`, `skip_when` and `no_repeat` take part ids (`no_repeat` without parts means every part; v24 writes them explicitly).
   Descriptions and the editor read part names from the stored parts. A rule naming a deleted category reads "category #n".
@@ -176,8 +200,7 @@ change except where an upward link flips (below); `repair.snapshot.test.ts` is u
 - **Wrong-way links.** After a reorder (Stage 4) a comes link whose target is not below its owner, or a serve link whose target is not above it, is skipped by
   `compileRules` and named as a rule issue; the link list shows the same notice. Nothing is deleted.
 - **Solver.** A dish placed in any part brings its pairings: a base brings Sambar, Sambar's serve link brings Papad (chained, up to `BRING_ROUNDS`). Adding or
-  removing a dish in a many-dish part brings or takes its pairings in other parts. A link within one part keeps the old add-and-remove-alone path, and a dish
-  that brings nothing across parts takes the old path.
+  removing a dish in a many-dish part brings or takes its pairings, in other parts or its own.
 - **Rule-case runner.** A case may carry its own parts (`PlanCase.library`, `CaseWeeks.parts`), so cases run on any parts (Main, Side, Dessert); the default rules
   are built over the parts the library has, but a custom library gets no default cap rules (they exist only for the converted Curry and Subzi), so a case that
   needs a cap writes it as a rule. A case may declare `issues` it expects (rule issues such as a wrong-way link); unexpected issues still fail it. Helpers that read the
@@ -249,7 +272,8 @@ vs 93 ms, seeded library, seeds 1-8, median of 5). Storage moved forward from St
   re-adds "At most one X per meal" for a converted Curry or Subzi part that has no cap rule at all (a disabled or edited cap is not duplicated).
 - **Tag rules.** Rules may match any tag group (`tags` leaves with group and value ids) and any part, so a Main/Side/Dessert library with a "Spice level" group plans
   (acceptance rule cases). `missingReferences` (`src/rules/record.ts`) learns `tags` leaves: a rule naming a deleted tag value or group is skipped and named
-  ("refers to tag #5:2, which no longer exists"), as for deleted parts and categories.
+  ("refers to tag #5:2, which no longer exists"), as for deleted parts and categories. A delete cleans these rules itself (see Rule cleanup on delete), so this is now only
+  what planning reports for a rule left over from before, or one the cleanup could not read.
 - **Plan board and meals.** The store and board hold plans by part. Each dish has its own lock and swap, each part row an "Add" (hidden on the first part while it holds a dish). A
   dish under a deleted part shows in an "Other" row. A hand pick replaces one dish of its part, or joins it from "Add". Meals list dishes in part order (`src/services/meal-order.ts`).
 - **Assistant.** `propose_dish` takes a part, category and tags by name or id and stores them; the old dish fields are gone from drafts. It cannot yet write `tags` leaves in rules.
@@ -357,6 +381,80 @@ built-in's label) and a `message` that adds where; links of the form `/rules#rul
 setting goes to the dish that owns it. A rule being edited is checked against the
 library automatically once editing pauses.
 
+### Skipped meals
+
+A meal can be left out of the week (plan: `docs/superpowers/plans/2026-12-31-mvp-planner.md`).
+
+- **Every week:** a `skip_meal` rule, scoped by days, meals or both. It compiles to a per-meal count marked `skips`. `buildModel` takes such constraints out of scoring
+  and turns them into closed slots (`skippedSlots`, `CompiledModel.closed`): the solver fixes every part of a closed slot empty, and a count is not asked of a
+  meal, day, run of days or week when every meal where a dish of the library could meet it is closed.
+- **By hand:** `ModelInput.meals` (`MealChoices`) says `skip` or `plan` for a meal and wins over rules. A pinned dish also keeps its meal.
+- **Stored** on `PlanSlot`: `skipped` with every part empty, `skippedBy` (the rule; absent when skipped by hand) and `unskipped` (planned by hand against a rule).
+  Planning a week again passes only the choices made by hand (`mealChoices`); checking a stored plan or changing one meal takes every meal as it is (`mealsAsPlanned`).
+- An `exclude` rule matching every dish is not a skip: it stays a rule that cannot be met, and is reported.
+- **The current week (v32).** `active_plan`, a second copy of the running week, is dropped; a plan held only there first moves to the week it was saved in.
+
+### Guided setup
+
+`/setup` turns a few answers into ordinary stored rules (plan: `docs/superpowers/plans/2026-12-31-mvp-setup.md`).
+
+- **Questions are data** (`src/setup/questions.ts`). A question's choices come from the library and the earlier answers; one with no choices is not
+  asked, so a deleted part, category or tag takes its question with it. An answer is a list of choice ids. The first part and the varied parts after it are the meal
+  and its sides; diet, fish and region tags are found by the group's `legacy` marker and value id (`convertedTag` in `src/db/parts.ts`).
+- **Answers to rules** (`src/setup/rules.ts`): one maker per kind of answer, each result validated by `validateDraft`. A region is a preferred weekly count
+  (`REGION_SHARE`), not a `prefer` rule, which would leave no other region.
+- **Meals not eaten at home** become `skip_meal` rules, one per meal. How often and region counts are worked out from the meals left (`mealsAWeek`, `meatDays`).
+- **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name
+  or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
+  key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the
+  starting answer.
+- **Starting links.** The seed also gives idli, dosa, masala dosa, uttapam and pongal a Usually "comes with" link to the chutneys and Sambar
+  (`seededComesWith`), and keeps Sambar and Rasam the extras away from the curries of the same name.
+- **State** is on the `app_state` row: `setup` (`pending` is written only by the seed) and `setup_answers`, the starting point of the next run. `SetupGate` sends `/` to `/setup` while
+  pending. The review plans a trial week (`trySetup`) and names what it could not keep.
+- **Checked by** `src/setup/households.test.ts`: real households over the seeded library on eight seeds, read from the dishes rather than the rules.
+
+### Rule cleanup on delete
+
+Deleting a part, dish, category, tag group or tag value rewrites or removes the stored rules that name it, in the delete's own
+transaction. Nothing else writes rules for a delete.
+
+- **Pure core** (`src/rules/without-references.ts`). `withoutInMatcher(matcher, removed)` treats a removed reference as matching nothing and simplifies:
+  a leaf loses the removed value (`'nothing'` when none is left; `hasAll` and `eq` on it are `'nothing'`, `neq` on it is `'everything'`), `all` is `'nothing'`
+  if any child is and drops `'everything'` children, `any` is `'everything'` if any child is and drops `'nothing'` ones, `not` swaps the two. The field-to-reference
+  mapping is `refKindOf` in `templates.ts`, shared with `matcherRefs`. A tag value `"g:v"` is removed by `tags` or by `tagGroups` naming `g`.
+  `withoutReferences(spec, removed)` returns `same`, `rewritten`, `delete` or `ask`, per template:
+
+  | Template | Result |
+  |---|---|
+  | `exclude`, `limit`, `allowed_meals`, `allowed_days`, `prefer` | `match` cleaned; left matching nothing or everything: delete |
+  | `no_repeat` | as above; `parts` loses removed parts, emptied: delete (left out it would widen to every part) |
+  | `avoid_with` | `match` or `with` left nothing or everything: delete |
+  | `skip_when` | `when` as above; `skip` loses removed parts, emptied: delete |
+  | `require_with` | `when` as above; `components` and `categories` lose removed ids, both emptied: delete |
+  | `comes_with` | `match` and `of` as above; `when` loses ids, an emptied list or a removed part key: delete |
+  | `require` | match left nothing: **ask** (can never be met); left everything: delete |
+  | `only_allow` | `parts` emptied: delete (it compiles to nothing); match left nothing: **ask** (it would forbid the whole part); left everything: delete |
+  | `pairs_with` | match left nothing or everything: delete; `categories` emptied: **ask** |
+
+  A list that was already empty is left as it is (a rule `id in []` stays); only a list this delete emptied is `'nothing'`. A stock default that sync rewrites
+  from a list of parts to none (`syncStockDefaultsReport` names them) is deleted by `deletePart`, exactly those. `ask` carries the cleaned spec (a vacuous match is stored as `{ any: [] }`; a `pairs_with` may hold `categories: []`, which no longer parses; the Rules page still opens such a rule in the editor so it can be fixed, and a kept-off `require` reads "Always include a dish (none chosen yet)").
+- **A dish's own link** (`withoutOwnedLink`, the code `deleteComponent` and `deleteCategory` used to hold) is cleaned by what it says, not by its stored shape: it loses
+  removed dishes or categories from `values` and removed dishes from `when`, is deleted when a list empties or its target part or a waited-for part is removed, and is
+  rebuilt with `linkRule`. This keeps "only with" from becoming "never with anything else" when its last value goes. `cleanRules` uses it for every rule with an owner
+  whose spec reads as a link, and `withoutReferences` for the rest.
+- **Service** (`src/services/rule-cleanup.ts`). `cleanRules(removed, decisions?, parts?)` applies it to every rule that parses (disabled ones included; a rule that does not
+  parse is left alone, planning names it), writes only rules that change, keeps `id`, `name`, `enabled` and `default_key`, and returns `{ changed, removed, switchedOff }`.
+  An `ask` rule is deleted unless `decisions[ruleId]` is `'modify'`, which keeps it switched off with the references removed. `previewCleanup(removed)` lists the `ask` rules
+  without writing. Both run inside the delete's transaction (tables `rules`, `parts`, `notices`).
+- **The five deletes** (`deleteComponent`, `deleteCategory`, `deletePart`, `deleteTagGroup`, `deleteTagValue`) take an optional `decisions` and return the result; each has
+  a `previewDelete…`. `deletePart` runs `syncStockDefaults` first, then `cleanRules` over the part and its categories (using the parts from before the delete to read links),
+  so an unedited default is rewritten by sync and an edited one cleaned like any rule.
+- **Notice.** A `rule-cleanup` notice (`NoticeRecord.kind`, optional `changed` list of `{ id, name, reason }`; no Dexie version change) accumulates what deletes did
+  and is shown again by a later cleanup (a dismissed notice starts over). `RuleCleanupNotice` shows "N rules changed, M removed, K switched off" with the names, linking
+  rules that still exist to `/rules#rule-<id>`, on the Library and Rules pages. Each delete confirmation (`RuleDecisions`) lists the `ask` rules with "Delete rule" (default) or
+  "Modify rule".
+
 ## Planner (`src/planner`)
 
 ```mermaid
@@ -366,7 +464,7 @@ flowchart TD
     C --> D["Local search (late acceptance): change, swap, first part + joint part, add/remove a dish of a many-dish part"]
     D --> E{"No hard violations and no improvement for N iterations, or the step budget (or time cap) reached?"}
     E -->|no| D
-    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, replace, re-pick, polish; sweep and retry only with a conditional link"]
+    E -->|yes| H["Repair loop, rounds until one keeps nothing (at most REPAIR_ROUNDS): descent, add, replace, re-pick, polish; sweep and retry only with a conditional link"]
     H --> F["Best plan found"]
     F --> G["Best plan + score (hard, soft) + justification per violated group"]
 ```
@@ -384,6 +482,9 @@ Every step that places a dish brings its pairings with it (see below), so a base
 - **Pair** constraint: when a meal holds a dish matching `when`, it should also hold a dish matching `of` (a set of candidates);
   missing it is a hard violation (`must`) or costs `cost` (`prefer`).
 - Locked parts of the plan are **pins** the search never moves; rules they break are reported.
+- **Leftovers** (`ModelInput.leftovers`) are pinned dishes cooked for an earlier meal. A count over one meal sees them as any dish. A count over
+  several meals leaves them out of its maximum, which says how often a dish is made, unless that maximum is 0, which says it may not be
+  eaten; its minimum counts them (`atMost` in `scorer.ts`, rule cases `leftover-*`). Nothing reads a rule's name or type for this.
 - A **locked side pulls its meal** toward a base that brings it (`lockNudge`, added to the search's score only, never
   to the reported score or its justifications). For a locked dish of a part after the first (not the joint part: a
   locked curry does not pull) that some base brings by a link, plain or conditional, a meal whose free base does not
@@ -395,14 +496,14 @@ Every step that places a dish brings its pairings with it (see below), so a base
   `when-curry-lock-nudge`). A locked dish no base brings pulls nowhere. Rule cases: `locked-side-pulls-to-*`,
   `locked-side-no-link-brings-it`, `locked-side-base-already-brings-it`.
 - The **repair loop** runs after the random search: a round runs the move kinds in a fixed order, each over the whole week
-  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; replace: in a free part with
+  (descent: every single change of a free base, curry or subzi, kept if it strictly improves; add: in a free part with no cap, every dish the meal does not hold, with what it brings, kept if it strictly improves, since random steps can miss a dish a rule names at one meal (`three-courses-in-one-lunch`); replace: in a free part with
   no cap (on a converted library, the extras), every swap of one held dish for a candidate of its part the meal does not
   hold, kept if it strictly improves, so an avoided dish in a part a rule requires gives way to a cheaper one (unit
   members and sides only a conditional link brought stay); re-pick of a link's dish;
   sweep of conditional sides that break a hard rule; polish: drop a side whose removal improves; retry of a refused
   conditional side). Polish keeps its own part-major order over the week: part by part, in order (on a converted library: curry, subzi, then
   extras, the extras last dish to first). Sweep and retry run only when a link waits for a curry or subzi (a
-  conditional link); without one the kinds are descent, replace, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
+  conditional link); without one the kinds are descent, add, replace, re-pick and polish. Rounds repeat until one keeps nothing, for at most `REPAIR_ROUNDS` (10). Re-pick and retry keep
   not-worse changes, so each remembers across rounds what it already tried. The safety cap does not cut it short.
 - **Search budget** (`src/planner/budget.ts`): the random search runs `searchBudget` iterations, where
   `clamp(36000 + 150 * dishes + 400 * pairs, 36000, 200000)`, and stops earlier on a plateau (3000 iterations with no
@@ -447,7 +548,7 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   Nothing is stored: plans, `explainPlan`, `slotConflicts` and draft checks
   all see the same result as the solver.
 - **Solving.** Placing a dish (construction and every move) brings its pairings in the same step, into free parts only and
-  never over a pin, then their own pairings (up to `BRING_ROUNDS`). This holds in every part: a dish served with a curry follows that curry whether a base brought it or the search placed it, and adding or removing a dish of a many-dish part (a curry, where curries have no cap) brings or takes its pairings when one of them is in another part (a link within the part, such as an extra that comes with another extra, leaves the dish added and removed alone). Among a pairing's several dishes `chooseCandidate` ranks each candidate, scored with its own sides brought, by hard score, then
+  never over a pin, then their own pairings (up to `BRING_ROUNDS`). This holds in every part: a dish served with a curry follows that curry whether a base brought it or the search placed it, and adding, removing or replacing a dish of a many-dish part (a curry, where curries have no cap) brings or takes its pairings, a dish of the same part too (rule cases `another-subzi-beside-one-the-children-refuse`, `veg-curry-beside-every-non-veg-curry`: moved alone, such a dish broke its own link and was never planned). Two dishes of one part that bring each other do not exempt or hold each other (`mutual`), so nothing keeps them in a week that does not ask for them. Among a pairing's several dishes `chooseCandidate` ranks each candidate, scored with its own sides brought, by hard score, then
   the candidate's own `dish` limits it overrides (`ownRulesOverridden`: its days, meals and never-auto, which give way to a unit member),
   then the `frequency` limits it breaks as a freed pick, then soft score. `broughtScore` returns these as separate components
   (`BroughtScore { hard, overrides, limits, soft }`), compared in that order by `compareBrought`, not folded into one weighted sum; ties go to the lowest weighted use `(times planned + o) × 2^w`, where `w` is the weight of the prefer rules that
@@ -464,6 +565,109 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   (`slotConflicts`) places a candidate base with its unit before counting problems. `explain_plan_slot` reports paired sides, naming the bringing rule in `pairedWith.how` ("Idiyappam comes with Kerala Stew (Veg)",
   "Sambar is served with Pongal"), and never gives a missing pairing as the reason a base is left out; the prompt tells the assistant to give only reasons a tool returned.
 
+## Leftovers
+
+"Again" on a dish of the board plans it for a later meal of the same week. That meal's slot lists it in `parts` and in `leftovers` (dish id to the
+meal it was cooked for). `src/services/leftovers.ts` holds the logic, pure:
+
+- `heldByLeftovers`: planning again keeps every leftover and the dish it comes from. `pinsFromLocks` and `pinsForMeal` pin them with the
+  locks, but they are never stored as locks, and a leftover has no lock of its own.
+- `settleLeftovers`: every change to a plan goes through it. A leftover whose dish left its meal is dropped; when the meal it was cooked for lost the dish
+  (swapped out, or skipped), the next meal with it becomes the one it is cooked for.
+- `laterMeals`: where a dish may go and what it would replace; the sheet shows it and `haveAgain` in the store enforces it.
+
+A caller that plans from a stored plan passes what the plan keeps: `keptChoices` (`pins.ts`) for a whole week. A plan is judged with its leftovers known.
+
+## Shopping list
+
+`/shopping` lists what the week shown on the plan board needs (the store's `currentWeekStart`), read from
+`saved_plans`. The list is never stored: `buildShoppingList`
+(`src/services/shopping-list.ts`, pure) works it out from the plan, the dishes' `ingredients` and two tables added in Dexie v31.
+
+- `ingredients` (`key`, `name`, `group`): the shop group of an ingredient. Groups are the fixed list `SHOP_GROUPS`; an ingredient
+  without a row is under Other, and `staples` ("Usually at home") is shown apart, collapsed. Moving a line writes its row.
+- `shopping_lists` (by `week_start`): the keys ticked and the lines the person added. A tick belongs to the ingredient, so it
+  survives planning the week again.
+
+Names compare by `ingredientKey` (`src/lib/ingredients.ts`: case and spaces ignored). A skipped meal is ignored, and a dish in a
+slot's `leftovers` is not counted for that meal. A planned dish without ingredients is named, with a link to its form. The
+starting ingredients are data in `src/db/starter-ingredients.ts`, given by the seed and by the v31 upgrade through
+`withStarterIngredients`: only to a dish that has none and still has a starter dish's name.
+
+## Snapshot, backup and restore (`src/services/snapshot.ts`)
+
+Everything stored can be taken as one **snapshot**, a plain JSON value that knows nothing of files or the interface:
+
+| Field | Holds |
+|---|---|
+| `format` | always `food-planner-snapshot` |
+| `formatVersion` | the shape of this envelope (1); table changes do not raise it |
+| `databaseVersion` | the Dexie version the rows are stored at |
+| `createdAt` | ISO time it was taken |
+| `tables` | every table of the Dexie schema, by name, with its rows (read in one transaction) |
+
+- `takeSnapshot()` reads it. `parseSnapshot(text)` reads one from text, with the size limit. `checkSnapshot(value)` checks one from
+  outside and returns it at today's version, touching nothing stored. `restoreSnapshot(value)` checks, then replaces every table
+  in one transaction: it fully succeeds or changes nothing. The envelope and its checks are in `snapshot-format.ts`, which the
+  server uses too. A refusal is a `SnapshotError` with a `reason` and a plain message.
+- **Older versions.** `db` is a `VersionedDexie` (`src/db/versioned-dexie.ts`): it remembers the versions declared on it and can
+  declare them on a copy. `checkSnapshot` loads the rows into a temporary `FoodPlannerDB-restore` at the snapshot's version and
+  opens it at today's, so the upgrades in `client.ts` are the only ones. An upgrade must therefore use only its `tx`.
+- **A new table** is in the snapshot with no change here, so do not store in Dexie what belongs to one device or is secret (a sync
+  revision, a key). Add a schema for its rows to `src/db/row-schemas.ts` if the app cannot run with a malformed one, and change
+  a schema there when an upgrade changes a row's shape. Rule specs are not checked: planning names and skips a bad one.
+- **Backup files** (`src/services/backup.ts`) are a snapshot saved from `/settings` (`BackupSection`). The date of the last backup is
+  in `localStorage`; without one, and without an account, `SettingsLink` shows a dot once a week is planned. Saving or restoring asks the browser to keep the data.
+- **After a restore** call `announceRestored()` (`src/services/restored.ts`): every open tab reloads, which also drops a plan still
+  being generated or an open form that would write old data back.
+- `/settings` is a list of section components, each inside `SettingsSection`, whose `id` a link can go to (`/settings#backup`, from setup's first step).
+- **Known limit.** IndexedDB does not tell its next id. On another browser a new dish can get the id of the newest dish deleted
+  before the snapshot, and a past week that still names that dish would show the new one.
+
+## Accounts, sync and the share link (`src/server`, `src/services/sync.ts`)
+
+An account is optional. It adds one stored copy of the planner (the snapshot above) and a read-only link. Without one the app
+makes no request about accounts.
+
+- **Server.** Better Auth (email and password) over Drizzle and Postgres. `auth.ts` has the settings; its route opens only the
+  endpoints in `OPEN` (not its own `verify-email` and `send-verification-email`), under the name it checked, and sets the caller's address itself. Passwords are hashed in `password.ts` (scrypt at an
+  OWASP setting, the cost kept with each hash). Every other account route runs in `handle`, takes the account id from
+  `requireAccount` (never from the request), and calls `requireSameOrigin` before a change. `log.ts` logs the kind of error and
+  where, never its message: a database error quotes the values, which are people's plans and share tokens.
+- **Email proves the address** (`account-links.ts`). A password is only ever set through a link sent to the mailbox: sign-up takes an
+  email, stores a random password nobody has seen, and sends the same single-use link as "Forgot password?" (Better Auth's reset token,
+  kept hashed). So signing up with somebody else's address gives nothing. Do not let sign-up take a password: whoever reads
+  the email would confirm a password they did not choose. The link is `/set-password#token=…`; what follows `#` never reaches a server or a log,
+  and only the button on the page uses it. Setting a password confirms the address, ends every session and all other links.
+  A session or a password change rests on the password it was checked against (`passwordHash` in `auth.ts`) and is refused when that was replaced meanwhile.
+- **Nothing tells whether an address has an account.** The route writes its own answers for sign-up and reset, `even-time.ts` lets them (and
+  sign-in) leave on the half second, limits count every request, and a reset's email goes out after the answer (`after`), so its failure is only
+  logged. Sign-up always sends one email, so it waits and says when that failed.
+- **Sending** is `email.ts`: Resend over `fetch` in production, `.data/outbox` in development, memory in tests. `email-limits.ts` counts per
+  mailbox and per day in total (`email_count`); per caller is Better Auth's. Words are in `account-emails.ts`, which escapes everything.
+- **Weak passwords** (`weak-password.ts`, server only) are refused by zxcvbn's score, with the email as known words.
+- **Limits on guessing.** Better Auth counts tries per address and endpoint; `sign-in-limit.ts` also counts sign-ins per account, 100 an
+  hour, with browsers that signed in to it before (a signed cookie) counted apart, so a stranger cannot lock the owner out.
+  Per-address limits rely on `x-forwarded-for`, so the app must run behind a proxy that sets it. See `docs/security-audit.md`.
+- **Database.** `db/client.ts` holds one database a process: `pg` in production, PGlite in development (opened by
+  `src/instrumentation.ts`) and tests (`src/test/accounts-server.ts`), with the same `drizzle/` migrations. Everything about an
+  account hangs on its `user` row and is deleted with it. `planner_snapshot.data` is text, not `jsonb`, which reorders keys.
+- **Saving** names the revision the copy was made from and is one conditional statement, so an older copy never replaces a newer
+  one: the answer is 409. A save also has an id, so a browser whose reply was lost knows the copy as its own.
+- **The browser** (`sync.ts`) compares a fingerprint of all rows with the one at the last sync. Only here changed: upload. Only there:
+  `restoreSnapshot` with `replacing`, then every tab reloads. Both: a `Choice`, and nothing is written until the person picks.
+  Equal rows are never a choice. Do not add a "dirty" flag; the rows are the truth. Everything runs under one browser-wide lock.
+- **When** (`sync-runner.ts`): on opening, on return, on coming online, and 3 s after a change; never by the clock, as the free database
+  sleeps when nobody asks. A copy is loaded by itself only when the page is unused or the board is at rest; otherwise "Load them".
+- **An untouched starting library** (`starting-library.ts`) is replaced without asking and never uploaded. `app_state` and `notices` do
+  not count as work.
+- **Sync state** (account, revision, fingerprint) is in `localStorage` (`sync-account.ts`). After signing out it is kept aside, so the
+  same account carries on, and another account is asked before it takes this planner. The same after deleting the account.
+  Deleting the planner from the browser also deletes the Gemini key.
+- **The shared page** (`/share/[token]`) is rendered on the server from `shared-plan.ts`, the only place that decides what leaves a
+  planner. `AppFrame` gives it no menu and does not open the database. "This week" is in the time zone the link was made in.
+- **Limits.** A copy is at most 4 MB both ways, for serverless hosts. The starting library with three weeks is 47 KB, about 8 KB as stored.
+
 ## Rule case library (`src/rule-cases`)
 
 Design: `docs/superpowers/specs/2026-11-08-rule-cases-design.md`. A catalogue of situations, each with its dishes, rules
@@ -473,6 +677,7 @@ expectations checked over 8 planned weeks (seeds 1–8). Groups: Pairings, Days 
 
 - Cases use their own test library (`library.ts`), never the seed library or user data.
 - Runs use a fixed iteration budget (`run.ts`: the same `searchBudget` as the app, with no time limit), so results do not depend on machine speed.
+- A case about `leftovers` keeps its pins when its subject is taken away, so it fails unless a leftover differs from planning the dish twice.
 - A case's `rules`, `pins` and `without` (default rules by `default_key`) are what it is about; supporting rules go in
   `given`. `rule-cases.test.ts` plans every case without its subject (`failsWithoutSubject` in `run.ts`) and fails it if all
   its expectations still pass, since such a case proves nothing.
@@ -481,12 +686,13 @@ expectations checked over 8 planned weeks (seeds 1–8). Groups: Pairings, Days 
 
 ## Rules assistant (`src/assistant`)
 
-An optional chat panel on the Rules page ("Ask assistant"). It answers questions about rules and the
+An optional chat panel opened from the nav ("Ask assistant"), off until it is switched on in `/settings`. It answers questions about rules and the
 current plan, and drafts rules and dishes from plain words. It runs entirely in the browser and calls
 Gemini directly with the user's own key; there is no server route.
 
 - `limits.ts`: caps (input length, tool calls, output tokens, history turns, list size) and a client-side rate limiter.
 - `key-store.ts`: the Gemini key in `localStorage`, tolerant of blocked storage.
+- `setting.ts`: whether the assistant is on, in `localStorage`. With no choice stored it is on only when a key is stored.
 - `gemini.ts`: streaming `fetch` client (no SDK), the key sent in a header, and the `GEMINI_MODEL` constant.
 - `retrieve.ts`: step 1, a local no-LLM slice of the library and rules relevant to the message.
 - `prompt.ts`: constant system prompt, the `<data>` wrapper for untrusted text, and a cheap off-topic shortcut.

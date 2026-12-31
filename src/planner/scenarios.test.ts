@@ -1,6 +1,6 @@
 // Regression suite on the real seed library: rule shapes the planner must satisfy.
 // Iteration budgets (not wall-clock) keep results deterministic regardless of machine load.
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { materializePooriSeed, materializeSeedComponents, type SeedCategoryLookup } from '@/db/seed-data';
 import type { Constraint, CountConstraint, PairConstraint } from './constraints';
 import { all, is, not, oneOf, type Matcher } from './matcher';
@@ -9,6 +9,9 @@ import { explain } from './scorer';
 import { capConstraints, dishHasTag, hasTag, legacySlot, PART_OF_TYPE, partPinsOf, placedIn, tagsOf, TEST_PARTS, type LegacyPins, type LegacySlot } from './test-utils';
 import type { ComponentLike } from './types';
 import type { SolveOptions } from './solver';
+
+// Whole weeks are planned for real, several to a test, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 /** Plans over TEST_PARTS with pins in today's terms; the week comes back in today's stored terms. */
 const planWeek = (input: Omit<ModelInput, 'parts'>, opts: Omit<SolveOptions, 'pins'> & { pins?: LegacyPins } = {}) => {

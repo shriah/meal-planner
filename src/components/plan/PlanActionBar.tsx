@@ -1,6 +1,8 @@
 'use client'
 
 import { Download, RefreshCw } from 'lucide-react'
+import { ShareLinkButton } from '@/components/account/ShareLinkButton'
+import { hasAccounts } from '@/services/account-rules'
 import { Button } from '@/components/ui/button'
 import { usePlanStore } from '@/stores/plan-store'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -31,7 +33,7 @@ export function PlanActionBar() {
 
   return (
     <>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-4">
         <Button
           variant="default"
           onClick={handleExport}
@@ -40,6 +42,7 @@ export function PlanActionBar() {
           <Download className={`h-4 w-4 mr-2 ${isExporting ? 'animate-spin' : ''}`} />
           {isExporting ? 'Exporting...' : 'Export PNG'}
         </Button>
+        {hasAccounts() && <ShareLinkButton />}
         {!isReadOnly && (
           <Button onClick={handleClick} disabled={isGenerating}>
             <RefreshCw className={`h-4 w-4 mr-2 ${isGenerating ? 'animate-spin' : ''}`} />
@@ -48,7 +51,7 @@ export function PlanActionBar() {
         )}
       </div>
       {exportError && (
-        <p className="text-sm text-destructive mt-1">Export failed. Try again.</p>
+        <p className="text-sm text-destructive mt-1">{exportError}</p>
       )}
     </>
   )

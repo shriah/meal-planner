@@ -2,8 +2,9 @@
 
 ## What this is
 
-A personal weekly Indian meal planner. Local-first: all data lives in the browser (Dexie / IndexedDB); the only server
-route is `src/app/api/export-plan`. Read `docs/architecture.md` before changing the planner, rules or the database.
+A personal weekly Indian meal planner. Local-first: the working copy of all data lives in the browser (Dexie / IndexedDB). An
+optional account syncs it as one snapshot (`src/services/sync.ts`, `src/server`, Postgres). Every server route goes through
+`src/server/request-guard.ts`. Read `docs/architecture.md` before changing the planner, rules or the database.
 
 - `src/planner` — constraint planner: rules score a whole week, a seeded search (`rng.ts`) looks for the best plan.
   Score is lexicographic: any hard violation outweighs every soft cost.
@@ -30,8 +31,9 @@ route is `src/app/api/export-plan`. Read `docs/architecture.md` before changing 
 ## Commands
 
 - `npm test` — all tests. One file: `npx vitest run src/path/file.test.ts`.
-- `npx tsc --noEmit` — typecheck (no npm script for it).
+- `npm run typecheck` — makes the route types (`next typegen`), which plain `tsc` fails without on a fresh checkout, then runs `tsc --noEmit`.
 - `npm run lint`
+- `npm run db:generate` — writes a migration after a change to `src/server/db/schema.ts`; `npm run db:migrate` applies them in production.
 - `npm run rule-cases` — runs the rule case library and writes `rule-cases-report.html`.
 
 Work is done when tests, typecheck and lint all pass. Planner or rule changes must also pass `npm run rule-cases`.
@@ -68,7 +70,6 @@ Work is done when tests, typecheck and lint all pass. Planner or rule changes mu
 
 - `docs/superpowers/specs` and `docs/superpowers/plans` — current design and implementation plans (dated). Write new ones here.
 - `.planning/` — GSD milestone roadmap and phases (v1.4: meal composition, login, plan sharing).
-- Login and sharing will end the "single device, local only" assumption; revisit the data-ownership rules here when they land.
 
 ## Commits
 

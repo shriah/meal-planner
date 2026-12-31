@@ -77,6 +77,20 @@ export function convertedValueIds(key: ConvertedTagGroupKey): Map<string, number
 }
 
 /**
+ * A starting tag value of a converted group as a rule names it (`"<group>:<value>"`): the group found by its `legacy`
+ * marker and the value by its place in the old list, so renaming either is safe. Undefined when the library no longer has it.
+ */
+export function convertedTag(
+  groups: readonly (Pick<TagGroupRecord, 'id' | 'legacy'> & { values: readonly { id: number }[] })[],
+  key: ConvertedTagGroupKey,
+  value: string,
+): string | undefined {
+  const group = groups.find((g) => g.legacy === key);
+  const id = convertedValueIds(key).get(value);
+  return group && id !== undefined && group.values.some((v) => v.id === id) ? `${group.id}:${id}` : undefined;
+}
+
+/**
  * The form a tag name is compared in: trimmed and lower-cased, as `validName` (tag-groups-db) compares value names, so
  * the upgrades never make a value the app would refuse as a duplicate. `tagValueIds` maps are keyed by it.
  */

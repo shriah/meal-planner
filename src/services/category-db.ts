@@ -1,5 +1,5 @@
 import { db } from '@/db/client';
-import { linkRule, readLink } from '@/rules';
+import { cleanRules, previewCleanup, type CleanupDecision, type CleanupResult } from '@/services/rule-cleanup';
 import type { CategoryRecord } from '@/types/category';
 
 /** The categories of one part, by name. */
@@ -25,31 +25,22 @@ export async function renameCategory(id: number, name: string): Promise<void> {
   await db.categories.update(id, { name });
 }
 
+/** The rules deleting a category would stop to ask about. */
+export const previewDeleteCategory = (id: number) => previewCleanup({ categories: [id] });
+
 /**
- * Delete a category: the dishes in it are left with no category (no other dish is written), and the category links that
- * dishes own lose it. Other rules that refer to it are left as they are: planning skips them and names them, so the
- * user can see and fix what changed.
+ * Delete a category: the dishes in it are left with no category (no other dish is written), and every rule that names
+ * it is cleaned (`cleanRules`): the links dishes own lose it, other rules are rewritten or removed.
  */
-export async function deleteCategory(id: number): Promise<void> {
-  await db.transaction('rw', db.categories, db.components, db.rules, db.parts, async () => {
+export async function deleteCategory(id: number, decisions?: Record<number, CleanupDecision>): Promise<CleanupResult> {
+  return db.transaction('rw', db.categories, db.components, db.rules, db.parts, db.notices, async () => {
     const category = await db.categories.get(id);
-    if (!category) {
-      return;
-    }
+    if (!category) return { changed: [], removed: [], switchedOff: [] };
 
     // `category_id` never points at a deleted category.
     await db.components.filter((c) => c.category_id === id).modify((c) => { delete c.category_id; });
-
-    // A link to categories loses the deleted one; one left with none is removed (the dish is then unlimited).
-    const parts = (await db.parts.toArray()).sort((a, b) => a.position - b.position);
-    await db.rules.where('owner_component_id').above(0).modify((rule, ref) => {
-      const link = readLink(rule, parts);
-      if (!link || link.target.kind !== 'category' || !link.values.includes(id)) return;
-      const rest = link.values.filter((v) => v !== id);
-      if (rest.length === 0) delete (ref as { value?: unknown }).value;
-      else rule.spec = linkRule({ id: rule.owner_component_id as number, name: '' }, { ...link, values: rest }, parts).spec;
-    });
-
+    const result = await cleanRules({ categories: [id] }, decisions);
     await db.categories.delete(id);
+    return result;
   });
 }

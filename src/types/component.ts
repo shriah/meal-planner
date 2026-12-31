@@ -30,5 +30,7 @@ export interface ComponentRecord {
   tags: Record<number, number[]>;
   frequency?: Frequency; // defaults to 'normal' in generator
   notes?: string;
+  /** Main ingredients to buy, by name, without amounts. Absent when nobody has said. */
+  ingredients?: string[];
   created_at: string;
 }

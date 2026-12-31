@@ -4,12 +4,12 @@ import { render, screen, fireEvent, cleanup, within } from '@testing-library/rea
 import { MealCell } from './MealCell'
 import { usePlanStore } from '@/stores/plan-store'
 import type { ComponentRecord } from '@/types/component'
-import type { PlanSlot } from '@/types/plan'
+import type { MealKey, PlanSlot } from '@/types/plan'
 import { is } from '@/planner'
 import { singleParts, type RuleRecord } from '@/rules'
 
 // The real store: locking a dish here is what the board stores.
-vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getActivePlan: vi.fn(), getWeekPlan: vi.fn() }))
+vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getWeekPlan: vi.fn() }))
 
 const PARTS = [
   { id: 1, name: 'Base' }, { id: 2, name: 'Curry' }, { id: 3, name: 'Subzi' }, { id: 4, name: 'Extras' }, { id: 5, name: 'Dessert' },
@@ -108,5 +108,87 @@ describe('MealCell', () => {
     renderCell(lunch(), null)
     expect(screen.queryByRole('button', { name: /^Add / })).toBeNull()
     expect(screen.getByText('Rice').getAttribute('role')).toBeNull()
+  })
+})
+
+describe('a skipped meal', () => {
+  const skipped: PlanSlot = { day: 'monday', meal_slot: 'lunch', parts: { 1: [], 2: [], 3: [], 4: [] }, skipped: true, skippedBy: 3 }
+  const cell = (planSlot: PlanSlot, change: boolean) => render(
+    <MealCell day="monday" slot="lunch" planSlot={planSlot} parts={PARTS} componentsMap={componentsMap} problems={[]} skipRule="No weekday lunch" onPickerOpen={change ? vi.fn() : undefined} />,
+  )
+  const original = { skipMeal: usePlanStore.getState().skipMeal, planMeal: usePlanStore.getState().planMeal }
+  beforeEach(() => usePlanStore.setState({ locks: {}, isGenerating: false }))
+  afterEach(() => { cleanup(); usePlanStore.setState(original) })
+
+  it('says so with the rule, shows no part rows, and can be planned', async () => {
+    const planMeal = vi.fn().mockResolvedValue(undefined)
+    usePlanStore.setState({ planMeal })
+    cell(skipped, true)
+    expect(screen.getByText('Skipped')).toBeTruthy()
+    expect(screen.getByText('No weekday lunch')).toBeTruthy()
+    expect(screen.queryAllByRole('group')).toEqual([])
+    fireEvent.click(screen.getByRole('button', { name: 'Plan Monday lunch' }))
+    expect(planMeal).toHaveBeenCalledWith('monday-lunch')
+    await screen.findByText('Plan this meal')
+  })
+
+  it('a planned meal offers Skip', () => {
+    const skipMeal = vi.fn().mockResolvedValue(undefined)
+    usePlanStore.setState({ skipMeal })
+    cell(lunch(), true)
+    fireEvent.click(screen.getByRole('button', { name: 'Skip Monday lunch' }))
+    expect(skipMeal).toHaveBeenCalledWith('monday-lunch')
+  })
+
+  it('offers neither on a week that cannot change', () => {
+    cell(skipped, false)
+    expect(screen.queryByRole('button')).toBeNull()
+    cleanup()
+    cell(lunch(), false)
+    expect(screen.queryByRole('button', { name: /^Skip/ })).toBeNull()
+  })
+})
+
+describe('leftovers', () => {
+  const removeLeftover = usePlanStore.getState().removeLeftover
+  const cell = (planSlot: PlanSlot, change = true, againAt?: (id: number) => MealKey[]) => {
+    const onHaveAgain = vi.fn()
+    const { day, meal_slot } = planSlot
+    render(<MealCell day={day} slot={meal_slot} planSlot={planSlot} parts={PARTS} componentsMap={componentsMap} problems={[]} againAt={againAt}
+      onPickerOpen={change ? vi.fn() : undefined} onHaveAgain={change ? onHaveAgain : undefined} />)
+    return onHaveAgain
+  }
+  const LEFT = { 20: 'monday-breakfast' } as const
+  beforeEach(() => usePlanStore.setState({ locks: {}, isGenerating: false }))
+  afterEach(() => { cleanup(); usePlanStore.setState({ removeLeftover }) })
+
+  it('every dish can be had again, and says where it is', () => {
+    const onHaveAgain = cell(lunch(), true, id => (id === 20 ? ['monday-dinner', 'tuesday-lunch'] : []))
+    expect(screen.getByText('Again Mon dinner, Tue lunch')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Have Dal again' }))
+    expect(onHaveAgain).toHaveBeenCalledWith(20)
+  })
+
+  it('a leftover names the meal it was cooked for and has Remove in place of its lock', () => {
+    const remove = vi.fn()
+    usePlanStore.setState({ removeLeftover: remove })
+    cell({ ...lunch(), leftovers: LEFT })
+    const curry = within(screen.getByRole('group', { name: 'Curry' }))
+    expect(curry.getByText('Left over from Mon breakfast')).toBeTruthy()
+    expect(curry.queryByRole('button', { name: /^(Lock|Have) / })).toBeNull()
+    fireEvent.click(curry.getByRole('button', { name: 'Remove leftover Dal from Monday lunch' }))
+    expect(remove).toHaveBeenCalledWith('monday-lunch', 20)
+  })
+
+  it("offers nothing for the week's last meal, a removed dish, or a week that cannot change", () => {
+    cell({ ...lunch(), day: 'sunday', meal_slot: 'dinner' })
+    expect(screen.queryByRole('button', { name: / again$/ })).toBeNull()
+    cleanup()
+    cell(lunch({ 2: [999] }))
+    expect(screen.queryByRole('button', { name: 'Have Removed dish again' })).toBeNull()
+    cleanup()
+    cell({ ...lunch(), leftovers: LEFT }, false)
+    expect(screen.getByText('Left over from Mon breakfast')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /again$|^Remove/ })).toBeNull()
   })
 })

@@ -1,14 +1,14 @@
 // Before-and-after sample week: plans with and without a draft rule, same seed and pins.
-import { compileMatcher, type Matcher, type WeekPartPins } from '@/planner';
+import { compileMatcher, type Matcher } from '@/planner';
 import { matcherOverParts, matchesDish, parseSpec, rulePartsOf, type RuleSpecInput } from '@/rules';
-import { COMPARE_SEED, compareRuleSets } from '@/services/compare-rules';
+import { COMPARE_SEED, compareRuleSets, type KeptChoices } from '@/services/compare-rules';
 import { DRAFT_RULE_ID, runPlanning } from '@/services/planning';
 import type { PlanningInput } from '@/services/plan-generation';
 import type { CompareFn } from './types';
 
 export { COMPARE_SEED };
 
-export function makeCompare(data: PlanningInput, pins?: WeekPartPins, run = runPlanning): CompareFn {
+export function makeCompare(data: PlanningInput, kept: KeptChoices = {}, run = runPlanning): CompareFn {
   return async (spec: RuleSpecInput, name: string) => {
     const input = { library: data.library, categories: data.categories, rules: data.rules, parts: data.parts };
     const draft = { id: DRAFT_RULE_ID, name, spec, enabled: true, created_at: '' };
@@ -23,6 +23,6 @@ export function makeCompare(data: PlanningInput, pins?: WeekPartPins, run = runP
       return !!(test && c && matchesDish(test, c));
     };
 
-    return compareRuleSets(input, [...input.rules, draft], { seed: COMPARE_SEED, pins, touches }, run);
+    return compareRuleSets(input, [...input.rules, draft], { ...kept, seed: COMPARE_SEED, touches }, run);
   };
 }

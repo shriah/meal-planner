@@ -14,9 +14,10 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
-import { addPart, deletePart, deleteRefusal, movePart, renamePart, setPartVaried } from '@/services/parts-edit';
+import { addPart, deletePart, deleteRefusal, movePart, previewDeletePart, renamePart, setPartVaried } from '@/services/parts-edit';
 import type { PartRecord } from '@/types/part';
 import { useLibraryLookup } from './LibraryLookup';
+import { RuleDecisions, useAskedRules, useDecisions } from './RuleDecision';
 
 /** A name being edited: what the user typed, and the name shown when they started (the baseline). */
 type NameEdit = { value: string; baseline: string };
@@ -59,6 +60,9 @@ export function PartsManager() {
   const [draftError, setDraftError] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  // Rules the open delete would leave unable to work, and what to do with each (delete unless chosen otherwise).
+  const asked = useAskedRules(deleteId === null ? null : () => previewDeletePart(deleteId), [deleteId]);
+  const [decisions, decide] = useDecisions(deleteId);
 
   const parts = lookup.parts;
   const dishCount = (partId: number) => lookup.dishes.filter((d) => d.part_id === partId).length;
@@ -219,6 +223,7 @@ export function PartsManager() {
           {error && <p className="w-full text-xs text-destructive" role="alert">{error}</p>}
         </div>
         {isDeleting && (
+          <>
           <Alert variant="destructive" className="flex items-center justify-between gap-2">
             <span className="text-xs">{`Delete “${part.name}”? Its categories are deleted with it.`}</span>
             <div className="flex shrink-0 gap-2">
@@ -226,9 +231,9 @@ export function PartsManager() {
                 type="button"
                 variant="destructive"
                 size="sm"
-                disabled={saving}
+                disabled={saving || asked.rules === undefined}
                 aria-label={`Delete part ${part.name}`}
-                onClick={() => void run(part.id, () => deletePart(part.id)).then((ok) => ok && setDeleteId(null))}
+                onClick={() => void run(part.id, async () => { await deletePart(part.id, decisions) }).then((ok) => ok && setDeleteId(null))}
               >
                 Delete
               </Button>
@@ -237,6 +242,9 @@ export function PartsManager() {
               </Button>
             </div>
           </Alert>
+          {asked.error && <p role="alert" className="text-xs text-destructive">{asked.error}</p>}
+          <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
+          </>
         )}
       </div>
     );

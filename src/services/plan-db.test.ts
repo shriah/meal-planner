@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '@/db/client';
-import { saveActivePlan, getActivePlan } from '@/services/plan-db';
 import { saveWeekPlan, getWeekPlan } from '@/services/plan-db';
-import { getISOWeekStart } from '@/services/week-utils';
 import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import type { WeeklyPlan } from '@/types/plan';
 
@@ -25,27 +23,8 @@ function makePlan(baseId = 1): WeeklyPlan {
 // ─── beforeEach: clear relevant tables ───────────────────────────────────────
 
 beforeEach(async () => {
-  await db.transaction('rw', db.parts, db.tag_groups, db.components, () => ensurePartsAndTagGroups()); // the app creates them at start
+  await db.transaction('rw', db.parts, db.tag_groups, db.components, db.app_state, () => ensurePartsAndTagGroups()); // the app creates them at start
   await db.saved_plans.clear();
-  await db.active_plan.clear();
-});
-
-// ─── Active plan functions (existing) ─────────────────────────────────────────
-
-describe('getActivePlan / saveActivePlan', () => {
-  it('returns undefined when no active plan exists', async () => {
-    const result = await getActivePlan();
-    expect(result).toBeUndefined();
-  });
-
-  it('saves and retrieves active plan', async () => {
-    const plan = makePlan();
-    await saveActivePlan({ plan, locks: { 'monday-breakfast': [1] } });
-    const result = await getActivePlan();
-    expect(result).toBeDefined();
-    expect(result!.plan).toEqual(plan);
-    expect(result!.locks['monday-breakfast']).toEqual([1]);
-  });
 });
 
 // ─── Week-keyed CRUD (new) ────────────────────────────────────────────────────
@@ -85,25 +64,9 @@ describe('saveWeekPlan / getWeekPlan', () => {
     expect(count).toBe(1);
   });
 
-  it('saveWeekPlan for current week writes through to active_plan', async () => {
-    const currentWeekStart = getISOWeekStart(new Date());
-    const plan = makePlan(42);
-    const locks = { 'friday-breakfast': [42] };
-
-    await saveWeekPlan(currentWeekStart, plan, locks);
-
-    const active = await getActivePlan();
-    expect(active).toBeDefined();
-    expect(active!.plan).toEqual(plan);
-    expect(active!.locks).toEqual(locks);
-  });
-
-  it('saveWeekPlan for a past week does NOT write through to active_plan', async () => {
-    const pastWeekStart = '2025-01-06'; // definitely not this week
-    const plan = makePlan(99);
-    await saveWeekPlan(pastWeekStart, plan, {});
-
-    const active = await db.active_plan.get('current');
-    expect(active).toBeUndefined();
+  it('two saves at once of a week not saved before leave one record', async () => {
+    await Promise.all([saveWeekPlan('2026-03-16', makePlan(1), {}), saveWeekPlan('2026-03-16', makePlan(2), {})]);
+    expect(await db.saved_plans.count()).toBe(1);
+    expect((await getWeekPlan('2026-03-16'))!.slots.slots[0].parts[1]).toEqual([2]);
   });
 });

@@ -43,6 +43,7 @@ let mockPaired: PairedSide[] = []
 let mockStoppedEarly = false
 let mockDroppedLocks = 0
 let mockLookupLoaded = true
+let mockNoParts = false
 const mockDismissDroppedLocks = vi.fn()
 const mockInitFromDB = vi.fn()
 const mockGenerateFresh = vi.fn()
@@ -84,7 +85,7 @@ vi.mock('dexie-react-hooks', () => ({
 // The board reads dishes and parts from the shared lookup (and shares it with the picker).
 vi.mock('@/components/library/LibraryLookup', () => ({
   useLibraryLookup: (): Partial<LibraryLookup> => ({
-    dishes: mockLookupLoaded ? mockAllComponents : [], parts: mockLookupLoaded ? PARTS : [], tagGroups: [], rules: [], loaded: mockLookupLoaded,
+    dishes: mockLookupLoaded ? mockAllComponents : [], parts: mockLookupLoaded && !mockNoParts ? PARTS : [], tagGroups: [], rules: [], loaded: mockLookupLoaded,
   }),
   ShareLibraryLookup: ({ children }: { children: React.ReactNode }) => children,
 }))
@@ -106,6 +107,7 @@ describe('PlanBoard', () => {
     mockStoppedEarly = false
     mockDroppedLocks = 0
     mockLookupLoaded = true
+    mockNoParts = false
     mockDismissDroppedLocks.mockClear()
     mockInitFromDB.mockClear()
     mockGenerateFresh.mockClear()
@@ -142,6 +144,31 @@ describe('PlanBoard', () => {
     // "Generate Plan" appears in both the PlanActionBar and the empty state CTA
     const generateBtns = screen.getAllByText('Generate Plan')
     expect(generateBtns.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('with no parts says to add one, links to the library, and shows no plan or Generate button', () => {
+    mockNoParts = true
+    mockPlan = null
+    render(<PlanBoard />)
+    expect(screen.getByText('Add a part to start planning')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /library/i }).getAttribute('href')).toBe('/library')
+    expect(screen.queryByText('No plan yet')).toBeNull()
+    expect(screen.queryByText('Generate Plan')).toBeNull()
+  })
+
+  it('with parts shows no add-a-part message', () => {
+    mockPlan = null
+    render(<PlanBoard />)
+    expect(screen.queryByText('Add a part to start planning')).toBeNull()
+    expect(screen.getByText('No plan yet')).toBeTruthy()
+  })
+
+  it('before the library has loaded shows no add-a-part message', () => {
+    mockNoParts = true
+    mockLookupLoaded = false
+    render(<PlanBoard />)
+    expect(screen.queryByText('Add a part to start planning')).toBeNull()
+    expect(screen.getByText('Loading plan...')).toBeTruthy()
   })
 
   it('renders 7 day column headers when plan exists', () => {

@@ -69,6 +69,8 @@ interface CompiledCount {
   byComponent: boolean;
   inScope: Uint8Array;
   counts: Int32Array;
+  /** By group, how many of `counts` are leftovers; absent when the week has none, or the group is one meal. */
+  leftover?: Int32Array;
   whenFlag: Uint8Array;
   touched: number[];
   hardMin: number; softMin: number; softMax: number; hardMax: number;
@@ -109,6 +111,8 @@ interface Resolved { codes: Int32Array; brings?: Brings }
 
 /** Cached matcher results for one (component, part, slot). */
 interface Memo {
+  /** Eaten here but cooked for an earlier meal (`CompiledModel.leftovers`). */
+  leftover: boolean;
   /** Prefer weights split by whom they give way to. */
   prefer: number;
   preferUnit: number;
@@ -148,6 +152,10 @@ export interface CompiledModel {
    * else many.
    */
   readonly single: readonly boolean[];
+  /** The slots of skipped meals: nothing is placed there. */
+  readonly closed: ReadonlySet<number>;
+  /** By slot, the ids of the dishes that are leftovers of an earlier meal. */
+  readonly leftovers: ReadonlyMap<number, ReadonlySet<number>>;
   readonly constraints: readonly Constraint[];
   /** Internal, mutable scoring state. A model must not be scored concurrently. */
   readonly state: ScoringState;
@@ -185,6 +193,11 @@ interface ScoringState {
   condMatchers: Int32Array;
   /** Per matcher, while one slot is scored: how many of its assignments meet it (condition matchers only). */
   condCount: Int32Array;
+  /**
+   * Dishes of one part that each always bring the other (`a * N + b`, both ways): neither is there because the other
+   * asked, so neither makes the other's rules give way. Usually empty.
+   */
+  mutual: ReadonlySet<number>;
   /** Per library index: 1 if a free pick of the dish can be charged a hard limit (`freePickLimited`), 0 if not, -1 not yet known. */
   freeLimited: Int8Array;
 }
@@ -211,10 +224,40 @@ export function cappedPart(c: CountConstraint): number | undefined {
   return undefined;
 }
 
+/** The slots a constraint marked `skips` leaves unplanned, or undefined for any other. */
+export function skippedSlots(c: Constraint): number[] | undefined {
+  if (c.kind !== 'count' || !c.skips) return undefined;
+  const { days, meals } = c.scope ?? {};
+  return Array.from({ length: SLOT_COUNT }, (_, t) => t)
+    .filter((t) => (!days || days.includes(slotDay(t))) && (!meals || meals.includes(slotMeal(t))));
+}
+
+/** The slots of time group `t` of a count: one meal, a day, a meal over the week, some days in a row, or the week. */
+function groupSlots(kind: Time, win: number, t: number): number[] {
+  return Array.from({ length: SLOT_COUNT }, (_, i) => i).filter((i) => {
+    const day = Math.floor(i / MEALS.length);
+    switch (kind) {
+      case 'slot': return i === t;
+      case 'day': return day === t;
+      case 'meal': return i % MEALS.length === t;
+      case 'window': return day >= t && day < t + win;
+      default: return true;
+    }
+  });
+}
+
 /** The parts that hold one dish in a meal: those a constraint caps at one per meal. A pair claims such a part. */
 export const capped = (m: CompiledModel): ReadonlySet<number> => m.state.capped;
 
-export function compileModel(library: readonly ComponentLike[], constraints: readonly Constraint[], parts: readonly PlannerPart[]): CompiledModel {
+/**
+ * `closed`: the slots of skipped meals. Nothing is placed there and no count asks for anything only they could give.
+ * `leftovers`: by slot, the dishes cooked for an earlier meal. A maximum over several meals is how often a dish is made
+ * and leaves them out (see `atMost`); everything else sees them as any dish.
+ */
+export function compileModel(
+  library: readonly ComponentLike[], constraints: readonly Constraint[], parts: readonly PlannerPart[],
+  closed: ReadonlySet<number> = new Set(), leftovers: ReadonlyMap<number, ReadonlySet<number>> = new Map(),
+): CompiledModel {
   // Before the pairs, which claim these parts: the caps are usually the last rules.
   const capParts: number[] = [];
   for (const c of constraints) {
@@ -270,14 +313,25 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
       else if (kind === 'day') inScope[t] = +(!days || days.includes(DAYS[t]));
       else if (kind === 'meal') inScope[t] = +(!meals || meals.includes(MEALS[t]));
     }
+    const select = compileMatcher(c.select);
+    if (closed.size) {
+      for (let t = 0; t < T; t++) {
+        const slots = groupSlots(kind, win, t);
+        if (!slots.some((i) => closed.has(i))) continue;
+        // "Fruit every day at breakfast" is met at breakfast only: with that meal skipped, it asks nothing that day.
+        const fits = slots.filter((i) => library.some((d) => select({ c: d, part: d.part_id, day: slotDay(i), meal: slotMeal(i) })));
+        if ((fits.length ? fits : slots).every((i) => closed.has(i))) inScope[t] = 0;
+      }
+    }
     const b = c.bounds;
     const perComponent = byComponent(c.groupBy);
     counts.push({
       def: c,
-      sel: addMatcher(compileMatcher(c.select)),
+      sel: addMatcher(select),
       when: c.when ? addMatcher(compileMatcher(c.when.exists)) : -1,
       time: kind, win, T, byComponent: perComponent, inScope,
       counts: new Int32Array(T * (perComponent ? N : 1)),
+      ...(leftovers.size > 0 && kind !== 'slot' && { leftover: new Int32Array(T * (perComponent ? N : 1)) }),
       whenFlag: new Uint8Array(T),
       touched: [],
       hardMin: b.hardMin ?? -Infinity, softMin: b.softMin ?? -Infinity,
@@ -308,16 +362,19 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
   }
 
   const capped = new Set(capParts);
+  const mutual = mutualPairs(library, pairs, matchers);
   return {
     library,
     byId: new Map(library.map((c) => [c.id, c])),
     parts,
     single: parts.map((p, k) => k === 0 || capped.has(p.id)),
+    closed,
+    leftovers,
     constraints,
     state: {
       idIndex,
       partIndex: new Map(parts.map((p, k) => [p.id, k])),
-      capParts, capped,
+      capParts, capped, mutual,
       counts, matchers, prefers, pairs,
       memo: new Array(N * parts.length * SLOT_COUNT),
       bufCi: new Int32Array(MAX_ASSIGNMENTS),
@@ -335,6 +392,20 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
       freeLimited: new Int8Array(N).fill(-1),
     },
   };
+}
+
+/** Pairs of dishes of one part that each always bring the other (see `ScoringState.mutual`), triggers read at the first slot as candidates are. */
+function mutualPairs(library: readonly ComponentLike[], pairs: readonly CompiledPair[], matchers: readonly MatchFn[]): Set<number> {
+  const N = library.length;
+  const brings = new Set<number>();
+  for (const p of pairs) {
+    if (!p.must || p.inMeal.length) continue;
+    library.forEach((c, a) => {
+      if (p.isCandidate[a] || !matchers[p.when]({ c, part: c.part_id, day: slotDay(0), meal: slotMeal(0) })) return;
+      for (const b of p.cis) if (library[b].part_id === c.part_id) brings.add(a * N + b);
+    });
+  }
+  return new Set([...brings].filter((key) => brings.has((key % N) * N + Math.floor(key / N))));
 }
 
 /** Whether the count's time group holding slot `t` is in its scope. */
@@ -378,6 +449,7 @@ function memoFor(m: CompiledModel, ci: number, k: number, slot: number): Memo {
     const pairs = triggered.map((pk) => (pk << 1) | +suppressed.has(pk));
     const meets = Array.from(st.condMatchers).filter((mk) => bits[mk]);
     e = st.memo[key] = {
+      leftover: m.leftovers.get(slot)?.has(a.c.id) ?? false,
       prefer: prefer[0], preferUnit: prefer[GIVES_TO_ALWAYS], preferAsk: prefer[GIVES_TO_ANY],
       hits: Int32Array.from(hits), pairs: pairs.length ? Int32Array.from(pairs) : NO_PAIRS, overrides,
       cond: cond.length ? Int32Array.from(cond) : NO_PAIRS, meets: meets.length ? Int32Array.from(meets) : NO_PAIRS,
@@ -754,6 +826,15 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
     return -1;
   };
 
+  /** Whether every dish in [start, end) that triggers pair `pk` is one the dish at `k` brings in turn (see `ScoringState.mutual`). */
+  const onlyMutual = (pk: number, k: number, start: number, end: number): boolean => {
+    if (!st.mutual.size) return false;
+    for (let i = start; i < end; i++) {
+      if (bufMemo[i].pairs.includes(pk << 1) && !st.mutual.has(bufCi[i] * m.library.length + bufCi[k])) return false;
+    }
+    return true;
+  };
+
   // Pairs triggered in one meal (assignments [start, end)): flag the sides they bring and score the
   // missing ones. A pair triggered by several dishes is enforced if any of them enforces it.
   const pairSlot = (slot: number, start: number, end: number) => {
@@ -786,7 +867,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       const p = pairs[pk];
       if (!p.must || pairState[pk] !== 2) continue;
       const k = present(p, start, end);
-      if (k >= 0) {
+      if (k >= 0 && !onlyMutual(pk, k, start, end)) {
         bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED | UNIT;
         pairUnit[pk] = 1;
       }
@@ -835,7 +916,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       pairState[pk] = 0;
       const k = present(p, start, end);
       if (k >= 0) {
-        if (enforced) bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED;
+        if (enforced && !onlyMutual(pk, k, start, end)) bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED;
         continue;
       }
       // A missing conditional pair is never hard: it gives way to whatever kept its dish out of the meal.
@@ -883,10 +964,14 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
 
   for (const cc of counts) {
     if (cc.byComponent) {
-      for (const gi of cc.touched) cc.counts[gi] = 0;
+      for (const gi of cc.touched) {
+        cc.counts[gi] = 0;
+        if (cc.leftover) cc.leftover[gi] = 0;
+      }
       cc.touched.length = 0;
     } else {
       cc.counts.fill(0);
+      cc.leftover?.fill(0);
     }
     if (cc.when >= 0) cc.whenFlag.fill(0);
   }
@@ -936,6 +1021,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
           const gi = cc.byComponent ? t * N + bufCi[i] : t;
           if (cc.byComponent && cc.counts[gi] === 0) cc.touched.push(gi);
           cc.counts[gi]++;
+          if (cc.leftover && memo.leftover) cc.leftover[gi]++;
         }
       }
     }
@@ -948,21 +1034,30 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       const t = cc.byComponent ? (gi / N) | 0 : g;
       if (!cc.inScope[t] || (cc.when >= 0 && !cc.whenFlag[t])) continue;
       const c = cc.counts[gi];
+      const leftover = cc.leftover?.[gi] ?? 0;
+      const forHardMax = atMost(cc.hardMax, c, leftover);
+      const forSoftMax = atMost(cc.softMax, c, leftover);
       let hardUnits = 0;
       let softCost = 0;
       if (c < cc.hardMin) hardUnits += cc.hardMin - c;
       else if (c < cc.softMin) softCost += (cc.softMin - c) * cc.minCost;
-      if (c > cc.hardMax) hardUnits += c - cc.hardMax;
-      else if (c > cc.softMax) softCost += (c - cc.softMax) * cc.maxCost;
+      if (forHardMax > cc.hardMax) hardUnits += forHardMax - cc.hardMax;
+      else if (forSoftMax > cc.softMax) softCost += (forSoftMax - cc.softMax) * cc.maxCost;
       hard += hardUnits * cc.severity;
       soft += softCost;
       if (justify && (hardUnits || softCost)) {
-        justifyGroup(just, cc, t, c, cc.byComponent ? m.library[gi % N].id : undefined);
+        justifyGroup(just, cc, t, c, leftover, cc.byComponent ? m.library[gi % N].id : undefined);
       }
     }
   }
   return { hard, soft, justifications: just };
 }
+
+/**
+ * What a maximum over several meals counts. It says how often a dish is made, so leftovers are left out, except where it
+ * allows none: then the dish may not be eaten at all. (A minimum counts everything eaten; a single meal, all it holds.)
+ */
+const atMost = (max: number, count: number, leftover: number): number => (max > 0 ? count - leftover : count);
 
 function groupKey(cc: CompiledCount, t: number, componentId?: number): GroupKey {
   const g: GroupKey = {};
@@ -974,18 +1069,21 @@ function groupKey(cc: CompiledCount, t: number, componentId?: number): GroupKey 
   return g;
 }
 
-function justifyGroup(out: Justification[], cc: CompiledCount, t: number, actual: number, componentId?: number) {
+function justifyGroup(out: Justification[], cc: CompiledCount, t: number, count: number, leftover: number, componentId?: number) {
   const group = groupKey(cc, t, componentId);
-  const add = (kind: BoundKind, value: number, units: number, level: 'hard' | 'soft', unitCost: number) => {
+  const add = (kind: BoundKind, value: number, actual: number, level: 'hard' | 'soft', unitCost: number) => {
+    const units = Math.abs(actual - value);
     out.push({
       constraintId: cc.def.id, label: cc.def.label, level, origin: cc.def.origin, ruleId: cc.def.ruleId,
       group, actual, bound: { kind, value }, units, cost: units * unitCost,
     });
   };
-  if (actual < cc.hardMin) add('hardMin', cc.hardMin, cc.hardMin - actual, 'hard', cc.severity);
-  else if (actual < cc.softMin) add('softMin', cc.softMin, cc.softMin - actual, 'soft', cc.minCost);
-  if (actual > cc.hardMax) add('hardMax', cc.hardMax, actual - cc.hardMax, 'hard', cc.severity);
-  else if (actual > cc.softMax) add('softMax', cc.softMax, actual - cc.softMax, 'soft', cc.maxCost);
+  if (count < cc.hardMin) add('hardMin', cc.hardMin, count, 'hard', cc.severity);
+  else if (count < cc.softMin) add('softMin', cc.softMin, count, 'soft', cc.minCost);
+  const forHardMax = atMost(cc.hardMax, count, leftover);
+  const forSoftMax = atMost(cc.softMax, count, leftover);
+  if (forHardMax > cc.hardMax) add('hardMax', cc.hardMax, forHardMax, 'hard', cc.severity);
+  else if (forSoftMax > cc.softMax) add('softMax', cc.softMax, forSoftMax, 'soft', cc.maxCost);
 }
 
 // ─── Human-readable explanations ──────────────────────────────────────────────

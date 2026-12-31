@@ -1,7 +1,7 @@
 import { is } from '@/planner'
 import type { PlannerPart } from '@/planner'
 import type { RuleSpecInput } from '@/rules'
-import { convertedValueIds } from '@/db/parts'
+import { convertedTag } from '@/db/parts'
 import type { ConvertedTagGroupKey, TagGroupRecord } from '@/types/tags'
 
 export interface RulePreset {
@@ -21,16 +21,16 @@ export function rulePresets(parts: readonly Pick<PlannerPart, 'id' | 'legacy'>[]
   const partOf = (legacy: PlannerPart['legacy']) => parts.find((p) => p.legacy === legacy)?.id
   const subzi = partOf('subzi')
   const curry = partOf('curry')
-  /** The converted group's tag that was the old value `value`: a converted value's id is its place in the old list. */
-  const tagOf = (legacy: ConvertedTagGroupKey, value: string): string | undefined => {
-    const group = tagGroups.find((g) => g.legacy === legacy)
-    const id = convertedValueIds(legacy).get(value)
-    return group && id !== undefined && group.values.some((v) => v.id === id) ? `${group.id}:${id}` : undefined
-  }
+  const tagOf = (legacy: ConvertedTagGroupKey, value: string) => convertedTag(tagGroups, legacy, value)
   const fish = tagOf('protein', 'fish')
   const paneer = tagOf('protein', 'paneer')
   const nonVeg = tagOf('dietary', 'non-veg')
   return [
+    {
+      id: 'no-weekday-breakfast',
+      name: 'No breakfast on weekdays',
+      spec: { template: 'skip_meal', params: { scope: { days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'], meals: ['breakfast'] } } },
+    },
     ...(fish === undefined ? [] : [{
       id: 'fish-fridays',
       name: 'Fish on Fridays',

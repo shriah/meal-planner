@@ -2,7 +2,7 @@
 export {
   DAYS, MEALS, ROLES, SLOT_COUNT, slotIndex, slotDay, slotMeal, emptyPlan,
   type Day, type Meal, type Role, type ComponentLike, type PlannerPart, type Assignment, type SlotState, type PlanState,
-  type Pins, type PartSlot, type PartPins, type WeekPartPins,
+  type Pins, type MealChoices, type LeftoverDishes, type PartSlot, type PartPins, type WeekPartPins,
 } from './types';
 export {
   all, any, not, is, oneOf, TRUE, isLeaf, compileMatcher, matcherFields, MatcherSchema, FIELDS, FIELD_KEYS, OPS_BY_KIND,
@@ -13,7 +13,7 @@ export {
   type Constraint, type CountConstraint, type PreferConstraint, type PairConstraint, type RuleLevel, type GroupBy, type TimeGroup, type Bounds, type Origin,
 } from './constraints';
 export {
-  capped, cappedPart, compileModel, score, compareScore, explain, groupText, bringsWith, mealBrings, partPosition, slotPairs, UNKNOWN_COMPONENT,
+  capped, cappedPart, skippedSlots, compileModel, score, compareScore, explain, groupText, bringsWith, mealBrings, partPosition, slotPairs, UNKNOWN_COMPONENT,
   type CompiledModel, type SlotPair, type Brings, type Want, type Score, type ScoreResult, type Justification, type GroupKey, type BoundKind, type ExplainNames,
 } from './scorer';
 export { builtinConstraints } from './builtins';

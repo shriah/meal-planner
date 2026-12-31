@@ -1,43 +1,36 @@
+import { logFailure } from '@/server/log'
 import { Resvg } from '@resvg/resvg-js'
 import satori from 'satori'
-import { readFileSync } from 'fs'
-import { join } from 'path'
-import { buildPlanElement, estimateHeight } from '@/services/export-template'
-import type { ExportPlanPayload } from '@/services/export-template'
+import { RequestRefused, createRateLimit, readJson, refusalResponse } from '@/server/request-guard'
+import { EXPORT_LIMITS, exportPlanSchema } from '@/services/export-schema'
+import { buildPlanElement } from '@/services/export-template'
+import { fontsFor } from './fonts'
 
-// Load font once at module scope (cached across requests)
-const fontData = readFileSync(join(process.cwd(), 'public/fonts/inter-regular.woff'))
+const checkRate = createRateLimit({ perClient: 10, perInstance: 60 })
 
 export async function POST(request: Request) {
   try {
-    const payload = (await request.json()) as ExportPlanPayload
-    const element = buildPlanElement(payload)
+    await checkRate(request)
+    const payload = await readJson(request, exportPlanSchema, EXPORT_LIMITS.bodyBytes)
 
-    const height = estimateHeight(payload)
-    const svg = await satori(element, {
+    // No height: Satori measures the content.
+    const svg = await satori(buildPlanElement(payload), {
       width: 390,
-      height,
-      fonts: [{ name: 'Inter', data: fontData, weight: 400, style: 'normal' }],
+      fonts: fontsFor(payload.slots.map((s) => s.text).join(' ')),
     })
+    const png = new Resvg(svg).render().asPng()
 
-    const resvg = new Resvg(svg)
-    const pngData = resvg.render()
-    const pngBuffer = pngData.asPng()
-
-    // Build filename from weekLabel
-    const weekSlug = payload.weekLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, '')
-    return new Response(new Uint8Array(pngBuffer), {
-      status: 200,
+    const weekSlug = payload.weekLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    return new Response(new Uint8Array(png), {
       headers: {
         'Content-Type': 'image/png',
-        'Content-Disposition': `attachment; filename="meal-plan-${weekSlug}.png"`,
+        'Content-Disposition': `attachment; filename="meal-plan${weekSlug && `-${weekSlug}`}.png"`,
+        'Cache-Control': 'no-store',
       },
     })
   } catch (err) {
-    console.error('Export failed:', err)
-    return new Response(JSON.stringify({ error: 'Export failed' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    })
+    if (err instanceof RequestRefused) return refusalResponse(err)
+    logFailure('Export failed', err)
+    return Response.json({ error: 'The image could not be made. Try again.' }, { status: 500 })
   }
 }
