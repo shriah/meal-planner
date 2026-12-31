@@ -9,7 +9,7 @@ import { is } from '@/planner'
 import { singleParts, type RuleRecord } from '@/rules'
 
 // The real store: locking a dish here is what the board stores.
-vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getActivePlan: vi.fn(), getWeekPlan: vi.fn() }))
+vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getWeekPlan: vi.fn() }))
 
 const PARTS = [
   { id: 1, name: 'Base' }, { id: 2, name: 'Curry' }, { id: 3, name: 'Subzi' }, { id: 4, name: 'Extras' }, { id: 5, name: 'Dessert' },

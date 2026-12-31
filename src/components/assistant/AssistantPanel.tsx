@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import { runAssistant } from '@/assistant/agent'
 import { makeCompare } from '@/assistant/compare'
 import { streamGemini, type GeminiCall, type GeminiContent } from '@/assistant/gemini'
-import { clearApiKey, getApiKey, setApiKey } from '@/assistant/key-store'
+import { getApiKey, setApiKey } from '@/assistant/key-store'
 import { MAX_INPUT_CHARS, clampMessage, createRateLimiter } from '@/assistant/limits'
 import type { AssistantData } from '@/assistant/retrieve'
+import { removeKey } from '@/assistant/setting'
 import type { AssistantEffect } from '@/assistant/types'
 import { loadPlanningInput } from '@/services/planning'
 import { mealChoices, pinsFromLocks } from '@/services/pins'
@@ -122,7 +123,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
         }}
         onRemove={() => {
           abort.current?.abort()
-          clearApiKey()
+          removeKey()
           setKey(null)
           setEditingKey(false)
           setRunning(false)

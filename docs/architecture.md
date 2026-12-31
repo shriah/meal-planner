@@ -25,7 +25,6 @@ flowchart TD
         Comps[("components")]
         Cats[("categories")]
         RulesT[("rules: { name, enabled, spec }")]
-        Active[("active_plan")]
         Saved[("saved_plans")]
         Notices[("notices")]
     end
@@ -61,11 +60,29 @@ flowchart TD
     Worker -->|compileRules| RulesMod
     Worker -->|planWeek| Planner
     Worker -->|plan + problems + skipped rules| Gen
-    Gen -->|save| Active
+    Gen -->|save| Saved
     Nav --> Saved
     Exp --> API
     RulesT -.->|v14 upgrade converts old rules, lists dropped ones| Notices
 ```
+
+## Server routes, errors and headers
+
+- **`src/server/request-guard.ts`** is what every public POST route goes through: JSON only, a body limit counted as it is read, a
+  Zod schema, and a rate limit per client and per server instance. The limit is in memory: a restart forgets it and each
+  instance counts on its own, so it stops accidents and simple abuse only. It trusts the last `x-forwarded-for` address,
+  which is right behind exactly one proxy.
+- **Image export.** `src/services/export-schema.ts` is shared by the plan store and the route. Satori measures the height.
+- **`DatabaseGate`** (`src/components`, over `src/db/open.ts`) opens and seeds the database before anything reads it, and names the
+  problem when it cannot: storage unavailable or full, an older tab blocking an upgrade, or a newer version in another tab
+  (this tab then closes its connection, so old code never writes to a newer database). Pages listed in
+  `PAGES_WITHOUT_DATABASE` show without it.
+- **Error reports.** `error.tsx`, `global-error.tsx`, the gate and `src/instrumentation-client.ts` call `reportError`, which posts to
+  `/api/client-errors`; that writes one line to the server log. A report (`src/lib/error-report.ts`) has the kind of error and
+  positions in our script files, never the message or the page address, since those can hold personal data.
+- **Security headers** are in `next.config.ts`. A new outside address called from the browser must be added to `connect-src`.
+  `runPlanning` falls back to the main thread when the worker is blocked, so check that the worker itself still runs after a policy change.
+- **`/privacy`** says what is stored and what leaves the browser. Change it with any feature that stores or sends something new.
 
 ## Rules model (`src/rules`)
 
@@ -362,6 +379,23 @@ built-in's label) and a `message` that adds where; links of the form `/rules#rul
 setting goes to the dish that owns it. A rule being edited is checked against the
 library automatically once editing pauses.
 
+### Guided setup
+
+`/setup` turns a few answers into ordinary stored rules (plan: `docs/superpowers/plans/2026-12-31-mvp-setup.md`).
+
+- **Questions are data** (`src/setup/questions.ts`). A question's choices come from the library and the earlier answers; one with no choices is not
+  asked, so a deleted part, category or tag takes its question with it. An answer is a list of choice ids. The first part and the varied parts after it are the meal
+  and its sides; diet, fish and region tags are found by the group's `legacy` marker and value id (`convertedTag` in `src/db/parts.ts`).
+- **Answers to rules** (`src/setup/rules.ts`): one maker per kind of answer, each result validated by `validateDraft`. A region is a preferred weekly count
+  (`REGION_SHARE`), not a `prefer` rule, which would leave no other region.
+- **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name
+  or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
+  key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the
+  starting answer.
+- **State** is on the `app_state` row: `setup` (`pending` is written only by the seed) and `setup_answers`, the starting point of the next run. `SetupGate` sends `/` to `/setup` while
+  pending. The review plans a trial week (`trySetup`) and names what it could not keep.
+- **Checked by** `src/setup/households.test.ts`: real households over the seeded library on eight seeds, read from the dishes rather than the rules.
+
 ### Rule cleanup on delete
 
 Deleting a part, dish, category, tag group or tag value rewrites or removes the stored rules that name it, in the delete's own
@@ -510,6 +544,22 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   (`slotConflicts`) places a candidate base with its unit before counting problems. `explain_plan_slot` reports paired sides, naming the bringing rule in `pairedWith.how` ("Idiyappam comes with Kerala Stew (Veg)",
   "Sambar is served with Pongal"), and never gives a missing pairing as the reason a base is left out; the prompt tells the assistant to give only reasons a tool returned.
 
+## Shopping list
+
+`/shopping` lists what the week shown on the plan board needs (the store's `currentWeekStart`), read from
+`saved_plans`. The list is never stored: `buildShoppingList`
+(`src/services/shopping-list.ts`, pure) works it out from the plan, the dishes' `ingredients` and two tables added in Dexie v31.
+
+- `ingredients` (`key`, `name`, `group`): the shop group of an ingredient. Groups are the fixed list `SHOP_GROUPS`; an ingredient
+  without a row is under Other, and `staples` ("Usually at home") is shown apart, collapsed. Moving a line writes its row.
+- `shopping_lists` (by `week_start`): the keys ticked and the lines the person added. A tick belongs to the ingredient, so it
+  survives planning the week again.
+
+Names compare by `ingredientKey` (`src/lib/ingredients.ts`: case and spaces ignored). A skipped meal is ignored, and a dish in a
+slot's `leftovers` is not counted for that meal. A planned dish without ingredients is named, with a link to its form. The
+starting ingredients are data in `src/db/starter-ingredients.ts`, given by the seed and by the v31 upgrade through
+`withStarterIngredients`: only to a dish that has none and still has a starter dish's name.
+
 ## Snapshot, backup and restore (`src/services/snapshot.ts`)
 
 Everything stored can be taken as one **snapshot**, a plain JSON value that knows nothing of files or the interface:
@@ -556,12 +606,13 @@ expectations checked over 8 planned weeks (seeds 1–8). Groups: Pairings, Days 
 
 ## Rules assistant (`src/assistant`)
 
-An optional chat panel on the Rules page ("Ask assistant"). It answers questions about rules and the
+An optional chat panel opened from the nav ("Ask assistant"), off until it is switched on in `/settings`. It answers questions about rules and the
 current plan, and drafts rules and dishes from plain words. It runs entirely in the browser and calls
 Gemini directly with the user's own key; there is no server route.
 
 - `limits.ts`: caps (input length, tool calls, output tokens, history turns, list size) and a client-side rate limiter.
 - `key-store.ts`: the Gemini key in `localStorage`, tolerant of blocked storage.
+- `setting.ts`: whether the assistant is on, in `localStorage`. With no choice stored it is on only when a key is stored.
 - `gemini.ts`: streaming `fetch` client (no SDK), the key sent in a header, and the `GEMINI_MODEL` constant.
 - `retrieve.ts`: step 1, a local no-LLM slice of the library and rules relevant to the message.
 - `prompt.ts`: constant system prompt, the `<data>` wrapper for untrusted text, and a cheap off-topic shortcut.

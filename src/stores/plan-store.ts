@@ -5,12 +5,12 @@ import { getISOWeekStart, addWeeks, formatWeekLabel } from '@/services/week-util
 import { generatePlan, loadPlanningInput } from '@/services/planning'
 import { explainPlan, pairedSides, type PlanningOutcome, type PlanProblem, type PairedSide } from '@/services/plan-generation'
 import { mealChoices, mealPins, mealsAsPlanned, pinsForMeal, pinsFromLocks, settleMeal, type MealPick } from '@/services/pins'
-import { getActivePlan, getWeekPlan, saveWeekPlan } from '@/services/plan-db'
+import { getWeekPlan, saveWeekPlan } from '@/services/plan-db'
 import { getParts } from '@/services/parts-db'
 import { mealDishIds } from '@/services/meal-order'
 import { singleParts, type RuleIssue } from '@/rules'
 import type { WeekPartPins } from '@/planner'
-import type { ExportPlanPayload } from '@/services/export-template'
+import { mealText, type ExportPlanPayload } from '@/services/export-schema'
 
 interface PlanStore {
   plan: WeeklyPlan | null
@@ -69,9 +69,10 @@ function keptLocks(pins: WeekPartPins): DishLocks {
 }
 
 export const usePlanStore = create<PlanStore>((set, get) => {
-  function applyOutcome(outcome: PlanningOutcome, weekStart: string, locks: DishLocks, droppedLocks: number) {
+  /** Shows a generated week and saves it; a caller that leaves the page waits for the save. */
+  async function applyOutcome(outcome: PlanningOutcome, weekStart: string, locks: DishLocks, droppedLocks: number): Promise<void> {
     set({ plan: outcome.plan, locks, droppedLocks, problems: outcome.problems, ruleIssues: outcome.ruleIssues, paired: outcome.paired, stoppedEarly: outcome.stoppedEarly, isGenerating: false })
-    saveWeekPlan(weekStart, outcome.plan, locks)
+    await saveWeekPlan(weekStart, outcome.plan, locks)
   }
 
   function saveLocks(locks: DishLocks) {
@@ -174,9 +175,9 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     exportError: null,
 
     initFromDB: async () => {
-      const record = await getActivePlan()
       const currentWeekStart = getISOWeekStart(new Date())
-      const plan = record?.plan ?? null
+      const record = await getWeekPlan(currentWeekStart)
+      const plan = record?.slots ?? null
       const locks = record?.locks ?? {}
       set({
         plan,
@@ -279,7 +280,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
         const outcome = await generatePlan({ pins, meals: mealChoices(plan) })
         // A lock changed meanwhile stays as the user left it.
         const now = get().locks
-        applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
+        await applyOutcome(outcome, currentWeekStart, now === locks ? keptLocks(pins) : now, dropped)
       } catch {
         set({ isGenerating: false })
       }
@@ -290,7 +291,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
       set({ isGenerating: true, problemsDismissed: false })
       try {
         const outcome = await generatePlan()
-        applyOutcome(outcome, currentWeekStart, {}, 0)
+        await applyOutcome(outcome, currentWeekStart, {}, 0)
       } catch {
         set({ isGenerating: false })
       }
@@ -308,11 +309,9 @@ export const usePlanStore = create<PlanStore>((set, get) => {
     navigateToWeek: async (weekStart: string) => {
       const thisWeek = getISOWeekStart(new Date())
       const isReadOnly = weekStart < thisWeek
-      // The current week loads from active_plan for fast hydration (D-09); past and future weeks from saved_plans.
-      const record = weekStart === thisWeek ? await getActivePlan() : undefined
-      const saved = weekStart === thisWeek ? undefined : await getWeekPlan(weekStart)
-      const plan = record?.plan ?? saved?.slots ?? null
-      const locks = record?.locks ?? saved?.locks ?? {}
+      const saved = await getWeekPlan(weekStart)
+      const plan = saved?.slots ?? null
+      const locks = saved?.locks ?? {}
       set({
         plan,
         locks,
@@ -341,7 +340,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
           return {
             day: s.day,
             meal_slot: s.meal_slot,
-            text: s.skipped ? 'Skipped' : names.length > 0 ? names.join(', ') : '—',
+            text: s.skipped ? 'Skipped' : mealText(names),
           }
         })
 
@@ -352,7 +351,12 @@ export const usePlanStore = create<PlanStore>((set, get) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })
-        if (!response.ok) throw new Error('Export failed')
+        if (!response.ok) {
+          // The server says why in words made for the person ("Too many requests. ...").
+          const { error } = (await response.json()) as { error: string }
+          set({ isExporting: false, exportError: error })
+          return
+        }
         const blob = await response.blob()
 
         const weekSlug = currentWeekStart
@@ -372,8 +376,10 @@ export const usePlanStore = create<PlanStore>((set, get) => {
           URL.revokeObjectURL(url)
         }
         set({ isExporting: false })
-      } catch {
-        set({ isExporting: false, exportError: 'Export failed. Try again.' })
+      } catch (e) {
+        // Closing the phone's share sheet is a choice, not a failure.
+        const closed = e instanceof Error && e.name === 'AbortError'
+        set({ isExporting: false, exportError: closed ? null : 'Export failed. Try again.' })
       }
     },
   }

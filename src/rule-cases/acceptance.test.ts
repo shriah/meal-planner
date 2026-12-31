@@ -7,6 +7,8 @@ import { STRENGTH_COST } from '@/rules';
 import { addRule, saveComponent } from '@/services/food-db';
 import * as planning from '@/services/planning';
 import { generatePlan } from '@/services/planning';
+import { getWeekPlan } from '@/services/plan-db';
+import { getISOWeekStart } from '@/services/week-utils';
 import { getParts, getTagGroups } from '@/services/parts-db';
 import { addPart, deletePart } from '@/services/parts-edit';
 import { addTagGroup, addTagValue, deleteTagGroup } from '@/services/tag-groups-db';
@@ -104,6 +106,6 @@ describe('Stage 5 acceptance: a Main, Side and Dessert library', () => {
     // The lock survived the swap, and the stored plan holds both.
     expect(slotOf(after.plan!.slots, 'monday-dinner').parts[MAIN]).toEqual([lockedMain]);
     expect(after.locks).toEqual({ 'monday-dinner': [lockedMain] });
-    await vi.waitFor(async () => expect((await db.active_plan.get('current'))?.locks).toEqual({ 'monday-dinner': [lockedMain] }));
+    await vi.waitFor(async () => expect((await getWeekPlan(getISOWeekStart(new Date())))?.locks).toEqual({ 'monday-dinner': [lockedMain] }));
   });
 });

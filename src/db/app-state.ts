@@ -6,6 +6,8 @@ export interface AppStateRecord {
   initialised: boolean;
   /** Guided setup: `pending` on a library just created; absent on one that existed before setup did. */
   setup?: 'pending' | 'done' | 'skipped';
+  /** The answers last saved by guided setup: choice ids by question id. */
+  setup_answers?: Record<string, string[]>;
 }
 
 /**

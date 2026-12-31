@@ -4,7 +4,7 @@ import { ensurePartsAndTagGroups } from '@/db/parts-store';
 import { capRules, linkRule as buildLink } from '@/rules';
 import { legacyPartIds as legacyPartIds, type LegacyParts } from '@/db/parts';
 import { usePlanStore } from './plan-store';
-import { saveActivePlan, saveWeekPlan } from '@/services/plan-db';
+import { getWeekPlan, saveWeekPlan } from '@/services/plan-db';
 import { upgradeSlot, type LegacyPlanSlot, type LegacyWeeklyPlan } from '@/db/plan-upgrade';
 import { getISOWeekStart, addWeeks } from '@/services/week-utils';
 import type { PlanSlot, WeeklyPlan } from '@/types/plan';
@@ -70,7 +70,6 @@ const makePlan = (): WeeklyPlan => toPartPlan(legacyPlan(), P);
 
 beforeEach(async () => {
   await db.transaction('rw', db.parts, db.tag_groups, db.components, db.app_state, () => ensurePartsAndTagGroups()); // the app creates them at start
-  await db.active_plan.clear();
   await db.saved_plans.clear();
   P = legacyPartIds(await db.parts.toArray());
   // Reset store to initial state
@@ -110,7 +109,7 @@ describe('plan-store', () => {
     usePlanStore.getState().setLock('monday-lunch', 6, true);
 
     expect(usePlanStore.getState().locks).toEqual({ 'monday-lunch': [6] });
-    await vi.waitFor(async () => expect((await db.active_plan.get('current'))?.locks).toEqual({ 'monday-lunch': [6] }));
+    await vi.waitFor(async () => expect((await getWeekPlan(getISOWeekStart(new Date())))?.locks).toEqual({ 'monday-lunch': [6] }));
   });
 
   it('setLock unlocks one dish and keeps the others of the meal locked', () => {
@@ -133,11 +132,28 @@ describe('plan-store', () => {
     expect(usePlanStore.getState().locks).toEqual({ 'tuesday-lunch': [1] });
   });
 
-  it('initFromDB loads plan and locks from Dexie active_plan table', async () => {
+  it('on Monday opens the plan made for the new week, not last week\'s', async () => {
+    const mark = (id: number): WeeklyPlan => ({ slots: makePlan().slots.map(s => ({ ...s, parts: { [P.base]: [id] } })) });
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 7) });
+    try {
+      await saveWeekPlan('2026-01-05', mark(1), {});
+      await saveWeekPlan('2026-01-12', mark(2), {});
+      vi.setSystemTime(new Date(2026, 0, 12));
+      await usePlanStore.getState().initFromDB();
+      expect(usePlanStore.getState().plan).toEqual(mark(2));
+      vi.setSystemTime(new Date(2026, 0, 19));
+      await usePlanStore.getState().navigateToWeek('2026-01-19');
+      expect(usePlanStore.getState().plan).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('initFromDB loads plan and locks saved for this week', async () => {
     const plan = makePlan();
     const locks = { 'monday-breakfast': [1] };
     await storeRice();
-    await saveActivePlan({ plan, locks });
+    await saveWeekPlan(getISOWeekStart(new Date()), plan, locks);
 
     await usePlanStore.getState().initFromDB();
 
@@ -169,13 +185,13 @@ describe('plan-store', () => {
 
     it('are counted once on load and let go, without saving', async () => {
       const locks = await storeTwoBaseLocks();
-      await saveActivePlan({ plan: makePlan(), locks });
+      await saveWeekPlan(getISOWeekStart(new Date()), makePlan(), locks);
 
       await usePlanStore.getState().initFromDB();
 
       expect(usePlanStore.getState().droppedLocks).toBe(2);
       expect(usePlanStore.getState().locks).toEqual({ 'monday-breakfast': [1] });
-      expect((await db.active_plan.get('current'))?.locks).toEqual(locks);
+      expect((await getWeekPlan(getISOWeekStart(new Date())))?.locks).toEqual(locks);
 
       usePlanStore.getState().dismissDroppedLocks();
       expect(usePlanStore.getState().droppedLocks).toBe(0);
@@ -186,12 +202,12 @@ describe('plan-store', () => {
     });
 
     it('once dismissed, are not counted again when the plan is loaded again', async () => {
-      await saveActivePlan({ plan: makePlan(), locks: await storeTwoBaseLocks() });
+      await saveWeekPlan(getISOWeekStart(new Date()), makePlan(), await storeTwoBaseLocks());
       await usePlanStore.getState().initFromDB();
       expect(usePlanStore.getState().droppedLocks).toBe(2);
 
       usePlanStore.getState().dismissDroppedLocks();
-      await vi.waitFor(async () => expect((await db.active_plan.get('current'))?.locks).toEqual({ 'monday-breakfast': [1] }));
+      await vi.waitFor(async () => expect((await getWeekPlan(getISOWeekStart(new Date())))?.locks).toEqual({ 'monday-breakfast': [1] }));
 
       await usePlanStore.getState().initFromDB();
       expect(usePlanStore.getState().droppedLocks).toBe(0);
@@ -471,8 +487,8 @@ describe('plan-store', () => {
     await new Promise(resolve => setTimeout(resolve, 50));
 
     const curry = legacyPartIds(await db.parts.toArray()).curry;
-    const record = await db.active_plan.get('current');
-    expect(record?.plan.slots.find(
+    const record = await getWeekPlan(getISOWeekStart(new Date()));
+    expect(record?.slots.slots.find(
       slot => slot.day === 'monday' && slot.meal_slot === 'lunch',
     )?.parts[curry]).toEqual([999]);
   });
@@ -564,13 +580,13 @@ describe('week navigation', () => {
     expect(state.isReadOnly).toBe(true);
   });
 
-  it('navigateToWeek to current week sets isReadOnly false and loads from active_plan', async () => {
+  it('navigateToWeek to current week sets isReadOnly false and loads its saved plan', async () => {
     const thisWeek = getISOWeekStart(new Date());
     const pastWeek = addWeeks(thisWeek, -1);
     const plan = makePlan();
     const locks = { 'monday-breakfast': [1] };
     await storeRice();
-    await saveActivePlan({ plan, locks });
+    await saveWeekPlan(getISOWeekStart(new Date()), plan, locks);
 
     // Navigate away first
     await usePlanStore.getState().navigateToWeek(pastWeek);
@@ -605,14 +621,14 @@ describe('week navigation', () => {
 
     it('are worked out when the app loads the current plan', async () => {
       const { plan, expected } = await storedPairing();
-      await saveActivePlan({ plan, locks: {} });
+      await saveWeekPlan(getISOWeekStart(new Date()), plan, {});
       await usePlanStore.getState().initFromDB();
       expect(usePlanStore.getState().paired).toEqual(expected);
     });
 
     it('are worked out when navigating to the current week', async () => {
       const { plan, expected } = await storedPairing();
-      await saveActivePlan({ plan, locks: {} });
+      await saveWeekPlan(getISOWeekStart(new Date()), plan, {});
       await usePlanStore.getState().navigateToWeek(getISOWeekStart(new Date()));
       expect(usePlanStore.getState().paired).toEqual(expected);
     });
@@ -627,7 +643,7 @@ describe('week navigation', () => {
 
     it('are not applied once another plan has been loaded meanwhile', async () => {
       const { plan } = await storedPairing();
-      await saveActivePlan({ plan, locks: {} });
+      await saveWeekPlan(getISOWeekStart(new Date()), plan, {});
       const input = await planningService.loadPlanningInput();
       let release!: () => void;
       vi.spyOn(planningService, 'loadPlanningInput').mockImplementation(() => new Promise((resolve) => { release = () => resolve(input); }));
@@ -719,6 +735,21 @@ describe('exportPlan', () => {
     expect(body.slots[0].text).toBe('Rice, Kheer, Dal, Papad, Old dish');
     expect(body.slots[1].text).toBe('Rice');
   });
+
+  it.each([
+    ['shows the server\'s own words when it refuses', async () => Response.json({ error: 'Too many requests.' }, { status: 429 }), 'Too many requests.'],
+    ['says so when the answer is not ours', async () => new Response('<html>', { status: 502 }), 'Export failed. Try again.'],
+    ['is not a failure when the share sheet is closed', async () => { throw new DOMException('closed', 'AbortError'); }, null],
+  ])('%s', async (_, answer, message) => {
+    usePlanStore.setState({ plan: makePlan() });
+    vi.stubGlobal('fetch', vi.fn(answer));
+    try {
+      await usePlanStore.getState().exportPlan({ 1: 'Rice' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(usePlanStore.getState()).toMatchObject({ isExporting: false, exportError: message });
+  });
 });
 
 describe('skipping a meal', () => {
@@ -742,7 +773,7 @@ describe('skipping a meal', () => {
     others('monday-lunch').forEach((s, i) => expect(s).toBe(before[i]));
     expect(usePlanStore.getState().locks).toEqual({ 'monday-dinner': [1] });
     expect(usePlanStore.getState().problems.filter((p) => p.level === 'hard')).toEqual([]);
-    await vi.waitFor(async () => expect((await db.active_plan.get('current'))?.plan.slots[1].skipped).toBe(true));
+    await vi.waitFor(async () => expect((await db.saved_plans.toArray())[0]?.slots.slots[1].skipped).toBe(true));
   });
 
   it('says so when the rest of the week now misses what a rule asks for', async () => {

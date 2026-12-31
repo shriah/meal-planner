@@ -1,4 +1,5 @@
 /** @jsxImportSource satori/jsx */
+import type { ExportPlanPayload } from '@/services/export-schema'
 import type { DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
 
@@ -22,44 +23,7 @@ const DAY_LABELS: Record<DayOfWeek, string> = {
 
 const ALL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner']
 
-interface SerializedSlot {
-  day: DayOfWeek
-  meal_slot: MealSlot
-  text: string   // Pre-resolved: "Idli, Sambar" or "—"
-}
-
-export interface ExportPlanPayload {
-  slots: SerializedSlot[]
-  weekLabel: string   // "Week of Mar 17–23, 2026"
-}
-
 const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
-
-// Satori requires an explicit height — estimate from content
-const PADDING = 24
-const CONTENT_WIDTH = 390 - PADDING * 2  // 342px
-const CHARS_PER_LINE = Math.floor(CONTENT_WIDTH / 7.5) // ~45 chars at 13px Inter
-const TEXT_LINE_HEIGHT = 18
-
-export function estimateHeight(payload: ExportPlanPayload): number {
-  const HEADER = 80          // title + subtitle + border + margin
-  const DAY_LABEL = 30       // day heading + margin
-  const SLOT_CHROME = 38     // pill padding (12) + label row (16) + label margin (2) + pill margin (4) + gap (4)
-
-  let height = HEADER + PADDING // header + bottom padding
-
-  for (const day of DAYS) {
-    height += DAY_LABEL
-    for (const slot of ALL_SLOTS) {
-      const found = payload.slots.find(s => s.day === day && s.meal_slot === slot)
-      const text = found?.text ?? '—'
-      const lines = Math.max(1, Math.ceil(text.length / CHARS_PER_LINE))
-      height += SLOT_CHROME + lines * TEXT_LINE_HEIGHT
-    }
-  }
-
-  return height + 40 // safety buffer
-}
 
 // The repeated blocks are components because Satori's types take a `key` on a component but not on a plain tag.
 function SlotPill({ slot, text }: { slot: MealSlot; text: string }) {
@@ -78,14 +42,14 @@ function SlotPill({ slot, text }: { slot: MealSlot; text: string }) {
       <div style={{ fontSize: 11, fontWeight: 600, color: colors.text, marginBottom: 2 }}>
         {SLOT_LABELS[slot].toUpperCase()}
       </div>
-      <div style={{ fontSize: 13, color: colors.text }}>
+      <div style={{ fontSize: 13, color: colors.text, wordBreak: 'break-word' }}>
         {text}
       </div>
     </div>
   )
 }
 
-function DayBlock({ day, slots }: { day: DayOfWeek; slots: SerializedSlot[] }) {
+function DayBlock({ day, slots }: { day: DayOfWeek; slots: ExportPlanPayload['slots'] }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
       <div style={{ fontSize: 16, fontWeight: 600, color: '#1a1a0a', marginBottom: 4 }}>

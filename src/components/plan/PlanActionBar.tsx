@@ -48,7 +48,7 @@ export function PlanActionBar() {
         )}
       </div>
       {exportError && (
-        <p className="text-sm text-destructive mt-1">Export failed. Try again.</p>
+        <p className="text-sm text-destructive mt-1">{exportError}</p>
       )}
     </>
   )

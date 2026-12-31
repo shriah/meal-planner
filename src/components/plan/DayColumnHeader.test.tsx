@@ -5,7 +5,7 @@ import { DayColumnHeader } from './DayColumnHeader'
 import { usePlanStore } from '@/stores/plan-store'
 import type { WeeklyPlan } from '@/types/plan'
 
-vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getActivePlan: vi.fn(), getWeekPlan: vi.fn() }))
+vi.mock('@/services/plan-db', () => ({ saveWeekPlan: vi.fn(), getWeekPlan: vi.fn() }))
 
 // Monday: lunch holds Rice, Dal and two extras; dinner holds Rice, and a dish of a part deleted since (77).
 const plan: WeeklyPlan = {

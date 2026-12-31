@@ -1,7 +1,7 @@
 import { db } from '@/db/client';
 import type { RuleRecord } from '@/db/client';
 import { cleanRules, previewCleanup, type CleanupDecision, type CleanupResult } from '@/services/rule-cleanup';
-import { defaultRules, linkRule, ownedRuleNameOf, PLAIN_OWNED_SLOTS, ownedSlot, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
+import { defaultRules, linkRule, sameSpec, ownedRuleNameOf, PLAIN_OWNED_SLOTS, ownedSlot, type LinkChange, type OwnedRule, type OwnedRuleChanges, type OwnedTemplate } from '@/rules';
 import type { PartRecord } from '@/types/part';
 import { capRules } from '@/rules/defaults';
 import type { ComponentRecord } from '@/types/component';
@@ -128,8 +128,17 @@ export async function addRule(rule: Omit<RuleRecord, 'id'>): Promise<number> {
   return db.rules.add(rule as RuleRecord) as Promise<number>;
 }
 
+/**
+ * A change a person made. A rule guided setup made is marked edited when its name or meaning really changed, so
+ * setup never replaces it; a save that changed nothing does not mark it.
+ */
 export async function updateRule(id: number, changes: Partial<RuleRecord>): Promise<void> {
-  await db.rules.update(id, changes);
+  await db.transaction('rw', db.rules, async () => {
+    const stored = await db.rules.get(id);
+    const edited = stored?.setup_key !== undefined
+      && ((changes.name !== undefined && changes.name !== stored.name) || (changes.spec !== undefined && !sameSpec(changes.spec, stored.spec)));
+    await db.rules.update(id, { ...changes, ...(edited && { setup_edited: true }) });
+  });
 }
 
 export async function deleteRule(id: number): Promise<void> {

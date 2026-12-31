@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ALL_DAYS } from '@/types/plan';
 import { FREQUENCIES } from '@/types/component';
+import { SHOP_GROUPS } from '@/types/ingredient';
 
 // What a stored row must hold for the app to run, checked when rows come from outside (a restored snapshot). The rows are
 // today's, after the upgrades. Unknown fields are allowed and kept, so an added optional field needs nothing here; change a
@@ -49,4 +50,6 @@ export const ROW_SCHEMAS: Partial<Record<string, z.ZodType>> = {
     dismissed: z.boolean(),
   }),
   app_state: z.looseObject({ id: z.literal('app'), initialised: z.boolean(), setup: z.enum(['pending', 'done', 'skipped']).optional() }),
+  ingredients: z.looseObject({ key: z.string(), name: z.string(), group: z.enum(SHOP_GROUPS.map((g) => g.id)) }),
+  shopping_lists: z.looseObject({ week_start: z.iso.date(), ticked: z.array(z.string()), own: z.array(z.string()) }),
 };
