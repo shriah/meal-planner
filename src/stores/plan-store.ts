@@ -10,7 +10,7 @@ import { getParts } from '@/services/parts-db'
 import { mealDishIds } from '@/services/meal-order'
 import { singleParts, type RuleIssue } from '@/rules'
 import type { WeekPartPins } from '@/planner'
-import type { ExportPlanPayload } from '@/services/export-template'
+import { mealText, type ExportPlanPayload } from '@/services/export-schema'
 
 interface PlanStore {
   plan: WeeklyPlan | null
@@ -293,7 +293,7 @@ export const usePlanStore = create<PlanStore>((set, get) => {
           return {
             day: s.day,
             meal_slot: s.meal_slot,
-            text: names.length > 0 ? names.join(', ') : '—',
+            text: mealText(names),
           }
         })
 
@@ -304,7 +304,12 @@ export const usePlanStore = create<PlanStore>((set, get) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
         })
-        if (!response.ok) throw new Error('Export failed')
+        if (!response.ok) {
+          // The server says why in words made for the person ("Too many requests. ...").
+          const { error } = (await response.json()) as { error: string }
+          set({ isExporting: false, exportError: error })
+          return
+        }
         const blob = await response.blob()
 
         const weekSlug = currentWeekStart
@@ -324,8 +329,10 @@ export const usePlanStore = create<PlanStore>((set, get) => {
           URL.revokeObjectURL(url)
         }
         set({ isExporting: false })
-      } catch {
-        set({ isExporting: false, exportError: 'Export failed. Try again.' })
+      } catch (e) {
+        // Closing the phone's share sheet is a choice, not a failure.
+        const closed = e instanceof Error && e.name === 'AbortError'
+        set({ isExporting: false, exportError: closed ? null : 'Export failed. Try again.' })
       }
     },
   }

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ASSISTANT_DATA_NOTICE } from './data-notice'
 
 /** Paste, change or remove the user's Gemini key, with a plain notice of where it lives and what is sent. */
 export function KeyPrompt({ hasKey, onSave, onRemove, onCancel }: {
@@ -24,8 +25,7 @@ export function KeyPrompt({ hasKey, onSave, onRemove, onCancel }: {
     >
       <h3 className="text-sm font-semibold">{hasKey ? 'Change your Gemini key' : 'Add your Gemini key'}</h3>
       <p className="text-sm text-muted-foreground">
-        Your key is kept in this browser in plain text. The relevant parts of your library (dishes, rules and the
-        plan) are sent to Google with each question.
+        Your key is kept in this browser in plain text. {ASSISTANT_DATA_NOTICE}
       </p>
       <div className="space-y-1">
         <Label htmlFor="gemini-key">Gemini API key</Label>

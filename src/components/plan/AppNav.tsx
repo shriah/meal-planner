@@ -1,10 +1,13 @@
 'use client'
 
 import Link from 'next/link'
+import { useAssistantOn } from '@/assistant/setting'
 import { AssistantButton } from '@/components/assistant/AssistantButton'
 import { SettingsLink } from '@/components/settings/SettingsLink'
 
 export function AppNav() {
+  const assistantOn = useAssistantOn()
+
   return (
     <nav className="flex items-center justify-between px-4 py-3 border-b sm:px-8">
       <Link href="/" className="text-lg font-semibold font-heading">
@@ -17,7 +20,7 @@ export function AppNav() {
         <Link href="/rules" className="text-sm text-muted-foreground hover:text-foreground">
           Rules
         </Link>
-        <AssistantButton />
+        {assistantOn && <AssistantButton />}
         <SettingsLink />
       </div>
     </nav>
