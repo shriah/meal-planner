@@ -303,6 +303,15 @@ describe('limits', () => {
     expect(JSON.stringify(await serverDb().select().from(emailCount))).not.toContain('example.com')
   })
 
+  it('counts one mailbox however its address is written', async () => {
+    const name = `dotted${++addresses}`
+    const spellings = [name, `d.${name.slice(1)}`, `${name}+food`, `${name.toUpperCase()}`, `do.t.${name.slice(3)}+x`]
+    const statuses = []
+    for (const spelling of spellings) statuses.push((await new TestBrowser().askToSignUp(`${spelling}@example.com`)).status)
+    expect(statuses).toEqual([200, 200, 200, 429, 429])
+    expect(outbox).toHaveLength(3)
+  })
+
   it('counts an hour again when it is over', async () => {
     const email = newAddress()
     for (let i = 0; i < 4; i++) await new TestBrowser().askToSignUp(email)
