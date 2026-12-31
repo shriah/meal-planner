@@ -329,14 +329,19 @@ describe('leaving', () => {
     expect(await isAllSaved()).toBe(false)
   })
 
-  it('deleting the account leaves the planner here, ready for a new account', async () => {
+  it('deleting the account leaves the planner here, and asks before it goes into the next account', async () => {
     await deleteAccount(PASSWORD)
-    await leaveAccount({ clear: false, accountDeleted: true })
+    await leaveAccount({ clear: false })
     expect(await has('Phone dish')).toBe(true)
     await phone.use()
     await sync()
     expect(kind()).toBe('signed-out')
-    await startAccount(await signUp(email, PASSWORD))
+    await laptop.use()
+    await startAccount(await signUp(`next-${email}`, PASSWORD))
+    expect(choice().account).toBeNull()
+    expect(SYNC_ACCOUNT.read()?.revision).toBe(0)
+    await keepThisBrowser(choice())
+    expect(kind()).toBe('saved')
     expect(await has('Phone dish')).toBe(true)
   })
 })

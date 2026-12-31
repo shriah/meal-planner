@@ -42,7 +42,7 @@ export function connectAccount({ accountId, email }: { accountId: string; email:
   LAST_ACCOUNT.write(null)
 }
 
-/** Stops syncing. `remember` keeps whose planner this is, for when the planner stays and the account still exists. */
+/** Stops syncing. `remember` keeps whose planner this is, for when the planner stays: the next account is asked before it takes it. */
 export function disconnectAccount({ remember }: { remember: boolean }): void {
   const account = SYNC_ACCOUNT.read()
   LAST_ACCOUNT.write(remember && account ? { ...account, email: '' } : null)

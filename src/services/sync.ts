@@ -159,9 +159,9 @@ export async function startAccount(account: { accountId: string; email: string }
 }
 
 /** Stops syncing once the session has ended. `clear` also deletes the planner from this browser. */
-export async function leaveAccount({ clear, accountDeleted = false }: { clear: boolean; accountDeleted?: boolean }): Promise<void> {
+export async function leaveAccount({ clear }: { clear: boolean }): Promise<void> {
   await alone(async () => {
-    disconnectAccount({ remember: !clear && !accountDeleted })
+    disconnectAccount({ remember: !clear })
     show({ kind: 'off' })
     if (clear) await clearPlanner()
   })

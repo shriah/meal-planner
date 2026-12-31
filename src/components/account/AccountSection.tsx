@@ -118,7 +118,7 @@ function DeleteAccount() {
   const { busy, error, run } = useAccountAction()
   const submit = () => run(async () => {
     await deleteAccount(password)
-    await leaveAccount({ clear: false, accountDeleted: true })
+    await leaveAccount({ clear: false })
   })
   return (
     <form aria-label="Delete account" className="max-w-sm space-y-4" onSubmit={(e) => { e.preventDefault(); void submit() }}>
