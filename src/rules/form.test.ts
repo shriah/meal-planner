@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { all, is, oneOf, TRUE } from '@/planner';
 import { TEST_RULE_PARTS } from './test-parts';
 import { categoryChoices, newSpec, type FormContext, previewMatches, TEMPLATE_FORMS, validateDraft, type StoredDish } from './form';
-import { RuleSpecSchema, TEMPLATE_IDS } from './templates';
+import { RuleSpecSchema, TEMPLATE_IDS, type RuleSpecInput } from './templates';
 
 describe('rule forms', () => {
   it('has a form for every template whose fields are real params', () => {
@@ -156,4 +156,11 @@ describe('rule forms', () => {
       expect(categoryChoices('uncapped', [], categories, new Set())).toEqual([]);
     });
   });
+});
+
+it('a skipped meal with neither days nor meals chosen says what to choose', () => {
+  for (const params of [{}, { scope: undefined }]) {
+    const r = validateDraft({ name: 'Skip', spec: { template: 'skip_meal', params } as unknown as RuleSpecInput });
+    expect(r).toEqual({ ok: false, errors: { scope: 'choose the days or the meals to skip' } });
+  }
 });

@@ -8,6 +8,7 @@ import { OLD_DISH_KEYS, type BaseType, type OldDish } from './old-dish';
 import type { ConvertedPartKey } from '@/types/part';
 import type { LegacyPreferencesRecord } from '@/types/preferences';
 import type { DishLocks, WeeklyPlan } from '@/types/plan';
+import { getISOWeekStart } from '@/services/week-utils';
 import { upgradeLocks, upgradeSlot, type LegacyWeeklyPlan } from './plan-upgrade';
 import type { PartRecord } from '@/types/part';
 import type { TagGroupRecord } from '@/types/tags';
@@ -52,7 +53,8 @@ export interface SavedPlanRecord {
   created_at: string;
 }
 
-export interface ActivePlanRecord {
+/** The plan of the week it was last saved in, as stored before v32: since then every week is one saved plan. */
+interface ActivePlanRecord {
   id: 'current';
   plan: WeeklyPlan;
   locks: DishLocks;
@@ -104,7 +106,6 @@ const db = new VersionedDexie('FoodPlannerDB') as VersionedDexie & {
   rules: EntityTable<RuleRecord, 'id'>;
   saved_plans: EntityTable<SavedPlanRecord, 'id'>;
   preferences: EntityTable<LegacyPreferencesRecord, 'id'>;
-  active_plan: EntityTable<ActivePlanRecord, 'id'>;
   notices: EntityTable<NoticeRecord, 'id'>;
   parts: EntityTable<PartRecord, 'id'>;
   tag_groups: EntityTable<TagGroupRecord, 'id'>;
@@ -1588,6 +1589,18 @@ db.version(31).stores({
   await tx.table('ingredients').bulkPut(STARTER_INGREDIENTS);
   const dishes = await tx.table('components').toArray() as ComponentRecord[];
   await tx.table('components').bulkPut(dishes.map(withStarterIngredients).filter((dish, i) => dish !== dishes[i]));
+});
+
+// v32 drops `active_plan`, a copy of the running week's plan that nothing reads any more: every week is one saved plan.
+// The copy was always saved with its week, except by the oldest versions, so when the week it was saved in has no saved plan
+// it is moved there first. Every other table is left as it was.
+db.version(32).stores({ active_plan: null }).upgrade(async (tx) => {
+  const active = await tx.table('active_plan').get('current') as ActivePlanRecord | undefined;
+  const saved = new Date(active?.updated_at ?? NaN);
+  if (!active?.plan?.slots?.length || Number.isNaN(saved.getTime())) return;
+  const week_start = getISOWeekStart(saved);
+  if (await tx.table('saved_plans').where('week_start').equals(week_start).count()) return;
+  await tx.table('saved_plans').add({ week_start, slots: active.plan, locks: active.locks ?? {}, created_at: active.updated_at });
 });
 
 export { db };

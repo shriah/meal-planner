@@ -51,6 +51,33 @@ describe('the questions', () => {
     expect(questionIds(lib, answersFor(lib, { diet: ['all'] }))).toEqual(expect.arrayContaining(['veg-days', 'meat-often', 'fish-often']));
   });
 
+  it('asks for the days of a meal not eaten at home only once the meal is chosen, and nothing else about a meal never eaten', () => {
+    expect(questionIds(lib, answersFor(lib, {}))).not.toContain('skip-breakfast');
+    const weekdays = answersFor(lib, { skip: ['breakfast'] });
+    expect(weekdays['skip-breakfast']).toEqual(['monday', 'tuesday', 'wednesday', 'thursday', 'friday']);
+    expect(questionIds(lib, weekdays)).toEqual(expect.arrayContaining(['skip-breakfast', 'main-breakfast', 'with-breakfast']));
+    expect(setupRules(lib, weekdays).find((r) => r.setup_key === 'skip:breakfast')).toMatchObject({
+      name: 'No breakfast on weekdays',
+      spec: { template: 'skip_meal', params: { scope: { meals: ['breakfast'], days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'] } } },
+    });
+
+    const never = answersFor(lib, { skip: ['breakfast'], 'skip-breakfast': ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] });
+    expect(questionIds(lib, never)).not.toContain('main-breakfast');
+    expect(setupRules(lib, never).find((r) => r.setup_key === 'skip:breakfast')).toMatchObject({ name: 'No breakfast', spec: { params: { scope: { meals: ['breakfast'] } } } });
+    // No day chosen: nothing is skipped.
+    expect(setupRules(lib, answersFor(lib, { skip: ['lunch'], 'skip-lunch': [] })).some((r) => r.setup_key.startsWith('skip'))).toBe(false);
+  });
+
+  it('counts only the meals left for how often and for a region', () => {
+    const south = `${lib.tagGroups.find((g) => g.legacy === 'regional')!.id}:1`;
+    const min = (answers: Answers, key: string) => (setupRules(lib, answersFor(lib, answers)).find((r) => r.setup_key === key)?.spec.params as { min?: number } | undefined)?.min;
+    expect(min({ region: [south] }, 'region')).toBe(25); // 42 varied dishes
+    expect(min({ region: [south], skip: ['lunch'], 'skip-lunch': ['saturday', 'sunday'] }, 'region')).toBe(22); // 36
+    // Curry goes with lunch and dinner only: with both skipped on five days, meat has two days left.
+    const out = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'];
+    expect(min({ diet: ['all'], 'meat-often': ['often'], skip: ['lunch', 'dinner'], 'skip-lunch': out, 'skip-dinner': out }, 'meat-often')).toBe(2);
+  });
+
   it('never asks for more fish than meat and fish together, nor more meat than there are days for it', () => {
     const fish = (answers: Answers) => SETUP_STEPS.flatMap((s) => s.questions).find((q) => q.id === 'fish-often')!.choices(lib, answers).map((c) => c.id);
     expect(fish({ diet: ['all'], 'meat-often': ['once'] })).toEqual(['never', 'once', 'any']);

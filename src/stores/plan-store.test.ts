@@ -233,7 +233,7 @@ describe('plan-store', () => {
 
       await usePlanStore.getState().regenerate();
 
-      expect(spy).toHaveBeenCalledWith({ pins: { 'monday-breakfast': { [P.base]: [1] } } });
+      expect(spy).toHaveBeenCalledWith({ meals: {}, pins: { 'monday-breakfast': { [P.base]: [1] } } });
       expect(usePlanStore.getState().droppedLocks).toBe(2);
       expect(usePlanStore.getState().locks).toEqual({ 'monday-breakfast': [1] });
       usePlanStore.getState().dismissDroppedLocks();
@@ -523,6 +523,7 @@ describe('plan-store', () => {
 
     const { base, curry } = legacyPartIds(await db.parts.toArray());
     expect(generateSpy).toHaveBeenCalledWith({
+      meals: {},
       pins: {
         'monday-lunch': {
           [base]: [1],
@@ -555,6 +556,7 @@ describe('plan-store', () => {
 
     const { curry } = legacyPartIds(await db.parts.toArray());
     expect(generateSpy).toHaveBeenCalledWith({
+      meals: {},
       pins: {
         'monday-lunch': {
           [curry]: [999],
@@ -747,5 +749,93 @@ describe('exportPlan', () => {
       vi.unstubAllGlobals();
     }
     expect(usePlanStore.getState()).toMatchObject({ isExporting: false, exportError: message });
+  });
+});
+
+describe('skipping a meal', () => {
+  const at = (key: string) => usePlanStore.getState().plan!.slots.find((s) => `${s.day}-${s.meal_slot}` === key)!;
+  const others = (key: string) => usePlanStore.getState().plan!.slots.filter((s) => `${s.day}-${s.meal_slot}` !== key);
+  const noBreakfast = () => db.rules.add({
+    name: 'No breakfast', enabled: true, created_at: '', spec: { template: 'skip_meal', params: { scope: { meals: ['breakfast'] } } },
+  } as RuleRecord);
+
+  beforeEach(async () => {
+    await db.rules.clear();
+    await db.components.clear();
+    await storeRice();
+  });
+
+  it('empties the meal, lets its locks go, keeps the rest of the week and stores it', async () => {
+    usePlanStore.setState({ plan: makePlan(), locks: { 'monday-lunch': [1], 'monday-dinner': [1] } });
+    const before = others('monday-lunch');
+    await usePlanStore.getState().skipMeal('monday-lunch');
+    expect(at('monday-lunch')).toEqual({ day: 'monday', meal_slot: 'lunch', parts: { [P.base]: [], [P.curry]: [], [P.subzi]: [], [P.extra]: [] }, skipped: true });
+    others('monday-lunch').forEach((s, i) => expect(s).toBe(before[i]));
+    expect(usePlanStore.getState().locks).toEqual({ 'monday-dinner': [1] });
+    expect(usePlanStore.getState().problems.filter((p) => p.level === 'hard')).toEqual([]);
+    await vi.waitFor(async () => expect((await db.saved_plans.toArray())[0]?.slots.slots[1].skipped).toBe(true));
+  });
+
+  it('says so when the rest of the week now misses what a rule asks for', async () => {
+    await db.rules.add({ name: 'Rice at 21 meals', enabled: true, created_at: '', spec: { template: 'limit', params: { match: { field: 'id', op: 'eq', value: 1 }, per: 'week', min: 21 } } } as RuleRecord);
+    usePlanStore.setState({ plan: makePlan() });
+    await usePlanStore.getState().skipMeal('monday-lunch');
+    expect(usePlanStore.getState().problems.filter((p) => p.level === 'hard')).toHaveLength(1);
+  });
+
+  it('is kept by Regenerate, and undone by Plan this meal with the other meals as they are', async () => {
+    usePlanStore.setState({ plan: makePlan() });
+    await usePlanStore.getState().skipMeal('monday-lunch');
+    await usePlanStore.getState().regenerate();
+    expect(at('monday-lunch').skipped).toBe(true);
+    expect(others('monday-lunch').every((s) => !s.skipped && s.parts[P.base].length === 1)).toBe(true);
+
+    const before = others('monday-lunch');
+    await usePlanStore.getState().planMeal('monday-lunch');
+    expect(at('monday-lunch').skipped).toBeUndefined();
+    expect(at('monday-lunch').parts[P.base]).toEqual([1]);
+    others('monday-lunch').forEach((s, i) => expect(s).toBe(before[i]));
+  });
+
+  it('a rule skips its meals on Regenerate; one planned by hand stays planned, and deleting the rule brings the others back', async () => {
+    const id = await noBreakfast();
+    usePlanStore.setState({ plan: makePlan() });
+    await usePlanStore.getState().regenerate();
+    expect(at('monday-breakfast')).toMatchObject({ skipped: true, skippedBy: id });
+    await usePlanStore.getState().planMeal('monday-breakfast');
+    await usePlanStore.getState().regenerate();
+    expect(at('monday-breakfast').parts[P.base]).toEqual([1]);
+    expect(at('tuesday-breakfast').skipped).toBe(true);
+    await db.rules.clear();
+    await usePlanStore.getState().regenerate();
+    expect(usePlanStore.getState().plan!.slots.some((s) => s.skipped || s.unskipped)).toBe(false);
+  });
+
+  it('picking a dish elsewhere leaves a skipped meal alone, and none can be picked into it', async () => {
+    usePlanStore.setState({ plan: makePlan() });
+    await usePlanStore.getState().skipMeal('monday-lunch');
+    usePlanStore.getState().swapDish('monday-lunch', P.base, 1);
+    expect(at('monday-lunch').parts[P.base]).toEqual([]);
+    const picked = at('monday-dinner');
+    usePlanStore.getState().swapDish('monday-dinner', P.base, 1, 1);
+    await vi.waitFor(() => expect(at('monday-dinner')).not.toBe(picked));
+    await vi.waitFor(() => expect(usePlanStore.getState().problems.filter((p) => p.level === 'hard')).toEqual([]));
+    expect(at('monday-lunch').skipped).toBe(true);
+  });
+
+  it('does nothing on a past week', async () => {
+    const plan = makePlan();
+    usePlanStore.setState({ plan, isReadOnly: true });
+    await usePlanStore.getState().skipMeal('monday-lunch');
+    expect(usePlanStore.getState().plan).toBe(plan);
+  });
+
+  it('the exported image says Skipped', async () => {
+    usePlanStore.setState({ plan: makePlan() });
+    await usePlanStore.getState().skipMeal('monday-lunch');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 500 }));
+    await usePlanStore.getState().exportPlan({ 1: 'Rice' });
+    const { slots } = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as { slots: { text: string }[] };
+    expect(slots.slice(0, 3).map((s) => s.text)).toEqual(['Rice', 'Skipped', 'Rice']);
   });
 });

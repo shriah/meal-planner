@@ -2,8 +2,8 @@
 // itself, and lists the ids it references. Adding a rule type means adding a template here.
 import { z } from 'zod';
 import {
-  DAYS, MEALS, MatcherSchema, all, is, isLeaf, not, oneOf,
-  type Bounds, type Constraint, type FieldKey, type GroupBy, type Matcher,
+  DAYS, MEALS, MatcherSchema, TRUE, all, is, isLeaf, not, oneOf,
+  type Bounds, type Constraint, type Day, type FieldKey, type GroupBy, type Matcher,
 } from '@/planner';
 import { describeMatcher, describeScope, describeWhen, partNames, singularNoun, pluralNoun, whenParts, type Names } from './describe';
 import { nearestLevel } from './levels';
@@ -129,6 +129,12 @@ const PreferParams = z
   .object({ match: MatcherSchema, direction: z.enum(['prefer', 'avoid']), weight: z.number().int().min(1).max(10).default(2) })
   .strict();
 
+const CHOOSE_MEALS = 'choose the days or the meals to skip';
+const SkipMealParams = z
+  // No scope would skip the whole week.
+  .object({ scope: z.strictObject(ScopeSchema.shape, { error: CHOOSE_MEALS }).refine((s) => !!(s.days || s.meals), { error: CHOOSE_MEALS }) })
+  .strict();
+
 export const RuleSpecSchema = z.discriminatedUnion('template', [
   z.object({ template: z.literal('exclude'), params: ExcludeParams }).strict(),
   z.object({ template: z.literal('only_allow'), params: OnlyAllowParams }).strict(),
@@ -143,6 +149,7 @@ export const RuleSpecSchema = z.discriminatedUnion('template', [
   z.object({ template: z.literal('avoid_with'), params: AvoidWithParams }).strict(),
   z.object({ template: z.literal('allowed_days'), params: AllowedDaysParams }).strict(),
   z.object({ template: z.literal('prefer'), params: PreferParams }).strict(),
+  z.object({ template: z.literal('skip_meal'), params: SkipMealParams }).strict(),
 ]);
 
 /** A validated rule definition. `RuleSpecInput` is what may be stored or built by a form (defaults optional). */
@@ -241,6 +248,15 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const partList = (parts: readonly number[], names: Names) => {
   const words = partNames(parts, names);
   return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+};
+
+/** "breakfast on weekdays", "lunch and dinner on Friday", "every meal on weekends". */
+const mealsNamed = (scope: Scope | undefined) => {
+  const joined = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+  const inOrder = DAYS.filter((d) => scope?.days?.includes(d));
+  const same = (days: readonly Day[]) => inOrder.join() === days.join();
+  const on = !inOrder.length || inOrder.length === DAYS.length ? '' : ` on ${same(DAYS.slice(0, 5)) ? 'weekdays' : same(DAYS.slice(5)) ? 'weekends' : joined(inOrder.map(sentence))}`;
+  return `${scope?.meals ? joined(MEALS.filter((m) => scope.meals!.includes(m))) : 'every meal'}${on}`;
 };
 
 // ─── Templates ────────────────────────────────────────────────────────────────
@@ -410,6 +426,14 @@ export const TEMPLATES: { [T in TemplateId]: RuleTemplate<ParamsOf<T>> } = {
     describe: (p, n) => `${p.direction === 'prefer' ? 'Prefer' : 'Avoid'} ${describeMatcher(p.match, n)} (${nearestLevel(p.weight).label.toLowerCase()})`,
     references: (p) => refsOf(p.match),
   },
+  skip_meal: {
+    label: 'Skip a meal',
+    summary: 'The chosen meals are not planned, and no other rule counts them.',
+    // Not a limit of no dishes, which every rule asking for one would fight: `skips` takes the meal out of the week.
+    compile: (p) => [{ kind: 'count', select: TRUE, groupBy: 'slot', scope: p.scope, bounds: { hardMax: 0 }, skips: true }],
+    describe: (p) => `Skip ${mealsNamed(p.scope)}`,
+    references: () => refsOf(),
+  },
 };
 
 /** Templates a dish's own links write; not offered on the Rules page or to the assistant. */
@@ -421,7 +445,7 @@ export const HAND_TEMPLATE_IDS = TEMPLATE_IDS.filter((t) => !OWNED_ONLY_TEMPLATE
 
 /** Rule types grouped by what they do, for the type picker. Every type appears exactly once. */
 export const TEMPLATE_GROUPS: { label: string; templates: TemplateId[] }[] = [
-  { label: 'Where and when', templates: ['allowed_meals', 'allowed_days', 'only_allow'] },
+  { label: 'Where and when', templates: ['allowed_meals', 'allowed_days', 'only_allow', 'skip_meal'] },
   { label: 'Keep out', templates: ['exclude', 'skip_when', 'avoid_with'] },
   { label: 'Pair and require', templates: ['require', 'require_with', 'pairs_with'] },
   { label: 'Count and spread', templates: ['limit', 'no_repeat'] },

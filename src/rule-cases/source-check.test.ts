@@ -58,6 +58,7 @@ const ALLOWED: Record<string, string> = {
   'rule-cases/cases/extras.ts': 'cases over stored-rule forms and the starting parts',
   'rule-cases/cases/locks.ts': 'cases over the starting parts',
   'rule-cases/cases/pairings.ts': 'cases over the starting parts',
+  'rule-cases/cases/uncapped.ts': 'cases over the starting parts',
 };
 
 const isTest = (rel: string) => /\.test\.tsx?$/.test(rel) || rel.startsWith('test/');

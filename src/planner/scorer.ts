@@ -148,6 +148,8 @@ export interface CompiledModel {
    * else many.
    */
   readonly single: readonly boolean[];
+  /** The slots of skipped meals: nothing is placed there. */
+  readonly closed: ReadonlySet<number>;
   readonly constraints: readonly Constraint[];
   /** Internal, mutable scoring state. A model must not be scored concurrently. */
   readonly state: ScoringState;
@@ -185,6 +187,11 @@ interface ScoringState {
   condMatchers: Int32Array;
   /** Per matcher, while one slot is scored: how many of its assignments meet it (condition matchers only). */
   condCount: Int32Array;
+  /**
+   * Dishes of one part that each always bring the other (`a * N + b`, both ways): neither is there because the other
+   * asked, so neither makes the other's rules give way. Usually empty.
+   */
+  mutual: ReadonlySet<number>;
   /** Per library index: 1 if a free pick of the dish can be charged a hard limit (`freePickLimited`), 0 if not, -1 not yet known. */
   freeLimited: Int8Array;
 }
@@ -211,10 +218,33 @@ export function cappedPart(c: CountConstraint): number | undefined {
   return undefined;
 }
 
+/** The slots a constraint marked `skips` leaves unplanned, or undefined for any other. */
+export function skippedSlots(c: Constraint): number[] | undefined {
+  if (c.kind !== 'count' || !c.skips) return undefined;
+  const { days, meals } = c.scope ?? {};
+  return Array.from({ length: SLOT_COUNT }, (_, t) => t)
+    .filter((t) => (!days || days.includes(slotDay(t))) && (!meals || meals.includes(slotMeal(t))));
+}
+
+/** The slots of time group `t` of a count: one meal, a day, a meal over the week, some days in a row, or the week. */
+function groupSlots(kind: Time, win: number, t: number): number[] {
+  return Array.from({ length: SLOT_COUNT }, (_, i) => i).filter((i) => {
+    const day = Math.floor(i / MEALS.length);
+    switch (kind) {
+      case 'slot': return i === t;
+      case 'day': return day === t;
+      case 'meal': return i % MEALS.length === t;
+      case 'window': return day >= t && day < t + win;
+      default: return true;
+    }
+  });
+}
+
 /** The parts that hold one dish in a meal: those a constraint caps at one per meal. A pair claims such a part. */
 export const capped = (m: CompiledModel): ReadonlySet<number> => m.state.capped;
 
-export function compileModel(library: readonly ComponentLike[], constraints: readonly Constraint[], parts: readonly PlannerPart[]): CompiledModel {
+/** `closed`: the slots of skipped meals. Nothing is placed there and no count asks for anything only they could give. */
+export function compileModel(library: readonly ComponentLike[], constraints: readonly Constraint[], parts: readonly PlannerPart[], closed: ReadonlySet<number> = new Set()): CompiledModel {
   // Before the pairs, which claim these parts: the caps are usually the last rules.
   const capParts: number[] = [];
   for (const c of constraints) {
@@ -270,11 +300,21 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
       else if (kind === 'day') inScope[t] = +(!days || days.includes(DAYS[t]));
       else if (kind === 'meal') inScope[t] = +(!meals || meals.includes(MEALS[t]));
     }
+    const select = compileMatcher(c.select);
+    if (closed.size) {
+      for (let t = 0; t < T; t++) {
+        const slots = groupSlots(kind, win, t);
+        if (!slots.some((i) => closed.has(i))) continue;
+        // "Fruit every day at breakfast" is met at breakfast only: with that meal skipped, it asks nothing that day.
+        const fits = slots.filter((i) => library.some((d) => select({ c: d, part: d.part_id, day: slotDay(i), meal: slotMeal(i) })));
+        if ((fits.length ? fits : slots).every((i) => closed.has(i))) inScope[t] = 0;
+      }
+    }
     const b = c.bounds;
     const perComponent = byComponent(c.groupBy);
     counts.push({
       def: c,
-      sel: addMatcher(compileMatcher(c.select)),
+      sel: addMatcher(select),
       when: c.when ? addMatcher(compileMatcher(c.when.exists)) : -1,
       time: kind, win, T, byComponent: perComponent, inScope,
       counts: new Int32Array(T * (perComponent ? N : 1)),
@@ -308,16 +348,18 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
   }
 
   const capped = new Set(capParts);
+  const mutual = mutualPairs(library, pairs, matchers);
   return {
     library,
     byId: new Map(library.map((c) => [c.id, c])),
     parts,
     single: parts.map((p, k) => k === 0 || capped.has(p.id)),
+    closed,
     constraints,
     state: {
       idIndex,
       partIndex: new Map(parts.map((p, k) => [p.id, k])),
-      capParts, capped,
+      capParts, capped, mutual,
       counts, matchers, prefers, pairs,
       memo: new Array(N * parts.length * SLOT_COUNT),
       bufCi: new Int32Array(MAX_ASSIGNMENTS),
@@ -335,6 +377,20 @@ export function compileModel(library: readonly ComponentLike[], constraints: rea
       freeLimited: new Int8Array(N).fill(-1),
     },
   };
+}
+
+/** Pairs of dishes of one part that each always bring the other (see `ScoringState.mutual`), triggers read at the first slot as candidates are. */
+function mutualPairs(library: readonly ComponentLike[], pairs: readonly CompiledPair[], matchers: readonly MatchFn[]): Set<number> {
+  const N = library.length;
+  const brings = new Set<number>();
+  for (const p of pairs) {
+    if (!p.must || p.inMeal.length) continue;
+    library.forEach((c, a) => {
+      if (p.isCandidate[a] || !matchers[p.when]({ c, part: c.part_id, day: slotDay(0), meal: slotMeal(0) })) return;
+      for (const b of p.cis) if (library[b].part_id === c.part_id) brings.add(a * N + b);
+    });
+  }
+  return new Set([...brings].filter((key) => brings.has((key % N) * N + Math.floor(key / N))));
 }
 
 /** Whether the count's time group holding slot `t` is in its scope. */
@@ -754,6 +810,15 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
     return -1;
   };
 
+  /** Whether every dish in [start, end) that triggers pair `pk` is one the dish at `k` brings in turn (see `ScoringState.mutual`). */
+  const onlyMutual = (pk: number, k: number, start: number, end: number): boolean => {
+    if (!st.mutual.size) return false;
+    for (let i = start; i < end; i++) {
+      if (bufMemo[i].pairs.includes(pk << 1) && !st.mutual.has(bufCi[i] * m.library.length + bufCi[k])) return false;
+    }
+    return true;
+  };
+
   // Pairs triggered in one meal (assignments [start, end)): flag the sides they bring and score the
   // missing ones. A pair triggered by several dishes is enforced if any of them enforces it.
   const pairSlot = (slot: number, start: number, end: number) => {
@@ -786,7 +851,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       const p = pairs[pk];
       if (!p.must || pairState[pk] !== 2) continue;
       const k = present(p, start, end);
-      if (k >= 0) {
+      if (k >= 0 && !onlyMutual(pk, k, start, end)) {
         bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED | UNIT;
         pairUnit[pk] = 1;
       }
@@ -835,7 +900,7 @@ export function score(m: CompiledModel, plan: PlanState, justify = false, opts: 
       pairState[pk] = 0;
       const k = present(p, start, end);
       if (k >= 0) {
-        if (enforced) bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED;
+        if (enforced && !onlyMutual(pk, k, start, end)) bufFlag[k] |= ignoreCond && p.inMeal.length ? COND : ASKED;
         continue;
       }
       // A missing conditional pair is never hard: it gives way to whatever kept its dish out of the meal.

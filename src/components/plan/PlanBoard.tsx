@@ -175,6 +175,7 @@ export function PlanBoard() {
                         paired={paired.filter(p => p.day === day && p.meal === slot)}
                         onPickerOpen={isReadOnly ? undefined : (part, replacing) => setPickerState({ day, slot, part, replacing })}
                         single={single}
+                        skipRule={lookup.rules.find(r => r.id === planSlot?.skippedBy)?.name}
                       />
                     )
                   })}

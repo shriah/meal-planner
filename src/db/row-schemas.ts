@@ -17,6 +17,8 @@ const plan = z.looseObject({
     meal_slot: z.enum(['breakfast', 'lunch', 'dinner']),
     parts: idsByKey,
     skipped: z.literal(true).optional(),
+    skippedBy: id.optional(),
+    unskipped: z.literal(true).optional(),
     leftovers: z.record(z.string(), z.string()).optional(),
   })),
 });
@@ -40,7 +42,6 @@ export const ROW_SCHEMAS: Partial<Record<string, z.ZodType>> = {
   // `spec` is not checked: every reader parses it, and planning names and skips one it cannot read.
   rules: z.looseObject({ id, name: z.string(), enabled: z.boolean(), owner_component_id: id.optional() }),
   saved_plans: z.looseObject({ id, week_start: z.iso.date(), slots: plan, locks: idsByKey }),
-  active_plan: z.looseObject({ id: z.literal('current'), plan, locks: idsByKey }),
   notices: z.looseObject({
     id: z.string(),
     dropped: z.array(z.looseObject({ name: z.string(), reason: z.string() })),
