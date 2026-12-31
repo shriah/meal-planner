@@ -55,6 +55,9 @@ async function isPasswordCurrent(userId: string): Promise<boolean> {
   return found.length > 0
 }
 
+/** The links sent for an account so far stop working. */
+const endLinks = (userId: string) => serverDb().delete(schema.verification).where(eq(schema.verification.value, userId))
+
 /** Takes back the session a request was given when its password was replaced meanwhile. */
 async function refuseOldPassword(ctx: GenericEndpointContext): Promise<void> {
   const { newSession } = ctx.context
@@ -95,7 +98,7 @@ function createAuth() {
       // Only the mailbox's owner has the link, so using it confirms the address. Other links still in the mailbox stop working.
       onPasswordReset: async ({ user: { id, email } }) => {
         await serverDb().update(schema.user).set({ emailVerified: true }).where(and(eq(schema.user.id, id), eq(schema.user.emailVerified, false)))
-        await serverDb().delete(schema.verification).where(eq(schema.verification.value, id))
+        await endLinks(id)
         // Again, now that the new password is stored: a sign-in with the old one may have got a session since. A later one is refused.
         await serverDb().delete(schema.session).where(eq(schema.session.userId, id))
         const facts = requestFacts.getStore()
@@ -130,6 +133,8 @@ function createAuth() {
       }),
       after: createAuthMiddleware(async (ctx) => {
         await refuseOldPassword(ctx)
+        // A link sent before could undo the change: whoever reads the mailbox may be why the password was changed.
+        if (ctx.path === '/change-password' && ctx.context.newSession) await endLinks(ctx.context.newSession.user.id)
         await rememberBrowser(ctx)
         // The mailbox's owner: guesses at the old password must not keep them from signing in with the new one.
         const owner = requestFacts.getStore()?.passwordSetFor

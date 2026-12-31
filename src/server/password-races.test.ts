@@ -80,3 +80,12 @@ it('a password change begun with the old password does not undo a reset', async 
   expect((await thief.signIn(email, THIEFS)).status).toBe(401)
   expect((await owner.signIn(email, NEW)).status).toBe(200)
 })
+
+it('changing the password ends the links sent before', async () => {
+  const { email, owner, thief, token } = await stolen()
+  expect((await change(owner, PASSWORD, NEW)).status).toBe(200)
+  const refused = await thief.setPassword(token, THIEFS)
+  expect([refused.status, await refused.json()]).toMatchObject([400, { code: 'INVALID_TOKEN' }])
+  expect(await canSync(owner)).toBe(true)
+  expect((await owner.signIn(email, NEW)).status).toBe(200)
+})
