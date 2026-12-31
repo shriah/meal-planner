@@ -31,8 +31,8 @@ export interface Question {
   id: string;
   label: string;
   help?: string;
-  /** `one`: exactly one; `many`: any number, none meaning no preference; `dishes`: any number, with a search. */
-  pick: 'one' | 'many' | 'dishes';
+  /** `one`: exactly one; `many` and `days`: any number, none meaning no preference; `dishes`: any number, with a search. */
+  pick: 'one' | 'many' | 'days' | 'dishes';
   choices(lib: SetupLibrary, answers: Answers): Choice[];
   /** The answer it starts with, by choice id; one the library does not offer is ignored. */
   start(lib: SetupLibrary): readonly string[];
@@ -219,6 +219,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
         pick: 'one',
         // "Everything" alone is no question.
         choices: (lib) => {
+          if (lib.dishes.length === 0) return [];
           const known = DIETS.filter((d) => dietaryTags(lib, d.without));
           return known.length > 1 ? known.map(({ id, label, hint }) => ({ id, label, hint })) : [];
         },
@@ -228,8 +229,8 @@ export const SETUP_STEPS: readonly SetupStep[] = [
         id: 'veg-days',
         label: 'Fully vegetarian days',
         help: 'No meat, fish or egg on these days. Leave empty if there are none.',
-        pick: 'many',
-        choices: (lib, answers) => (answers.diet?.[0] !== 'veg' && vegDayWithout(lib) ? DAY_CHOICES : []),
+        pick: 'days',
+        choices: (lib, answers) => (lib.dishes.length > 0 && answers.diet?.[0] !== 'veg' && vegDayWithout(lib) ? DAY_CHOICES : []),
         start: () => [],
       },
     ],
