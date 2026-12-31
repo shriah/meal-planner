@@ -529,6 +529,22 @@ side along when it fits and give way otherwise. Either way, a pairing never make
   (`slotConflicts`) places a candidate base with its unit before counting problems. `explain_plan_slot` reports paired sides, naming the bringing rule in `pairedWith.how` ("Idiyappam comes with Kerala Stew (Veg)",
   "Sambar is served with Pongal"), and never gives a missing pairing as the reason a base is left out; the prompt tells the assistant to give only reasons a tool returned.
 
+## Shopping list
+
+`/shopping` lists what the week shown on the plan board needs (the store's `currentWeekStart`; this week's plan is read from
+`active_plan`, any other from `saved_plans`, as the board does). The list is never stored: `buildShoppingList`
+(`src/services/shopping-list.ts`, pure) works it out from the plan, the dishes' `ingredients` and two tables added in Dexie v31.
+
+- `ingredients` (`key`, `name`, `group`): the shop group of an ingredient. Groups are the fixed list `SHOP_GROUPS`; an ingredient
+  without a row is under Other, and `staples` ("Usually at home") is shown apart, collapsed. Moving a line writes its row.
+- `shopping_lists` (by `week_start`): the keys ticked and the lines the person added. A tick belongs to the ingredient, so it
+  survives planning the week again.
+
+Names compare by `ingredientKey` (`src/lib/ingredients.ts`: case and spaces ignored). A skipped meal is ignored, and a dish in a
+slot's `leftovers` is not counted for that meal. A planned dish without ingredients is named, with a link to its form. The
+starting ingredients are data in `src/db/starter-ingredients.ts`, given by the seed and by the v31 upgrade through
+`withStarterIngredients`: only to a dish that has none and still has a starter dish's name.
+
 ## Snapshot, backup and restore (`src/services/snapshot.ts`)
 
 Everything stored can be taken as one **snapshot**, a plain JSON value that knows nothing of files or the interface:

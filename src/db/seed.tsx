@@ -5,6 +5,7 @@ import { capRules, dayRule, defaultRules, exclusionRule, pairingRule } from '@/r
 import type { OldDish } from '@/db/old-dish';
 import { convertDish, convertLibrary, CONVERTED_TAG_GROUP_KEYS, storedDish } from '@/db/parts';
 import { ensurePartsAndTagGroups, loadConvertLookup } from '@/db/parts-store';
+import { STARTER_INGREDIENTS, withStarterIngredients } from '@/db/starter-ingredients';
 
 type SeedData = typeof import('@/db/seed-data');
 
@@ -32,7 +33,7 @@ let seeding: Promise<void> | undefined;
 export function runSeed(): Promise<void> {
   seeding ??= (async () => {
     const data = await import('@/db/seed-data');
-    await db.transaction('rw', [db.categories, db.components, db.rules, db.parts, db.tag_groups, db.app_state], () => seed(data));
+    await db.transaction('rw', [db.categories, db.components, db.rules, db.parts, db.tag_groups, db.app_state, db.ingredients], () => seed(data));
   })().finally(() => { seeding = undefined; });
   return seeding;
 }
@@ -45,6 +46,7 @@ async function seed(data: SeedData): Promise<void> {
   // Set on every path from here (it must follow the line above, which reads it): the seed is one transaction,
   // so a failure rolls the flag back with the rest.
   await markInitialised();
+  await db.ingredients.bulkPut(STARTER_INGREDIENTS);
   const count = await db.components.count();
   if (count > 0) return; // Already seeded
   const starting = await loadConvertLookup();
@@ -78,11 +80,11 @@ async function seed(data: SeedData): Promise<void> {
   const pooriRecord = convertDish(seededPoori as OldDish, lookup);
 
   // Insert Poori first to capture its auto-assigned ID
-  const pooriId = (await db.components.add(storedDish(pooriRecord))) as number;
+  const pooriId = (await db.components.add(withStarterIngredients(storedDish(pooriRecord)))) as number;
 
   // Insert remaining components (everything except Poori)
   const rest = seededRest.map((c) => convertDish(c as OldDish, lookup));
-  const restIds = await db.components.bulkAdd(rest.map(storedDish), { allKeys: true });
+  const restIds = await db.components.bulkAdd(rest.map((c) => withStarterIngredients(storedDish(c))), { allKeys: true });
 
   const now = new Date().toISOString();
   await db.rules.bulkAdd([...defaultRules(storedParts, { breakfast: 2, lunch: 3, dinner: 3 }), ...capRules(storedParts)].map((r) => ({ ...r, enabled: true, created_at: now })));
