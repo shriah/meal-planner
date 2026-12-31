@@ -47,7 +47,9 @@ export interface ServerConfig {
 export function readServerConfig(env: Record<string, string | undefined> = process.env): ServerConfig {
   // An empty line in an env file means "not set".
   const set = Object.fromEntries(Object.entries(env).filter(([, value]) => value))
-  const parsed = (env.NODE_ENV === 'production' ? production : development).safeParse(set)
+  // Written out, so the build puts its own value there: started with another NODE_ENV, it must not take the development secret.
+  const isProduction = process.env.NODE_ENV === 'production' || env.NODE_ENV === 'production'
+  const parsed = (isProduction ? production : development).safeParse(set)
   if (!parsed.success) {
     const problems = parsed.error.issues.map(({ path, code, message }) => `  ${path.join('.')} ${code === 'invalid_type' ? 'is not set' : message}`)
     throw new Error(`The server's settings are not complete. See .env.example.\n${problems.join('\n')}`)

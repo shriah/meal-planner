@@ -639,6 +639,7 @@ makes no request about accounts.
   kept hashed). So signing up with somebody else's address gives nothing. Do not let sign-up take a password: whoever reads
   the email would confirm a password they did not choose. The link is `/set-password#token=…`; what follows `#` never reaches a server or a log,
   and only the button on the page uses it. Setting a password confirms the address, ends every session and all other links.
+  A session or a password change rests on the password it was checked against (`passwordHash` in `auth.ts`) and is refused when that was replaced meanwhile.
 - **Nothing tells whether an address has an account.** The route writes its own answers for sign-up and reset, `even-time.ts` lets them (and
   sign-in) leave on the half second, limits count every request, and a reset's email goes out after the answer (`after`), so its failure is only
   logged. Sign-up always sends one email, so it waits and says when that failed.

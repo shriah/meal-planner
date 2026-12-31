@@ -23,6 +23,8 @@ export interface RequestFacts {
   link?: { token: string; isConfirmed: boolean }
   /** Whose password was set through a link. */
   passwordSetFor?: string
+  /** The hash of the password the request rests on: the one it was checked against, or has set since. */
+  passwordHash?: string
 }
 export const requestFacts = new AsyncLocalStorage<RequestFacts>()
 
@@ -42,6 +44,28 @@ async function refuseWeakPassword(ctx: GenericEndpointContext): Promise<void> {
   if (email !== null && isEasyToGuess(password, email)) throw new APIError('BAD_REQUEST', { code: 'PASSWORD_EASY_TO_GUESS', message: 'Password is easy to guess' })
 }
 
+/**
+ * Whether the password a request rests on is still the account's. Checking one takes a fifth of a second, and a reset or a
+ * change in that time must also stop who knew the old one.
+ */
+async function isPasswordCurrent(userId: string): Promise<boolean> {
+  const hash = requestFacts.getStore()?.passwordHash
+  if (!hash) return true
+  const found = await serverDb().select({ id: schema.account.id }).from(schema.account).where(and(eq(schema.account.userId, userId), eq(schema.account.password, hash)))
+  return found.length > 0
+}
+
+/** The links sent for an account so far stop working. */
+const endLinks = (userId: string) => serverDb().delete(schema.verification).where(eq(schema.verification.value, userId))
+
+/** Takes back the session a request was given when its password was replaced meanwhile. */
+async function refuseOldPassword(ctx: GenericEndpointContext): Promise<void> {
+  const { newSession } = ctx.context
+  if (!newSession || await isPasswordCurrent(newSession.user.id)) return
+  await ctx.context.internalAdapter.deleteSession(newSession.session.token)
+  throw new APIError('UNAUTHORIZED', { code: 'INVALID_EMAIL_OR_PASSWORD', message: 'Invalid email or password' })
+}
+
 function createAuth() {
   const { authSecret, origin } = readServerConfig()
   return betterAuth({
@@ -54,7 +78,14 @@ function createAuth() {
       enabled: true,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       maxPasswordLength: MAX_PASSWORD_LENGTH,
-      password: { hash: hashPassword, verify: verifyPassword },
+      password: {
+        hash: hashPassword,
+        verify: (check) => {
+          const facts = requestFacts.getStore()
+          if (facts) facts.passwordHash = check.hash
+          return verifyPassword(check)
+        },
+      },
       // Also makes a sign-up with a known address look like any other.
       requireEmailVerification: true,
       resetPasswordTokenExpiresIn: LINK_MINUTES * 60,
@@ -67,7 +98,9 @@ function createAuth() {
       // Only the mailbox's owner has the link, so using it confirms the address. Other links still in the mailbox stop working.
       onPasswordReset: async ({ user: { id, email } }) => {
         await serverDb().update(schema.user).set({ emailVerified: true }).where(and(eq(schema.user.id, id), eq(schema.user.emailVerified, false)))
-        await serverDb().delete(schema.verification).where(eq(schema.verification.value, id))
+        await endLinks(id)
+        // Again, now that the new password is stored: a sign-in with the old one may have got a session since. A later one is refused.
+        await serverDb().delete(schema.session).where(eq(schema.session.userId, id))
         const facts = requestFacts.getStore()
         if (facts) facts.passwordSetFor = email
       },
@@ -77,6 +110,17 @@ function createAuth() {
     session: { expiresIn: 60 * DAY, updateAge: DAY },
     user: { deleteUser: { enabled: true } },
     databaseHooks: {
+      account: {
+        update: {
+          before: async ({ password }, ctx) => {
+            const facts = requestFacts.getStore()
+            // Only a password change has checked one before it sets one.
+            if (!password || !facts?.passwordHash || !ctx?.context.session) return
+            if (!(await isPasswordCurrent(ctx.context.session.user.id))) throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Invalid password' })
+            facts.passwordHash = password
+          },
+        },
+      },
       // We have no use for where a person signs in from, so it is not stored.
       session: { create: { before: async (session) => ({ data: { ...session, ipAddress: null, userAgent: null } }) } },
     },
@@ -88,6 +132,9 @@ function createAuth() {
         if (ctx.path === '/delete-user' && !ctx.body?.password) throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Invalid password' })
       }),
       after: createAuthMiddleware(async (ctx) => {
+        await refuseOldPassword(ctx)
+        // A link sent before could undo the change: whoever reads the mailbox may be why the password was changed.
+        if (ctx.path === '/change-password' && ctx.context.newSession) await endLinks(ctx.context.newSession.user.id)
         await rememberBrowser(ctx)
         // The mailbox's owner: guesses at the old password must not keep them from signing in with the new one.
         const owner = requestFacts.getStore()?.passwordSetFor

@@ -17,9 +17,13 @@ const PER_ADDRESS = [{ name: 'hour', max: 3, ms: HOUR }, { name: 'day', max: 6, 
 /** Together under the 100 a day of Resend's free plan. Kept apart, so a flood of sign-ups cannot stop people resetting a password. */
 const IN_TOTAL: Record<EmailPurpose, number> = { signUp: 60, reset: 30 }
 
-/** The mailbox, as far as an address tells: `asha+food@…` arrives at `asha@…`. Kept as a hash only the server can make. */
+/**
+ * The mailbox, as far as an address tells: `asha+food@…` arrives at `asha@…`, and with Gmail so does `a.sha@…`. Where dots do
+ * matter, two people share a count, which costs them little. Kept as a hash only the server can make.
+ */
 function mailboxKey(address: string): string {
-  const mailbox = address.toLowerCase().replace(/\+[^@]*(?=@)/, '')
+  const [name, domain] = address.toLowerCase().split('@')
+  const mailbox = `${name.replace(/\+.*$/, '').replaceAll('.', '')}@${domain}`
   return createHmac('sha256', readServerConfig().authSecret).update(`email-count:${mailbox}`).digest('base64url')
 }
 
