@@ -7,6 +7,10 @@
     "import",
     "jsx-a11y"
   ],
+  "options": {
+    // Lets rules that need types run, through oxlint-tsgolint.
+    "typeAware": true
+  },
   "categories": {
     "correctness": "off"
   },
@@ -49,6 +53,7 @@
     "nextjs/no-head-import-in-document": "error",
     "nextjs/no-script-component-in-head": "error",
     "typescript/ban-ts-comment": "error",
+    "typescript/no-deprecated": "error",
     "typescript/no-duplicate-enum-values": "error",
     "typescript/no-empty-object-type": "error",
     "typescript/no-explicit-any": "error",
@@ -104,6 +109,7 @@
     "react/immutability": "error",
     "react/globals": "error",
     "react/refs": "error",
+    "react/require-render-return": "error",
     "react/set-state-in-effect": "error",
     "react/error-boundaries": "error",
     "react/purity": "error",

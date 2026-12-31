@@ -149,7 +149,7 @@ const CountSchema = z
   });
 
 const PreferSchema = z
-  .object({ kind: z.literal('prefer'), ...CommonShape, select: MatcherSchema, weight: z.number().finite(), ...YieldShape })
+  .object({ kind: z.literal('prefer'), ...CommonShape, select: MatcherSchema, weight: z.number(), ...YieldShape })
   .strict();
 
 const PairSchema = z

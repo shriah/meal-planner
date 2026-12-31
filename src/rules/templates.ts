@@ -55,8 +55,8 @@ const LimitParams = z
     strength: StrengthSchema, cost: CostSchema,
   })
   .strict()
-  .refine((p) => p.min !== undefined || p.max !== undefined, { message: 'set a minimum, a maximum, or both', path: ['max'] })
-  .refine((p) => p.min === undefined || p.max === undefined || p.min <= p.max, { message: 'minimum must not exceed maximum', path: ['min'] });
+  .refine((p) => p.min !== undefined || p.max !== undefined, { error: 'set a minimum, a maximum, or both', path: ['max'] })
+  .refine((p) => p.min === undefined || p.max === undefined || p.min <= p.max, { error: 'minimum must not exceed maximum', path: ['min'] });
 
 const NoRepeatParams = z
   .object({
@@ -89,7 +89,7 @@ const RequireWithParams = z
     strength: StrengthSchema, cost: CostSchema,
   })
   .strict()
-  .refine((p) => p.components.length + p.categories.length > 0, { message: 'choose at least one component or category', path: ['components'] });
+  .refine((p) => p.components.length + p.categories.length > 0, { error: 'choose at least one component or category', path: ['components'] });
 
 const PairsWithParams = z
   // Categories of the first part.
@@ -102,7 +102,7 @@ const ids1 = z.array(z.number().int()).min(1);
  * part it brings into (checked here) or the first part (checked by `compileRules` against the parts).
  */
 const WhenSchema = z.record(z.string().regex(/^\d+$/, 'a part id'), ids1)
-  .refine((w) => Object.keys(w).length > 0, { message: 'name a part to wait for' });
+  .refine((w) => Object.keys(w).length > 0, { error: 'name a part to wait for' });
 
 /** The part a link's `of` brings into: its first leaf, `part` eq. */
 export function ofPart(of: Matcher): number | undefined {
@@ -114,8 +114,8 @@ const ComesWithParams = z
   .object({ match: MatcherSchema, of: MatcherSchema, when: WhenSchema.optional(), scope: ScopeSchema.optional(), strength: StrengthSchema, cost: CostSchema })
   .strict()
   // The scorer takes the pair's part from the first candidate, so `of` must pin one part.
-  .refine((p) => ofPart(p.of) !== undefined, { message: 'name one part first, then the dishes', path: ['of'] })
-  .refine((p) => !p.when || !(String(ofPart(p.of)) in p.when), { message: 'a link cannot bring a dish into a part it waits for', path: ['when'] });
+  .refine((p) => ofPart(p.of) !== undefined, { error: 'name one part first, then the dishes', path: ['of'] })
+  .refine((p) => !p.when || !(String(ofPart(p.of)) in p.when), { error: 'a link cannot bring a dish into a part it waits for', path: ['when'] });
 
 const AllowedDaysParams = z
   .object({ match: MatcherSchema, days: z.array(z.enum(DAYS)).min(1), strength: StrengthSchema, cost: CostSchema })
