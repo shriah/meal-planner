@@ -10,7 +10,7 @@ const SLOT_LABELS: Record<MealSlot, string> = {
 
 export function SlotRowLabel({ slot }: { slot: MealSlot }) {
   return (
-    <div className="sticky left-0 z-10 bg-background flex items-center justify-center px-2 py-4 text-sm font-semibold">
+    <div className="flex items-center bg-background pt-3 text-sm font-semibold md:sticky md:left-0 md:z-10 md:justify-center md:px-2 md:py-4">
       {SLOT_LABELS[slot]}
     </div>
   )

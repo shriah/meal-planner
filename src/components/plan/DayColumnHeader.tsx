@@ -2,13 +2,11 @@
 
 import { Button } from '@/components/ui/button'
 import { usePlanStore } from '@/stores/plan-store'
+import { titleCase } from '@/planner/types'
 import { mealDishIds } from '@/services/meal-order'
 import type { DayOfWeek } from '@/types/plan'
 
-const DAY_LABELS: Record<DayOfWeek, string> = {
-  monday: 'Mon', tuesday: 'Tue', wednesday: 'Wed', thursday: 'Thu',
-  friday: 'Fri', saturday: 'Sat', sunday: 'Sun',
-}
+const shortName = (day: DayOfWeek) => titleCase(day).slice(0, 3)
 
 export function DayColumnHeader({ day }: { day: DayOfWeek }) {
   const lockDay = usePlanStore(s => s.lockDay)
@@ -22,13 +20,14 @@ export function DayColumnHeader({ day }: { day: DayOfWeek }) {
   })
 
   return (
-    <div className="flex flex-col items-center gap-1 py-2">
-      <span className="text-base font-semibold">{DAY_LABELS[day]}</span>
+    <div className="flex items-center justify-between gap-1 md:flex-col md:py-2">
+      <span className="text-base font-semibold max-md:hidden">{shortName(day)}</span>
+      <h2 className="text-base font-semibold md:hidden">{titleCase(day)}</h2>
       {hasPlan && (
         <Button
           variant="outline"
           size="sm"
-          className="text-xs h-7 px-2"
+          className="h-11 px-3 text-xs md:h-7 md:px-2"
           onClick={() => allLocked ? unlockDay(day) : lockDay(day)}
         >
           {allLocked ? 'Unlock Day' : 'Lock Day'}
