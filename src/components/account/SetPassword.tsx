@@ -10,7 +10,7 @@ import { startAccount, syncNow, useSyncStatus } from '@/services/sync'
 import { SYNC_ACCOUNT } from '@/services/sync-account'
 import { CopyChoice } from './CopyChoice'
 import { PasswordField } from './PasswordField'
-import { SignInForm } from './SignInForm'
+import { AccountAccess } from './AccountAccess'
 import { statusText } from './sync-words'
 import { useAccountAction } from './use-account-action'
 
@@ -33,7 +33,7 @@ export function SetPassword() {
   return link ? <ChoosePassword key={fragment} link={link} /> : (
     <Page title="This link is not complete">
       <p>Open it from the email again, or ask for a new one.</p>
-      <SignInForm start="forgot" />
+      <AccountAccess start="forgot" />
     </Page>
   )
 }
@@ -61,7 +61,7 @@ function ChoosePassword({ link: { token, email, isNew } }: { link: EmailedLink }
     await (signedIn ? startAccount(signedIn) : syncNow({ mayReload: false }))
   })
 
-  if (asking) return <Page title="Get a new link"><SignInForm email={email} start={isNew ? 'create' : 'forgot'} /></Page>
+  if (asking) return <Page title="Get a new link"><AccountAccess email={email} start={isNew ? 'create' : 'forgot'} /></Page>
   return (
     <Page title={isNew ? 'Finish creating your account' : 'Set a new password'}>
       <form className="space-y-4" aria-label="Choose a password" onSubmit={(e) => { e.preventDefault(); void submit() }}>
@@ -97,7 +97,7 @@ function Done({ title, note }: { title: string; note?: string }) {
       ) : (
         <>
           <p>Sign in with it to start syncing this browser.</p>
-          <SignInForm email={account?.email} />
+          <AccountAccess email={account?.email} hasAccount />
         </>
       )}
     </Page>

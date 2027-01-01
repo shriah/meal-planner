@@ -9,7 +9,7 @@ import { isAllSaved, leaveAccount, syncNow, useSyncStatus } from '@/services/syn
 import { SYNC_ACCOUNT, type SyncAccount } from '@/services/sync-account'
 import { CopyChoice } from './CopyChoice'
 import { PasswordField } from './PasswordField'
-import { SignInForm } from './SignInForm'
+import { AccountAccess } from './AccountAccess'
 import { statusText } from './sync-words'
 import { useAccountAction } from './use-account-action'
 
@@ -24,7 +24,7 @@ export function AccountSection() {
             With an account your planner is the same on your phone and laptop, and you can share your week with a link. The app works
             without one.
           </p>
-          {window.isSecureContext ? <SignInForm /> : <p>Open the app at its https address to use an account.</p>}
+          {window.isSecureContext ? <AccountAccess /> : <p>Open the app at its https address to use an account.</p>}
         </>
       )}
     </SettingsSection>
@@ -47,7 +47,7 @@ function SignedInAccount({ account }: { account: SyncAccount }) {
       {status.kind === 'newer' && <Button size="lg" className="text-sm" onClick={() => void syncNow({ mayReload: true })}>Load them</Button>}
       {status.kind === 'offline' && <Button size="lg" variant="outline" className="text-sm" onClick={() => void syncNow({ mayReload: true })}>Try now</Button>}
       {status.kind === 'choice' && <CopyChoice choice={status.choice} />}
-      {status.kind === 'signed-out' && <SignInForm email={account.email} />}
+      {status.kind === 'signed-out' && <AccountAccess email={account.email} hasAccount />}
       {done && <p role="status" className="font-medium">{done}</p>}
 
       <div className="flex flex-wrap gap-2">

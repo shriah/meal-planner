@@ -35,7 +35,7 @@ describe('AccountSection', () => {
   it('creates an account with the email only, and can send the link again', async () => {
     fetched.mockImplementation(async () => Response.json({ status: true }))
     render(<AccountSection />)
-    await userEvent.click(screen.getByRole('button', { name: 'Create an account' }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Create account' }))
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
     await userEvent.type(screen.getByLabelText('Email'), 'me@example.com')
     await userEvent.click(screen.getByRole('button', { name: 'Send the link' }))
@@ -46,6 +46,35 @@ describe('AccountSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send it again' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('The email could not be sent. Try again in a few minutes.')
     expect(fetched.mock.calls.map(([path, init]) => [path, init?.body])).toEqual(Array(2).fill(['/api/auth/sign-up/email', '{"email":"me@example.com"}']))
+  })
+
+  it('keeps each action with its own fields, and the address between them', async () => {
+    render(<AccountSection />)
+    const buttons = () => screen.getAllByRole('button').map((b) => b.textContent)
+    expect(screen.getByRole('tab', { name: 'Sign in' })).toHaveAttribute('aria-selected', 'true')
+    expect(buttons()).toEqual(['Forgot password?', 'Sign in'])
+    await userEvent.type(screen.getByLabelText('Email'), 'me@example.com')
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Create account' }))
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveValue('me@example.com')
+    expect(buttons()).toEqual(['Send the link'])
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Sign in' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Forgot password?' }))
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(buttons()).toEqual(['Send the link', 'Back to sign in'])
+    await userEvent.click(screen.getByRole('button', { name: 'Back to sign in' }))
+    expect(screen.getByLabelText('Email')).toHaveValue('me@example.com')
+    expect(fetched).not.toHaveBeenCalled()
+  })
+
+  it('offers only signing in to somebody whose session ended', () => {
+    SYNC_ACCOUNT.write(account)
+    useSyncStatus.setState({ status: { kind: 'signed-out' } })
+    render(<AccountSection />)
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Email')).toHaveValue('me@example.com')
   })
 
   it('does not say whether a forgotten password had an account', async () => {

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { requestAccount, requestPasswordReset } from '@/services/account-api'
 import { EmailField } from './EmailField'
 import { useAccountAction } from './use-account-action'
@@ -34,11 +35,12 @@ const KINDS = {
 export type LinkKind = keyof typeof KINDS
 
 /** Asks for an email with a link, for a new account or a forgotten password, and says what to do with it. */
-export function RequestLink({ kind, email, onEmail, onSignIn }: {
+export function RequestLink({ kind, email, onEmail, onBack }: {
   kind: LinkKind
   email: string
   onEmail: (email: string) => void
-  onSignIn: () => void
+  /** Back to signing in, where no tab leads there. */
+  onBack?: () => void
 }) {
   const { title, request, about, sent, after } = KINDS[kind]
   /** The address it was last sent to. */
@@ -52,7 +54,7 @@ export function RequestLink({ kind, email, onEmail, onSignIn }: {
     setTimes((n) => n + 1)
   })
   const problem = error && <p role="alert" className="text-destructive">{error}</p>
-  const toSignIn = <Button type="button" size="lg" variant="ghost" className="text-sm" disabled={busy} onClick={onSignIn}>Sign in</Button>
+  const back = onBack && <Button type="button" size="lg" variant="ghost" className="text-sm" disabled={busy} onClick={onBack}>Back to sign in</Button>
 
   if (sentTo) {
     return (
@@ -67,7 +69,7 @@ export function RequestLink({ kind, email, onEmail, onSignIn }: {
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="lg" variant="outline" className="text-sm" disabled={busy} onClick={() => void send(sentTo)}>Send it again</Button>
           <Button type="button" size="lg" variant="ghost" className="text-sm" disabled={busy} onClick={() => setSentTo(null)}>Change the address</Button>
-          {toSignIn}
+          {back}
         </div>
       </div>
     )
@@ -75,13 +77,13 @@ export function RequestLink({ kind, email, onEmail, onSignIn }: {
 
   return (
     <form className="max-w-sm space-y-4" aria-label={title} onSubmit={(e) => { e.preventDefault(); void send(email.trim()) }}>
-      <p className="font-medium">{title}</p>
+      {onBack && <p className="font-medium">{title}</p>}
       <EmailField value={email} onChange={onEmail} />
       <div className="space-y-2 text-muted-foreground">{about}</div>
       {problem}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="lg" className="text-sm" disabled={busy}>Send the link</Button>
-        {toSignIn}
+        <Button type="submit" size="lg" className={cn('text-sm', !onBack && 'w-full')} disabled={busy}>Send the link</Button>
+        {back}
       </div>
     </form>
   )
