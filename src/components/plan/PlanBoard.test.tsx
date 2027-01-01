@@ -101,7 +101,7 @@ vi.mock('./MealPickerSheet', () => ({
 describe('PlanBoard', () => {
   beforeEach(() => {
     mockPlan = null
-    mockAllComponents = []
+    mockAllComponents = [{ id: 1, name: 'Plain Rice' } as ComponentRecord]
     mockProblems = []
     mockRuleIssues = []
     mockPaired = []
@@ -156,6 +156,19 @@ describe('PlanBoard', () => {
     expect(screen.getByRole('link', { name: /library/i }).getAttribute('href')).toBe('/library')
     expect(screen.queryByText('No plan yet')).toBeNull()
     expect(screen.queryByText('Generate Plan')).toBeNull()
+  })
+
+  it('with no dishes says to add one, and offers no plan; a week planned before stays in view', () => {
+    mockAllComponents = []
+    render(<PlanBoard />)
+    expect(screen.getByText('Add a dish to start planning')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /library/i }).getAttribute('href')).toBe('/library')
+    expect(screen.queryByText('Generate Plan')).toBeNull()
+    cleanup()
+    mockPlan = buildFullPlan()
+    render(<PlanBoard />)
+    expect(screen.queryByText('Add a dish to start planning')).toBeNull()
+    expect(screen.getAllByText('Breakfast').length).toBeGreaterThan(0)
   })
 
   it('with parts shows no add-a-part message', () => {
