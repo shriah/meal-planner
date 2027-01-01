@@ -194,7 +194,10 @@ describe('a run over a library that is there', () => {
     render(<SetupWizard />);
     await title('Do you cook anything else?');
     expect(screen.queryByRole('checkbox', { name: /^Indian/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Already in your library: Indian.')).toBeInTheDocument();
     await userEvent.click(cuisine('Italian'));
+    // Only ticked, not given yet.
+    expect(screen.getByText('Already in your library: Indian.')).toBeInTheDocument();
     for (let i = 0; i < 5; i++) await press('Next');
     await title('Here is what will be set up');
     await press('Close');
