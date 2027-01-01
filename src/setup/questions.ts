@@ -4,6 +4,7 @@
 import { CUISINES } from '@/cuisines';
 import { convertedTag, convertedValueIds } from '@/db/parts';
 import { DAYS, isLeaf, MEALS, type Day, type Meal } from '@/planner';
+import { listWords } from '@/lib/list-words';
 import { parseSpec, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
@@ -311,6 +312,11 @@ export const SETUP_STEPS: readonly SetupStep[] = [
   {
     id: CUISINE,
     title: (lib) => (isUnmade(lib) ? 'What do you cook?' : 'Do you cook anything else?'),
+    // Those the library was given are not offered again, so the step says where they are.
+    note: (lib) => {
+      const given = CUISINES.filter((c) => !c.alone && lib.cuisines.includes(c.id)).map((c) => c.label);
+      return given.length ? `Already in your library: ${listWords(given)}.` : undefined;
+    },
     questions: [
       {
         id: CUISINE,
