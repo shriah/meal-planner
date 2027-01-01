@@ -206,7 +206,7 @@ export function AssistantPanel({ gemini = streamGemini }: { gemini?: GeminiCall 
           rows={3}
           maxLength={MAX_INPUT_CHARS}
           value={text}
-          placeholder="e.g. Never serve paneer on weekdays"
+          placeholder="e.g. No fish on weekdays"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

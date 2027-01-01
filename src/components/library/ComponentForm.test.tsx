@@ -11,7 +11,7 @@ import { is } from '@/planner';
 import { addCategory, deleteCategory, renameCategory } from '@/services/category-db';
 import { capRules, readLink as readLinkOver, linkRule as buildLink, pairingCategories, pairingRule as buildPairing, ruleDays, ruleMeals, type DishLink, type LinkKind, type RuleRecord } from '@/rules';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import type { PartRecord } from '@/types/part';
 import * as foodDb from '@/services/food-db';
 import { movePart } from '@/services/parts-edit';

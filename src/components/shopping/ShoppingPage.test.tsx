@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { Toaster } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { saveWeekPlan } from '@/services/plan-db';
 import { addWeeks, getISOWeekStart } from '@/services/week-utils';
 import { usePlanStore } from '@/stores/plan-store';
@@ -21,7 +21,7 @@ const section = (name: string) => screen.findByRole('region', { name });
 
 beforeEach(async () => {
   await Promise.all(db.tables.map((t) => t.clear()));
-  await runSeed();
+  await seedIndianLibrary();
   usePlanStore.setState({ currentWeekStart: week, plan: null });
 });
 afterEach(() => {

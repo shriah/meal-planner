@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
 import { legacyPartIds } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import * as foodDb from '@/services/food-db'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip';
 

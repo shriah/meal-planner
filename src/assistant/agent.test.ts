@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { is } from '@/planner';
 import { loadPlanningInput } from '@/services/planning';
 import { getTagGroups } from '@/services/parts-db';
@@ -289,7 +289,7 @@ describe('runAssistant: tool loop', () => {
 
 describe('runAssistant: effects never write to the database', () => {
   it('emits rule-draft and dish-draft effects while db.rules and db.components stay unchanged', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const data: AssistantData = { ...(await loadPlanningInput()), tagGroups: await getTagGroups() };
     const rulesBefore = await db.rules.count();
     const componentsBefore = await db.components.count();

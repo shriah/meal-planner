@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
 import { all, any, is } from '@/planner';
 import { addComponent } from '@/services/food-db';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { capRules, type RuleSpecInput } from '@/rules';
 import type { RuleRecord } from '@/db/client';
 import { RuleEditor } from './RuleEditor';

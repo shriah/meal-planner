@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/db/client'
-import { openDatabase } from '@/db/open'
+import { seedIndianLibrary } from '@/test/indian-library'
 import { takeSnapshot } from '@/services/snapshot'
 import { useSyncStatus } from '@/services/sync'
 import { SYNC_ACCOUNT, type SyncAccount } from '@/services/sync-account'
@@ -22,7 +22,7 @@ beforeEach(async () => {
   localStorage.clear()
   useSyncStatus.setState({ status: { kind: 'off' } })
   await Promise.all(db.tables.map((t) => t.clear()))
-  await openDatabase()
+  await seedIndianLibrary()
   fetched.mockReset()
   vi.stubGlobal('fetch', fetched)
 })

@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react'
 import { describe, expect, it } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
-import { ensurePartsAndTagGroups } from '@/db/parts-store'
+import { ensurePartsAndTagGroups } from '@/test/parts-store'
 import { LibraryLookupProvider, linkNames, useLibraryLookup, type LibraryLookup } from './LibraryLookup'
 
 describe('linkNames', () => {

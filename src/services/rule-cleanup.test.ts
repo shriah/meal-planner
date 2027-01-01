@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { all, is, oneOf } from '@/planner';
 import { linkRule, type RuleRecord, type RuleSpecInput } from '@/rules';
 import { db, RULE_CLEANUP_NOTICE_ID } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { cleanRules, previewCleanup } from '@/services/rule-cleanup';
 import type { PartRecord } from '@/types/part';
 

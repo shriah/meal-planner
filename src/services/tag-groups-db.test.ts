@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { markInitialised } from '@/db/app-state';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
-import { runSeed } from '@/db/seed';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
+import { seedIndianLibrary } from '@/test/indian-library';
 import type { ComponentRecord } from '@/types/component';
 import { getTagGroups } from '@/services/parts-db';
 import {
@@ -113,7 +113,7 @@ describe('tag groups', () => {
     await markInitialised();
     db.close();
     await db.open();
-    await runSeed();
+    await seedIndianLibrary();
     await ensurePartsAndTagGroups();
     expect(await getTagGroups()).toEqual([]);
     expect(await db.parts.count()).toBe(0);

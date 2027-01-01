@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Toaster } from 'sonner';
 import { db } from '@/db/client';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import * as categoryDb from '@/services/category-db';
 import { addCategory, getCategoriesByPart } from '@/services/category-db';
 import { addPart } from '@/services/parts-edit';

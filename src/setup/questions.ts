@@ -1,8 +1,10 @@
 // Guided setup as data: the steps, their questions, and the answers each question offers for a given library. A question
 // with no choices is not asked, so a part, category or tag the person deleted leaves its question out. What the answers
 // become is in `rules.ts`.
+import { CUISINES } from '@/cuisines';
 import { convertedTag, convertedValueIds } from '@/db/parts';
-import { DAYS, MEALS, type Day, type Meal } from '@/planner';
+import { DAYS, isLeaf, MEALS, type Day, type Meal } from '@/planner';
+import { parseSpec, type RuleRecord } from '@/rules';
 import type { CategoryRecord } from '@/types/category';
 import type { ComponentRecord } from '@/types/component';
 import type { PartRecord } from '@/types/part';
@@ -14,6 +16,11 @@ export interface SetupLibrary {
   /** In meal order. */
   parts: readonly PartRecord[];
   tagGroups: readonly TagGroupRecord[];
+  rules: readonly RuleRecord[];
+  /** The cuisines it was given before this run; none is a library that is still to be made. */
+  cuisines: readonly string[];
+  /** Ids of the rows that come with the cuisines chosen in this run. */
+  added: { categories: ReadonlySet<number>; parts: ReadonlySet<number> };
 }
 
 /** Chosen choice ids by question id. A question left out was skipped or not asked; an empty list is "no preference". */
@@ -25,6 +32,8 @@ export interface Choice {
   hint?: string;
   /** Heading the choice is listed under. */
   group?: string;
+  /** Chosen instead of the others, not with them. */
+  alone?: boolean;
 }
 
 export interface Question {
@@ -36,11 +45,17 @@ export interface Question {
   choices(lib: SetupLibrary, answers: Answers): Choice[];
   /** The answer it starts with, by choice id; one the library does not offer is ignored. */
   start(lib: SetupLibrary): readonly string[];
+  /** Whether it has to be answered to go on; it then starts with no answer. */
+  required?(lib: SetupLibrary): boolean;
+  /** Its choices are rows of the library, so an answer means nothing once other cuisines are chosen. */
+  aboutRows?: true;
+  /** A choice that came with a cuisine chosen in this run: a saved answer could not name it, so it is answered as at the start. */
+  isAdded?(lib: SetupLibrary, id: string): boolean;
 }
 
 export interface SetupStep {
   id: string;
-  title: string;
+  title(lib: SetupLibrary): string;
   note?(lib: SetupLibrary): string | undefined;
   questions: readonly Question[];
 }
@@ -48,6 +63,7 @@ export interface SetupStep {
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A stored name as a label: "south-indian" reads "South Indian". */
 const nameLabel = (name: string) => name.split('-').map(titleCase).join(' ');
+const always = (title: string) => () => title;
 
 // ─── Reading the library ──────────────────────────────────────────────────────
 
@@ -65,9 +81,37 @@ const sideParts = (lib: SetupLibrary) => lib.parts.slice(1).filter((p) => p.vari
 export const mainCategories = (lib: SetupLibrary) =>
   lib.categories.filter((c) => c.part_id === mainPart(lib)?.id && lib.dishes.some((d) => d.category_id === c.id));
 
-/** Household words for the starting categories, by stored name; a renamed or new category goes by its own name. */
-const CATEGORY_WORDS: Record<string, string> = { other: 'Tiffin', 'rice-based': 'Rice', 'bread-based': 'Breads' };
-export const categoryLabel = (c: Pick<CategoryRecord, 'name'>): string => CATEGORY_WORDS[c.name] ?? nameLabel(c.name);
+/** What the cuisines say of the first part's categories, by stored name; a renamed or new category goes by its own name. */
+const STARTING_CATEGORIES = new Map(CUISINES.flatMap((c) => c.categories.filter((k) => k.usual).map((k) => [k.name, k] as const)));
+export const categoryLabel = (c: Pick<CategoryRecord, 'name'>): string => STARTING_CATEGORIES.get(c.name)?.label ?? nameLabel(c.name);
+/** The meals a starting part is asked for at to begin with, by its marker. */
+const USUAL_PART = new Map(CUISINES.flatMap((c) => c.parts.map((p) => [p.key, p.usual] as const)));
+
+/** The first part's categories a side never goes with, as the library's rules say ("No curry with Italian dishes"). */
+export function keptFrom(lib: SetupLibrary, partId: number): Set<number> {
+  return new Set(lib.rules.flatMap((rule) => {
+    const parsed = rule.enabled ? parseSpec(rule.spec) : undefined;
+    if (!parsed?.ok || parsed.spec.template !== 'avoid_with') return [];
+    const { match, with: other, scope, strength } = parsed.spec.params;
+    if (strength !== 'must' || scope || !isLeaf(match) || match.field !== 'part' || match.op !== 'eq' || match.value !== partId) return [];
+    return isLeaf(other) && other.field === 'category' && (other.op === 'in' || other.op === 'eq') ? [other.value].flat().map(Number) : [];
+  }));
+}
+
+// ─── Cuisines ─────────────────────────────────────────────────────────────────
+
+export const CUISINE = 'cuisine';
+/** Whether setup is making the library: until then there is nothing else to ask about. */
+const isUnmade = (lib: SetupLibrary) => lib.cuisines.length === 0;
+
+function cuisineChoices(lib: SetupLibrary): Choice[] {
+  return CUISINES.filter((c) => isUnmade(lib) || (!c.alone && !lib.cuisines.includes(c.id))).map((c) => ({
+    id: c.id,
+    label: c.label,
+    hint: c.hint ?? `${c.dishes.length} dishes, such as ${c.examples.join(' and ')}`,
+    ...(c.alone && { alone: true }),
+  }));
+}
 
 // ─── What people eat ──────────────────────────────────────────────────────────
 
@@ -178,9 +222,21 @@ function regionChoices(lib: SetupLibrary, answers: Answers): Choice[] {
   const everywhere = convertedValueIds('regional').get('pan-indian');
   const dishes = allowedDishes(lib, answers);
   const regions = group.values
-    .filter((v) => v.id !== everywhere && dishes.filter((d) => hasTag(d, `${group.id}:${v.id}`)).length >= REGION_MIN_DISHES)
+    .filter((v) => {
+      const count = dishes.filter((d) => hasTag(d, `${group.id}:${v.id}`)).length;
+      // One that every dish carries says nothing.
+      return v.id !== everywhere && count >= REGION_MIN_DISHES && count < dishes.length;
+    })
     .map((v) => ({ id: `${group.id}:${v.id}`, label: `Mostly ${nameLabel(v.name)}` }));
   return regions.length ? [{ id: NO_REGION, label: 'A mix of everything' }, ...regions] : [];
+}
+
+const CUISINE_REGIONS = new Set(CUISINES.map((c) => c.region));
+/** The cuisines a week could lean to, as tags with their names, without the regions within one. */
+export function cuisineTags(lib: SetupLibrary, answers: Answers): { tag: string; label: string }[] {
+  const group = lib.tagGroups.find((g) => g.legacy === 'regional');
+  const offered = new Set(regionChoices(lib, answers).map((c) => c.id));
+  return (group?.values ?? []).filter((v) => CUISINE_REGIONS.has(v.name) && offered.has(`${group!.id}:${v.id}`)).map((v) => ({ tag: `${group!.id}:${v.id}`, label: nameLabel(v.name) }));
 }
 
 // ─── Dishes never wanted ──────────────────────────────────────────────────────
@@ -206,13 +262,6 @@ function dishChoices(lib: SetupLibrary, answers: Answers): Choice[] {
 }
 
 // ─── The steps ────────────────────────────────────────────────────────────────
-
-/** What each meal starts as, by the starting categories' and parts' names. */
-const MEAL_START: Record<Meal, { main: readonly string[]; sides: number }> = {
-  breakfast: { main: ['other'], sides: 0 },
-  lunch: { main: ['rice-based'], sides: 2 },
-  dinner: { main: ['bread-based'], sides: 1 },
-};
 
 const DAY_CHOICES: Choice[] = DAYS.map((d: Day) => ({ id: d, label: titleCase(d).slice(0, 3) }));
 
@@ -243,21 +292,40 @@ const mealQuestions = (meal: Meal): Question[] => [
     label: titleCase(meal),
     pick: 'many',
     choices: (lib, answers) => (mealsAWeek(answers, meal) === 0 ? [] : mainCategories(lib)).map((c) => ({ id: String(c.id), label: categoryLabel(c) })),
-    start: (lib) => mainCategories(lib).filter((c) => MEAL_START[meal].main.includes(c.name)).map((c) => String(c.id)),
+    start: (lib) => mainCategories(lib).filter((c) => STARTING_CATEGORIES.get(c.name)?.usual?.includes(meal)).map((c) => String(c.id)),
+    aboutRows: true,
+    isAdded: (lib, id) => lib.added.categories.has(Number(id)),
   },
   {
     id: sidesQuestion(meal),
     label: `Also at ${meal}`,
     pick: 'many',
     choices: (lib, answers) => (mealsAWeek(answers, meal) === 0 ? [] : sideParts(lib)).map((p) => ({ id: String(p.id), label: p.name })),
-    start: (lib) => sideParts(lib).slice(0, MEAL_START[meal].sides).map((p) => String(p.id)),
+    start: (lib) => sideParts(lib).filter((p) => p.legacy && USUAL_PART.get(p.legacy)?.includes(meal)).map((p) => String(p.id)),
+    aboutRows: true,
+    isAdded: (lib, id) => lib.added.parts.has(Number(id)),
   },
 ];
 
 export const SETUP_STEPS: readonly SetupStep[] = [
   {
+    id: CUISINE,
+    title: (lib) => (isUnmade(lib) ? 'What do you cook?' : 'Do you cook anything else?'),
+    questions: [
+      {
+        id: CUISINE,
+        label: 'Cuisines',
+        help: 'Choose one or more. Each gives you dishes to start with, and you can add your own.',
+        pick: 'many',
+        choices: cuisineChoices,
+        start: () => [],
+        required: isUnmade,
+      },
+    ],
+  },
+  {
     id: 'diet',
-    title: 'What do you eat?',
+    title: always('What do you eat?'),
     questions: [
       {
         id: 'diet',
@@ -269,31 +337,34 @@ export const SETUP_STEPS: readonly SetupStep[] = [
           const known = DIETS.filter((d) => dietaryTags(lib, d.without));
           return known.length > 1 ? known.map(({ id, label, hint }) => ({ id, label, hint })) : [];
         },
-        start: () => ['veg'],
+        // Nobody is taken for a vegetarian, and nobody gets meat by only pressing Next.
+        start: () => [],
+        required: () => true,
       },
       {
         id: 'veg-days',
         label: 'Fully vegetarian days',
         help: 'No meat, fish or egg on these days. Leave empty if there are none.',
         pick: 'days',
-        choices: (lib, answers) => (lib.dishes.length > 0 && answers.diet?.[0] !== 'veg' && vegDayWithout(lib) ? DAY_CHOICES : []),
+        choices: (lib, answers) => (lib.dishes.length > 0 && answers.diet && answers.diet[0] !== 'veg' && vegDayWithout(lib) ? DAY_CHOICES : []),
         start: () => [],
       },
     ],
   },
   {
     id: 'meals',
-    title: 'What are your meals like?',
+    title: always('What are your meals like?'),
     note: (lib) => {
-      const examples = mainCategories(lib).map((c) =>
-        `${categoryLabel(c)}: ${lib.dishes.filter((d) => d.category_id === c.id).slice(0, 3).map((d) => d.name).join(', ')}`);
-      return examples.length ? `Choose one or more for each meal, or none if anything will do. ${examples.join('. ')}.` : undefined;
+      const categories = mainCategories(lib);
+      const examples = categories.map((c) =>
+        `${categoryLabel(c)}: ${lib.dishes.filter((d) => d.category_id === c.id).slice(0, categories.length > 5 ? 2 : 3).map((d) => d.name).join(', ')}`);
+      return examples.length ? `Choose one or more for each meal, or none if anything will do. For example:\n${examples.join('\n')}` : undefined;
     },
     questions: [...skipQuestions, ...MEALS.flatMap(mealQuestions)],
   },
   {
     id: 'often',
-    title: 'How often do you eat meat and fish?',
+    title: always('How often do you eat meat and fish?'),
     questions: [
       {
         id: 'meat-often',
@@ -313,21 +384,22 @@ export const SETUP_STEPS: readonly SetupStep[] = [
   },
   {
     id: 'region',
-    title: 'Which food do you cook most?',
+    title: always('Which food do you cook most?'),
     questions: [
       {
         id: 'region',
-        label: 'Region',
+        label: 'Cuisine or region',
         help: 'The week leans this way; other dishes still appear.',
         pick: 'one',
         choices: regionChoices,
         start: () => [NO_REGION],
+        aboutRows: true,
       },
     ],
   },
   {
     id: 'never',
-    title: 'Is there anything you never want?',
+    title: always('Is there anything you never want?'),
     questions: [
       {
         id: 'never',
@@ -336,6 +408,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
         pick: 'dishes',
         choices: dishChoices,
         start: () => [],
+        aboutRows: true,
       },
     ],
   },
@@ -362,14 +435,25 @@ export function answersFor(lib: SetupLibrary, edited: Answers, saved: Answers = 
     for (const q of step.questions) {
       const choices = q.choices(lib, out);
       if (choices.length === 0) continue;
-      const was = validAnswer(q, choices, saved[q.id]);
+      const old = validAnswer(q, choices, saved[q.id]);
+      const was = old?.length && q.isAdded ? [...old, ...(validAnswer(q, choices, q.start(lib)) ?? []).filter((id) => !old.includes(id) && q.isAdded!(lib, id))] : old;
+      // An empty answer stays empty: it already leaves room for everything.
       const answer = skipped.has(step.id)
         ? was
-        : validAnswer(q, choices, edited[q.id]) ?? was ?? validAnswer(q, choices, q.start(lib)) ?? (q.pick === 'one' ? [choices[choices.length - 1].id] : []);
+        : validAnswer(q, choices, edited[q.id]) ?? was ?? validAnswer(q, choices, q.start(lib)) ?? (q.required?.(lib) ? undefined : q.pick === 'one' ? [choices[choices.length - 1].id] : []);
       if (answer) out[q.id] = answer;
     }
   }
   return out;
+}
+
+/** Whether a question asked has to be answered before going on. */
+export const isMissing = (lib: SetupLibrary, answers: Answers, question: Question): boolean => !!question.required?.(lib) && !answers[question.id]?.length;
+
+/** What of `edited` still means the same once other cuisines are chosen. */
+export function withoutRows(edited: Answers): Answers {
+  const aboutRows = new Set(SETUP_STEPS.flatMap((s) => s.questions).filter((q) => q.aboutRows).map((q) => q.id));
+  return Object.fromEntries(Object.entries(edited).filter(([id]) => !aboutRows.has(id)));
 }
 
 export interface AskedQuestion { question: Question; choices: Choice[] }

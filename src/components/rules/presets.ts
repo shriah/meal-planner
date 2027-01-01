@@ -53,7 +53,7 @@ export function rulePresets(parts: readonly Pick<PlannerPart, 'id' | 'legacy'>[]
     } satisfies RulePreset]),
     ...(nonVeg === undefined ? [] : [{
       id: 'non-veg-cap',
-      name: 'At most 2 non-veg dishes a week',
+      name: 'At most 2 dishes with meat or fish a week',
       spec: { template: 'limit', params: { match: is('tags', nonVeg), per: 'week', max: 2 } },
     } satisfies RulePreset]),
   ]

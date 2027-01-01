@@ -2,29 +2,23 @@ import { beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { is } from '@/planner';
 import { capRules, defaultRules, pairingCategories, ruleDays, RuleSpecSchema } from '@/rules';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { CONVERTED_TAG_GROUP_KEYS, CONVERTED_TAG_GROUPS } from '@/db/parts';
 import { resolveSeededCurryCompatibilityIds } from '@/db/seed-data';
 import { getCategoriesByPart } from '@/services/category-db';
 import { getComponentsByPart, getOwnedRule, getOwnedRules } from '@/services/food-db';
 import { getParts } from '@/services/parts-db';
-import { deleteCategory } from '@/services/category-db';
-import { deleteComponent } from '@/services/food-db';
-import { deletePart } from '@/services/parts-edit';
-import { deleteTagGroup } from '@/services/tag-groups-db';
-import { loadPlanningInput } from '@/services/planning';
 import type { ComponentRecord } from '@/types/component';
 import type { ConvertedPartKey } from '@/types/part';
 
 /** The categories of the starting part carrying `legacy`, by name. */
 const categoriesOf = async (legacy: ConvertedPartKey) => getCategoriesByPart((await getParts()).find((p) => p.legacy === legacy)!.id);
-import { OLD_DISH_KEYS, type OldDish } from './old-dish';
-import { materializePooriSeed, materializeSeedComponents } from './seed-data';
+import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
+import { materializePooriSeed, materializeSeedComponents } from '@/db/seed-data';
 
 /**
  * The seed data's own record of each stored dish (its type, curry type and tags): the stored dishes keep none of it.
- * The seed adds Poori first, then the rest in seed order, so the dishes pair up with it in id order.
+ * Poori comes first, then the rest in seed order, so the dishes pair up with it in id order.
  */
 async function seedRows(): Promise<Map<number, Omit<OldDish, 'id'>>> {
   const lookup = { base: { 'rice-based': 1, 'bread-based': 2, other: 3 }, extra: { liquid: 11, crunchy: 12, condiment: 13, dairy: 14, sweet: 15 } };
@@ -34,7 +28,7 @@ async function seedRows(): Promise<Map<number, Omit<OldDish, 'id'>>> {
   return new Map(stored.map((c, i) => [c.id, rows[i]]));
 }
 
-describe('runSeed', () => {
+describe('the Indian library', () => {
   beforeEach(async () => {
     await db.categories.clear();
     await db.components.clear();
@@ -45,21 +39,8 @@ describe('runSeed', () => {
     await db.app_state.clear();
   });
 
-  it('seeds once when two calls overlap', async () => {
-    await runSeed();
-    const once = { components: await db.components.count(), rules: await db.rules.count(), categories: await db.categories.count() };
-    await db.categories.clear();
-    await db.components.clear();
-    await db.rules.clear();
-    await db.app_state.clear(); // the first-run flag is what says the library is new
-
-    await Promise.all([runSeed(), runSeed()]);
-
-    expect({ components: await db.components.count(), rules: await db.rules.count(), categories: await db.categories.count() }).toEqual(once);
-  });
-
   it('creates built-in base and extra category rows before seed-dependent records', async () => {
-    await runSeed();
+    await seedIndianLibrary();
 
     const baseCategories = await categoriesOf('base');
     const extraCategories = await categoriesOf('extra');
@@ -79,7 +60,7 @@ describe('runSeed', () => {
   });
 
   it('covers all four component types with category-backed component data', async () => {
-    await runSeed();
+    await seedIndianLibrary();
 
     const [bases, curries, subzis, extras] = await Promise.all((await getParts()).map((p) => getComponentsByPart(p.id)));
 
@@ -123,7 +104,7 @@ describe('runSeed', () => {
   });
 
   it('turns the calendar tags in the seed data into day rules each dish owns', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const components = await db.components.toArray();
     // Only fasting and festive stay tags (values 1 and 2 of the Occasion group); the days became rules.
     const occasion = (await db.tag_groups.toArray()).find((g) => g.legacy === 'occasion')!;
@@ -163,7 +144,7 @@ describe('runSeed', () => {
   });
 
   it('seeds the default rules, with the extras limits as rules, and base-category meal windows', async () => {
-    await runSeed();
+    await seedIndianLibrary();
 
     const rules = await db.rules.toArray();
     const categoryRuleNames = new Set([
@@ -200,7 +181,7 @@ describe('runSeed', () => {
   });
 
   it('gives a new library one curry and one subzi per meal as two rules, right after the defaults', async () => {
-    await runSeed();
+    await seedIndianLibrary();
 
     const rules = await db.rules.orderBy('id').toArray();
     const parts = await getParts();
@@ -212,20 +193,9 @@ describe('runSeed', () => {
     expect(rules.filter((r) => r.name.startsWith('At most one '))).toHaveLength(2);
   });
 
-  it('is idempotent and does not duplicate seeded categories or components', async () => {
-    await runSeed();
-    const categoryCountAfterFirst = await db.categories.count();
-    const componentCountAfterFirst = await db.components.count();
-
-    await runSeed();
-
-    expect(await db.categories.count()).toBe(categoryCountAfterFirst);
-    expect(await db.components.count()).toBe(componentCountAfterFirst);
-  });
-
   describe('parts and tag groups', () => {
     it('gives a new library the four parts and four tag groups, and every dish its part, category and tags', async () => {
-      await runSeed();
+      await seedIndianLibrary();
 
       const parts = (await db.parts.toArray()).sort((a, b) => a.position - b.position);
       expect(parts.map((p) => [p.name, p.varied])).toEqual([['Base', true], ['Curry', true], ['Subzi', true], ['Extras', false]]);
@@ -258,169 +228,6 @@ describe('runSeed', () => {
       expect(new Set(categories.filter((c) => c.part_id === curryPart).map((c) => c.name)).size)
         .toBe(categories.filter((c) => c.part_id === curryPart).length);
       expect(components.some((c) => (seed.get(c.id)?.dietary_tags ?? []).length > 0 && Object.values(c.tags).some((v) => v.length > 0))).toBe(true);
-    });
-
-    it('creates no duplicate parts, tag groups or curry categories when run twice', async () => {
-      await runSeed();
-      const once = { parts: await db.parts.count(), groups: await db.tag_groups.count(), categories: await db.categories.count() };
-      await db.components.clear();
-      await db.rules.clear();
-
-      await runSeed();
-
-      expect({ parts: await db.parts.count(), groups: await db.tag_groups.count(), categories: await db.categories.count() }).toEqual(once);
-    });
-
-    it('returns the parts and tag groups a database already has, unchanged', async () => {
-      const first = await ensurePartsAndTagGroups();
-      expect(first.parts).toHaveLength(4);
-      expect(first.tagGroups).toHaveLength(4);
-      await db.parts.update(first.parts[0].id, { varied: false });
-
-      const again = await ensurePartsAndTagGroups();
-
-      expect(again.parts.map((p) => [p.name, p.varied])).toEqual([['Base', false], ['Curry', true], ['Subzi', true], ['Extras', false]]);
-      expect(await db.parts.count()).toBe(4);
-      expect(await db.tag_groups.count()).toBe(4);
-      expect(again.tagGroups.map((g) => g.id)).toEqual(first.tagGroups.map((g) => g.id));
-    });
-
-    it('gives a library that holds some parts none of the starting ones, and does not seed it', async () => {
-      const at = new Date().toISOString();
-      await db.parts.bulkAdd([
-        { name: 'Curry', position: 0, varied: true, legacy: 'curry', created_at: at },
-        { name: 'Base', position: 1, varied: true, legacy: 'base', created_at: at },
-      ] as never[]);
-
-      await runSeed();
-
-      expect((await db.parts.toArray()).map((p) => p.name)).toEqual(['Curry', 'Base']);
-      expect(await db.components.count()).toBe(0);
-    });
-
-    it('creates no fifth part or fifth tag group when the converted ones were renamed', async () => {
-      const { parts, tagGroups } = await ensurePartsAndTagGroups();
-      await db.parts.update(parts[0].id, { name: 'Mains' });
-      await db.tag_groups.update(tagGroups[2].id, { name: 'Where from' });
-
-      await runSeed();
-
-      expect((await db.parts.toArray()).map((p) => [p.name, p.legacy])).toEqual([
-        ['Mains', 'base'], ['Curry', 'curry'], ['Subzi', 'subzi'], ['Extras', 'extra'],
-      ]);
-      expect(await db.tag_groups.count()).toBe(4);
-      const idOfBase = parts[0].id;
-      const dishes = await db.components.toArray();
-      const seed = await seedRows();
-      const bases = dishes.filter((d) => seed.get(d.id)?.componentType === 'base');
-      expect(bases.length).toBeGreaterThan(0);
-      for (const c of bases) expect(c.part_id).toBe(idOfBase);
-    });
-
-    it('never recreates a starting part the user deleted', async () => {
-      await ensurePartsAndTagGroups();
-      const extras = (await db.parts.toArray()).find((p) => p.legacy === 'extra')!;
-      await db.parts.delete(extras.id);
-
-      const { parts } = await ensurePartsAndTagGroups();
-
-      expect(parts.map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi']);
-    });
-
-    it('never recreates a starting tag group the user deleted, and then does not seed (the seed needs all four)', async () => {
-      await ensurePartsAndTagGroups();
-      const region = (await db.tag_groups.toArray()).find((g) => g.name === 'Region')!;
-      await db.tag_groups.delete(region.id);
-
-      await runSeed();
-
-      expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Dietary', 'Protein', 'Occasion']);
-      expect(await db.components.count()).toBe(0);
-    });
-    it('recreates nothing when every dish, part and tag group was deleted and the seed runs again', async () => {
-      await runSeed();
-      await db.components.clear();
-      await db.categories.clear();
-      await db.rules.clear();
-      await db.parts.clear();
-      await db.tag_groups.clear();
-
-      await runSeed();
-
-      expect(await db.parts.count()).toBe(0);
-      expect(await db.tag_groups.count()).toBe(0);
-      expect(await db.components.count()).toBe(0);
-      expect(await db.rules.count()).toBe(0);
-      expect(await db.categories.count()).toBe(0);
-    });
-
-    it('does not seed a started library that has parts and no dishes', async () => {
-      await ensurePartsAndTagGroups();
-      await db.app_state.put({ id: 'app', initialised: true });
-
-      await runSeed();
-
-      expect(await db.components.count()).toBe(0);
-      expect(await db.rules.count()).toBe(0);
-      expect(await db.parts.count()).toBe(4);
-    });
-
-    it('seeds a new library as before and ends started', async () => {
-      expect(await db.app_state.get('app')).toBeUndefined();
-
-      await runSeed();
-
-      // Guided setup waits for a library that was just given its dishes.
-      expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true, setup: 'pending' });
-      expect(await db.parts.count()).toBe(4);
-      expect(await db.components.count()).toBeGreaterThan(0);
-    });
-
-    it('creates one set of starting parts when two calls overlap', async () => {
-      await Promise.all([runSeed(), runSeed()]);
-
-      expect(await db.parts.count()).toBe(4);
-      expect(await db.tag_groups.count()).toBe(4);
-    });
-
-    it('leaves everything deleted after the database is closed and opened again', async () => {
-      await runSeed();
-      for (const c of await db.components.toArray()) await deleteComponent(c.id);
-      for (const c of await db.categories.toArray()) await deleteCategory(c.id);
-      for (const p of await getParts()) await deletePart(p.id);
-      for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
-
-      db.close();
-      await db.open();
-      await runSeed();
-      const input = await loadPlanningInput();
-
-      expect(input.parts).toEqual([]);
-      expect(input.library).toEqual([]);
-      expect(input.categories).toEqual([]);
-      expect(await db.tag_groups.count()).toBe(0);
-      expect(await db.parts.count()).toBe(0);
-      expect(await db.components.count()).toBe(0);
-      expect(await db.categories.count()).toBe(0);
-      // Every rule that named a deleted part, dish, category or tag went with it; only the two frequency preferences name none.
-      expect((await db.rules.toArray()).map((r) => r.default_key).sort()).toEqual(['avoid-rare', 'prefer-frequent']);
-    });
-
-    it('marks the library started even when the seed is skipped, so parts deleted afterwards stay deleted', async () => {
-      // A new library holding only three of the four starting tag groups: the parts are made, the seed is skipped.
-      const at = new Date().toISOString();
-      await db.tag_groups.bulkAdd(CONVERTED_TAG_GROUP_KEYS.slice(0, 3).map((k, position) => {
-        const { name, multiple, values } = CONVERTED_TAG_GROUPS[k];
-        return { name, position, multiple, values: values.map((v, i) => ({ id: i + 1, name: v })), legacy: k, created_at: at };
-      }) as never[]);
-      await runSeed();
-      expect(await db.parts.count()).toBe(4);
-      expect(await db.components.count()).toBe(0);
-      await db.parts.clear();
-
-      await runSeed();
-
-      expect(await db.parts.count()).toBe(0);
     });
   });
 });

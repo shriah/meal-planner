@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { saveWeekPlan } from '@/services/plan-db';
 import { listenForRestore } from '@/services/restored';
 import { takeSnapshot } from '@/services/snapshot';
@@ -21,7 +21,7 @@ beforeEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
   await Promise.all(db.tables.map((t) => t.clear()));
-  await runSeed();
+  await seedIndianLibrary();
   await saveWeekPlan('2026-01-05', { slots: [] }, {});
   vi.spyOn(window.location, 'reload').mockImplementation(reload);
 });

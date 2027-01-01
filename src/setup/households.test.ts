@@ -2,12 +2,14 @@
 // the rules, so a rule that means something else than its question fails here.
 import { describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { buildShoppingList } from '@/services/shopping-list';
 import { saveSetup } from '@/services/setup-db';
+import { readLibrary } from '@/services/library-rows';
 import { loadPlanningInput } from '@/services/planning';
 import { planFromData, type PlanningInput } from '@/services/plan-generation';
 import type { Day, Meal } from '@/planner';
+import { setupLibrary } from './library';
 import { answersFor, SETUP_STEPS, type Answers } from './questions';
 
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -29,10 +31,9 @@ const dish = (input: PlanningInput, id: number): Dish => {
 /** Answers given by label, as a person taps them. */
 async function household(taps: Record<string, string[]>) {
   await db.transaction('rw', db.tables, () => Promise.all(db.tables.map((t) => t.clear())));
-  await runSeed();
-  const input = await loadPlanningInput();
-  const lib = { dishes: input.library, categories: input.categories, parts: input.parts, tagGroups: input.tagGroups! };
-  let answers: Answers = answersFor(lib, {});
+  await seedIndianLibrary();
+  const lib = setupLibrary(await readLibrary());
+  let answers: Answers = answersFor(lib, { diet: ['veg'] });
   for (const step of SETUP_STEPS) {
     for (const q of step.questions) {
       if (!taps[q.id]) continue;

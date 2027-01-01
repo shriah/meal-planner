@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { cuisinesOf } from '@/cuisines'
 import type { SetupChanges } from '@/services/setup-db'
 import type { SetupRule } from '@/setup/rules'
 import { useSetupTrial } from './useSetup'
@@ -12,6 +13,10 @@ interface SetupReviewProps {
   skipped: ReadonlySet<string>
   /** The rules of the steps that were answered, less those the person keeps their own version of. */
   shown: readonly SetupRule[]
+  /** The cuisines chosen just now, whose dishes are stored with the answers. */
+  cuisines: readonly string[]
+  /** The library holds no dish, so there is nothing to plan or to make rules about. */
+  isEmpty: boolean
 }
 
 const Names = ({ names }: { names: readonly string[] }) => (
@@ -19,11 +24,17 @@ const Names = ({ names }: { names: readonly string[] }) => (
 )
 
 /** What saving will do, in words, with a trial week that shows whether the dishes allow it. */
-export function SetupReview({ wanted, changes, skipped, shown }: SetupReviewProps) {
-  const trial = useSetupTrial(wanted, skipped)
+export function SetupReview(props: SetupReviewProps) {
+  if (props.isEmpty) return <p className="text-sm">Your library starts empty. Add your own dishes to it, and then plan a week. You can come back to this setup from the Rules page.</p>
+  return <Outcome {...props} />
+}
+
+function Outcome({ wanted, changes, skipped, shown, cuisines }: SetupReviewProps) {
+  const trial = useSetupTrial(wanted, skipped, cuisines)
   const dropped = changes.remove.filter((r) => !wanted.some((w) => w.setup_key === r.setup_key))
   return (
     <div className="space-y-6">
+      {cuisines.length > 0 && <p className="text-sm">You get the dishes of: {cuisinesOf(cuisines).map((c) => c.label).join(', ')}.</p>}
       {shown.length > 0 ? <Names names={shown.map((r) => r.name)} /> : <p className="text-sm">Nothing new: any dish may be planned on any day.</p>}
       {dropped.length > 0 && (
         <section className="space-y-2">

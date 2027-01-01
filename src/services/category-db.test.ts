@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { legacyPartIds } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { addCategory, getCategoriesByPart } from '@/services/category-db';
 import type { PartRecord } from '@/types/part';
 

@@ -20,17 +20,18 @@ export function oldVocabularyHits(text: string): string[] {
 
 /** Files allowed to use the old vocabulary, each with why. Per file, never a directory: a new file must earn its entry. */
 const ALLOWED: Record<string, string> = {
-  // Conversion, seed and upgrades: they read data written in the old terms.
+  // Conversion, starting data and upgrades: they read data written in the old terms.
   'db/client.ts': 'Dexie upgrades up to v29 read old rows',
   'db/parts.ts': 'the four starting parts and tag groups, the old-to-new conversion tables, and areCurryTypes (the Curry part by its marker)',
   'db/old-dish.ts': 'the shape of a dish as stored before v28, read by the upgrade',
-  'db/old-category.ts': 'CategoryKind: the kind a category carried before v29, read by the upgrades and the seed',
+  'db/old-category.ts': 'CategoryKind: the kind a category carried before v29, read by the upgrades',
   'db/legacy-rules.ts': 'upgrade v19/v24 rewrites of stored rules',
   'db/legacy-v14.ts': 'upgrade v14 rewrite of stored rules',
   'db/rules-over-parts.ts': 'upgrade v27 maps stored rules from old fields to parts and tags',
   'db/plan-upgrade.ts': 'upgrade of stored plans and meals written by old slot',
   'db/seed-data.ts': 'the starting dishes are written in the old terms',
-  'db/seed.tsx': 'the seed converts its old-term dishes into parts and tags',
+  'cuisines/indian.ts': 'puts those starting dishes in the terms of a cuisine, over the four starting parts',
+  'cuisines/common.ts': 'the first part of the other cuisines is the starting part of the same marker',
   // Stored-rule vocabulary: rules saved before rules named parts are still read, shown and refused by name.
   'planner/matcher.ts': 'FIELDS and FieldValues read old-field conditions in stored rules',
   'planner/types.ts': 'ROLES and the part `legacy` key: the old types stored rules name',

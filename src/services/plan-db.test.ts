@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { db } from '@/db/client';
 import { saveWeekPlan, getWeekPlan } from '@/services/plan-db';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import type { WeeklyPlan } from '@/types/plan';
 
 // ─── Helper: make a minimal valid WeeklyPlan ──────────────────────────────────

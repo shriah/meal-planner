@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import * as foodDb from '@/services/food-db';
 import { ComponentForm } from './ComponentForm';
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup';

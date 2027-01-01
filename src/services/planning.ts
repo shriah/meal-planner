@@ -4,7 +4,7 @@ import type { RuleRecord } from '@/rules';
 import { planFromData, type PlanningInput, type PlanningOptions, type PlanningOutcome, type PlanProblem } from './plan-generation';
 
 export async function loadPlanningInput(): Promise<PlanningInput> {
-  // Read-only (it runs inside live queries); `runSeed` gives a new library its parts. Any part may be missing.
+  // Read-only (it runs inside live queries); guided setup gives a new library its parts. Any part may be missing.
   const [partRows, library, categories, rules, tagGroups] = await Promise.all([
     db.parts.toArray(),
     db.components.toArray(),

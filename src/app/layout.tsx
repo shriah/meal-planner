@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: { default: "Food Planner", template: "%s · Food Planner" },
-  description: "Plan a week of Indian meals at home. Your dishes and your rules, one plan for breakfast, lunch and dinner.",
+  description: "Plan a week of meals at home. Your dishes and your rules, one plan for breakfast, lunch and dinner.",
   applicationName: "Food Planner",
   appleWebApp: { title: "Food Planner" },
 };

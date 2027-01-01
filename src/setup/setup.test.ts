@@ -1,20 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { describeSpec, libraryNames, type RuleRecord } from '@/rules';
 import { deleteCategory, renameCategory } from '@/services/category-db';
 import { addRule, deleteComponent, deleteRule, updateRule } from '@/services/food-db';
-import { loadPlanningInput } from '@/services/planning';
+import { readLibrary } from '@/services/library-rows';
 import { deletePart } from '@/services/parts-edit';
 import { getSetupState, saveSetup, skipSetup, trySetup } from '@/services/setup-db';
 import { is } from '@/planner';
 import { answersFor, askedSteps, fishTag, MEAT_OFTEN, SETUP_STEPS, type Answers, type SetupLibrary } from './questions';
+import { NO_LIBRARY } from '@/cuisines/add-cuisines';
+import { setupLibrary } from './library';
 import { setupRules } from './rules';
 
-const library = async (): Promise<SetupLibrary> => {
-  const input = await loadPlanningInput();
-  return { dishes: input.library, categories: input.categories, parts: input.parts, tagGroups: input.tagGroups! };
-};
+const library = async (): Promise<SetupLibrary> => setupLibrary(await readLibrary());
 const questionIds = (lib: SetupLibrary, answers: Answers) => askedSteps(lib, answers).flatMap((s) => s.questions.map((q) => q.question.id));
 const setupStored = async (): Promise<RuleRecord[]> => (await db.rules.toArray()).filter((r) => r.setup_key !== undefined);
 const setupRule = async (key: string) => (await setupStored()).find((r) => r.setup_key === key);
@@ -26,14 +25,14 @@ const dish = (name: string) => lib.dishes.find((d) => d.name === name)!;
 
 beforeEach(async () => {
   await db.transaction('rw', db.tables, () => Promise.all(db.tables.map((t) => t.clear())));
-  await runSeed();
+  await seedIndianLibrary();
   lib = await library();
 });
 
 describe('the questions', () => {
-  it('starts a new library with a vegetarian week of tiffin, rice and breads', () => {
-    const answers = answersFor(lib, {});
-    expect(answers.diet).toEqual(['veg']);
+  it('starts an Indian library with tiffin, rice and breads, and takes nobody for a vegetarian', () => {
+    expect(answersFor(lib, {}).diet).toBeUndefined();
+    const answers = answersFor(lib, { diet: ['veg'] });
     expect(answers['main-breakfast']).toEqual([String(category('other').id)]);
     expect(answers['main-lunch']).toEqual([String(category('rice-based').id)]);
     expect(answers['main-dinner']).toEqual([String(category('bread-based').id)]);
@@ -45,7 +44,8 @@ describe('the questions', () => {
 
   it('asks about meat, fish and vegetarian days only of a household that eats them', () => {
     expect(questionIds(lib, answersFor(lib, {}))).not.toContain('veg-days');
-    expect(questionIds(lib, answersFor(lib, {}))).not.toContain('meat-often');
+    expect(questionIds(lib, answersFor(lib, { diet: ['veg'] }))).not.toContain('veg-days');
+    expect(questionIds(lib, answersFor(lib, { diet: ['veg'] }))).not.toContain('meat-often');
     expect(questionIds(lib, answersFor(lib, { diet: ['egg'] }))).toContain('veg-days');
     expect(questionIds(lib, answersFor(lib, { diet: ['egg'] }))).not.toContain('meat-often');
     expect(questionIds(lib, answersFor(lib, { diet: ['all'] }))).toEqual(expect.arrayContaining(['veg-days', 'meat-often', 'fish-often']));
@@ -137,16 +137,16 @@ describe('a library that lost what a question needs', () => {
     await db.tag_groups.update(group('dietary').id, { values: group('dietary').values.filter((v) => v.name !== 'eggetarian') });
     lib = await library();
     // "No egg" cannot be kept without the egg tag, so vegetarian is not offered, nor are vegetarian days.
-    expect(askedSteps(lib, { diet: ['all'] })[0].questions.map((q) => [q.question.id, q.choices.map((c) => c.id)])).toEqual([['diet', ['egg', 'all']]]);
+    expect(askedSteps(lib, { diet: ['all'] }).find((s) => s.step.id === 'diet')!.questions.map((q) => [q.question.id, q.choices.map((c) => c.id)])).toEqual([['diet', ['egg', 'all']]]);
     await db.tag_groups.delete(group('dietary').id);
     await db.tag_groups.delete(group('regional').id);
     lib = await library();
-    expect(askedSteps(lib, answersFor(lib, {})).map((s) => s.step.id)).toEqual(['meals', 'never']);
+    expect(askedSteps(lib, answersFor(lib, {})).map((s) => s.step.id)).toEqual(['cuisine', 'meals', 'never']);
   });
 
-  it('asks nothing of an empty library', () => {
-    const empty: SetupLibrary = { dishes: [], categories: [], parts: [], tagGroups: [] };
-    expect(askedSteps(empty, answersFor(empty, {}))).toEqual([]);
+  it('asks of an empty library only which cuisines to add', () => {
+    const empty = setupLibrary({ ...NO_LIBRARY, cuisines: ['own'] });
+    expect(askedSteps(empty, answersFor(empty, {})).map((s) => s.step.id)).toEqual(['cuisine']);
     expect(setupRules(empty, answersFor(empty, {}))).toEqual([]);
   });
 });
@@ -225,7 +225,7 @@ describe('saving', () => {
 
   it('keeps the seed\'s meal rules when the meals are skipped the first time', async () => {
     const skipped = new Set(['meals']);
-    await saveSetup(lib, answersFor(lib, {}, {}, skipped), skipped);
+    await saveSetup(lib, answersFor(lib, { diet: ['veg'] }, {}, skipped), skipped);
     expect(await names()).toEqual(['Bread-based: dinner only', 'No meat, fish or egg', 'Other: breakfast and dinner', 'Rice-based: lunch only']);
   });
 
@@ -239,7 +239,7 @@ describe('saving', () => {
 describe('the trial week', () => {
   it('breaks nothing with the starting answers, and writes nothing', async () => {
     const before = await db.rules.toArray();
-    expect((await trySetup(setupRules(lib, answersFor(lib, {})), new Set())).broken).toEqual([]);
+    expect((await trySetup(setupRules(lib, answersFor(lib, { diet: ['veg'] })), new Set())).broken).toEqual([]);
     expect(await db.rules.toArray()).toEqual(before);
   });
 
@@ -258,13 +258,13 @@ describe('whether setup is offered', () => {
     expect((await getSetupState()).setup).toBe('pending');
     await skipSetup();
     expect((await getSetupState()).setup).toBe('skipped');
-    await runSeed();
+    await seedIndianLibrary();
     expect((await getSetupState()).setup).toBe('skipped');
   });
 
   it('does not wait on a library that existed before, and closing setup there writes nothing', async () => {
     await db.app_state.put({ id: 'app', initialised: true });
-    await runSeed();
+    await seedIndianLibrary();
     expect((await getSetupState()).setup).toBeUndefined();
     await skipSetup();
     expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true });

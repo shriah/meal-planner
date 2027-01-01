@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { legacyPartIds } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { defaultRules } from '@/rules/defaults';
 import type { RuleRecord } from '@/rules';
 import { getParts } from '@/services/parts-db';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { markInitialised } from '@/db/app-state';
 import { addPart, deletePart, previewDeletePart, movePart, renamePart, setPartVaried, syncStockDefaults } from '@/services/parts-edit';
 
@@ -93,7 +93,7 @@ describe('parts service', () => {
     await markInitialised();
     db.close();
     await db.open();
-    await runSeed();
+    await seedIndianLibrary();
     await ensurePartsAndTagGroups();
     expect(await getParts()).toEqual([]);
     expect(await db.tag_groups.count()).toBe(0);

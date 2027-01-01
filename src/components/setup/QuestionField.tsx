@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Toggle } from '@/components/ui/toggle'
@@ -31,6 +32,34 @@ function Chips({ choices, value, onChange, week = false }: {
         >
           {c.label}
         </Toggle>
+      ))}
+    </div>
+  )
+}
+
+const card = 'flex min-h-12 cursor-pointer items-center gap-3 rounded-md border border-input px-3 py-2 text-sm has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/15'
+
+const CardText = ({ choice }: { choice: Choice }) => (
+  <span>
+    <span className="font-medium">{choice.label}</span>
+    {choice.hint && <span className="block text-muted-foreground">{choice.hint}</span>}
+  </span>
+)
+
+/** Any number of choices that need more than a word. */
+function Cards({ choices, value, onChange }: { choices: readonly Choice[]; value: readonly string[]; onChange: (ids: string[]) => void }) {
+  const toggle = (choice: Choice, on: boolean) => {
+    if (!on) return onChange(value.filter((id) => id !== choice.id))
+    const others = value.filter((id) => !choices.some((c) => c.id === id && c.alone))
+    onChange(choice.alone ? [choice.id] : [...others, choice.id])
+  }
+  return (
+    <div className="grid gap-2">
+      {choices.map((c) => (
+        <label key={c.id} className={card}>
+          <Checkbox checked={value.includes(c.id)} onCheckedChange={(on) => toggle(c, on === true)} />
+          <CardText choice={c} />
+        </label>
       ))}
     </div>
   )
@@ -67,17 +96,15 @@ export function QuestionField({ question, choices, value, onChange }: QuestionFi
       {question.pick === 'one' && (
         <RadioGroup aria-labelledby={`${id}-label`} value={value[0] ?? ''} onValueChange={(v) => onChange([v])} className="grid gap-2">
           {choices.map((c) => (
-            <label key={c.id} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-md border border-input px-3 py-2 text-sm has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/15">
+            <label key={c.id} className={card}>
               <RadioGroupItem value={c.id} />
-              <span>
-                <span className="font-medium">{c.label}</span>
-                {c.hint && <span className="block text-muted-foreground">{c.hint}</span>}
-              </span>
+              <CardText choice={c} />
             </label>
           ))}
         </RadioGroup>
       )}
-      {(question.pick === 'many' || question.pick === 'days') && <Chips choices={choices} value={value} onChange={onChange} week={question.pick === 'days'} />}
+      {question.pick === 'many' && choices.some((c) => c.hint) && <Cards choices={choices} value={value} onChange={onChange} />}
+      {(question.pick === 'days' || (question.pick === 'many' && !choices.some((c) => c.hint))) && <Chips choices={choices} value={value} onChange={onChange} week={question.pick === 'days'} />}
       {question.pick === 'dishes' && <DishPicker choices={choices} value={value} onChange={onChange} />}
     </section>
   )

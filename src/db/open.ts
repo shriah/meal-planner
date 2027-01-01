@@ -1,7 +1,5 @@
 import { db } from '@/db/client'
-import { isInitialised } from '@/db/app-state'
-import { runSeed } from '@/db/seed'
-import { rememberStartingLibrary } from '@/services/starting-library'
+import { startLibrary } from '@/db/new-library'
 
 /** Why the database cannot be used, as far as the person can do something about it. */
 export type DatabaseProblem = 'unavailable' | 'full' | 'blocked' | 'outdated' | 'unknown'
@@ -28,7 +26,7 @@ export function databaseProblem(error: unknown): DatabaseProblem {
   return 'unknown'
 }
 
-/** Opens the database, upgrades it if needed and gives a new library its starting data. */
+/** Opens the database, upgrades it if needed and marks a new library as waiting for setup. */
 export async function openDatabase(): Promise<void> {
   await db.open()
   // Dexie opens a newer database with this page's older code instead of refusing. IndexedDB counts versions in tenths
@@ -37,9 +35,7 @@ export async function openDatabase(): Promise<void> {
     db.close()
     throw new NewerDatabaseError('The stored database is newer than this page.')
   }
-  const isNew = !(await isInitialised())
-  await runSeed()
-  if (isNew) await rememberStartingLibrary()
+  await startLibrary()
 }
 
 /**

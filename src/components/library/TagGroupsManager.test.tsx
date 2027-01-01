@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import * as tagDb from '@/services/tag-groups-db';
 import { getTagGroups } from '@/services/parts-db';
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup';

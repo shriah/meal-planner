@@ -8,7 +8,7 @@ import { db } from '@/db/client';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
 import { addPart } from '@/services/parts-edit';
 import type { TagGroupRecord } from '@/types/tags';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { addCategory, deleteCategory, renameCategory } from '@/services/category-db';
 import { dayRule, exclusionRule, linkRule as buildLink, pairingRule as buildPairing } from '@/rules';
 import * as foodDb from '@/services/food-db';

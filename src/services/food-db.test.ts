@@ -6,10 +6,10 @@ import {
 } from '@/rules';
 import { db, RULE_CLEANUP_NOTICE_ID } from '@/db/client';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import type { PartRecord } from '@/types/part';
 import type { ComponentRecord } from '@/types/component';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { buildCategoryMap, getBaseCategoryLabel, getExtraCategoryLabel } from '@/lib/category-labels';
 import {
   addCategory,
@@ -398,7 +398,7 @@ describe('Phase 14 category services', () => {
   });
 
   it('restores deleted default rules without touching ones that are still there, edited or not', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const byKey = async (key: string) => (await getRules()).find((r) => r.default_key === key);
     await deleteRule((await byKey('variety'))!.id);
     await deleteRule((await byKey('spacing'))!.id);
@@ -420,7 +420,7 @@ describe('restoreDefaultRules and the cap rules', () => {
   const caps = async () => (await getRules()).filter((r) => /^At most one (Curry|Subzi) per meal$/.test(r.name));
 
   it('adds back a deleted curry cap, and leaves an existing one alone', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const curryCap = (await caps()).find((r) => r.name === 'At most one Curry per meal')!;
     await deleteRule(curryCap.id);
     const before = (await getRules()).length;
@@ -434,7 +434,7 @@ describe('restoreDefaultRules and the cap rules', () => {
   });
 
   it('leaves a disabled cap and an edited cap alone, without a duplicate', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const [curryCap, subziCap] = [(await caps()).find((r) => r.name.includes('Curry'))!, (await caps()).find((r) => r.name.includes('Subzi'))!];
     await updateRule(subziCap.id, { enabled: false });
     const edited = { ...curryCap.spec, params: { ...(curryCap.spec.params as object), max: 2 } } as RuleRecord['spec'];

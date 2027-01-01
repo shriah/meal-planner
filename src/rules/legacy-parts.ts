@@ -2,8 +2,9 @@
 // every `role` and `componentType` leaf is rewritten to a `part` leaf. Conversion only; stored rules are not changed.
 import type { Constraint, Matcher, PlannerPart } from '@/planner';
 import { isLeaf } from '@/planner';
+type StartingPart = NonNullable<PlannerPart['legacy']>;
 /** A converted part, by the old component type it was made from (`PlannerPart.legacy`). */
-type ComponentType = NonNullable<PlannerPart['legacy']>;
+type ComponentType = Exclude<StartingPart, 'side'>;
 import type { Names } from './describe';
 
 /** The part id of each component type (same shape as `LegacyParts` in `src/db/parts.ts`). */
@@ -20,10 +21,11 @@ export interface RuleParts {
  * The part id of each component type, read from the stored `legacy` markers, or undefined unless all four converted
  * parts are still in the library (any of them can be deleted). Only rules stored before rules named parts need this.
  */
-export function typePartIds(parts: readonly { id: number; legacy?: ComponentType }[]): LegacyParts | undefined {
-  const ids: Partial<LegacyParts> = {};
+export function typePartIds(parts: readonly { id: number; legacy?: StartingPart }[]): LegacyParts | undefined {
+  const ids: Partial<Record<StartingPart, number>> = {};
   for (const p of parts) if (p.legacy) ids[p.legacy] ??= p.id;
-  return ids.base !== undefined && ids.curry !== undefined && ids.subzi !== undefined && ids.extra !== undefined ? ids as LegacyParts : undefined;
+  return ids.base !== undefined && ids.curry !== undefined && ids.subzi !== undefined && ids.extra !== undefined
+    ? { base: ids.base, curry: ids.curry, subzi: ids.subzi, extra: ids.extra } : undefined;
 }
 
 /**

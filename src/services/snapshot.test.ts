@@ -2,7 +2,7 @@ import Dexie from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setApiKey } from '@/assistant/key-store';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { VersionedDexie } from '@/db/versioned-dexie';
 import { parseSpec } from '@/rules';
 import { addOwnLine, getShoppingList, setIngredientGroup, setTicked } from './shopping-db';
@@ -17,7 +17,7 @@ const throughJson = (s: Snapshot): Snapshot => JSON.parse(JSON.stringify(s));
 
 /** The starting library with one planned week, a skipped meal, a leftover, a lock and ingredients. */
 async function fillLibrary() {
-  await runSeed();
+  await seedIndianLibrary();
   const [first, second] = await db.components.toArray();
   const none = Object.fromEntries((await db.parts.toArray()).map((p) => [p.id, []]));
   await db.components.update(first.id, { ingredients: ['wheat flour', 'oil'], notes: 'பூரி — fried' });
@@ -76,7 +76,7 @@ describe('snapshot', () => {
     ]);
     expect((await getWeekPlan('2026-01-05'))?.locks['monday-lunch']).toHaveLength(1);
     // The library counts as started, so the next open does not seed it again.
-    await runSeed();
+    await seedIndianLibrary();
     expect(await contents()).toEqual(snapshot.tables);
     // A new dish gets an id no restored dish has.
     const dish = snapshot.tables.components[0];
