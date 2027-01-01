@@ -58,6 +58,19 @@ const RETRY_AFTER_MS = 1_000
 /** `name` is a word such as `daily_quota_exceeded`. The message beside it can quote the address, so it is not read. */
 const resendError = z.object({ name: z.string().regex(/^[a-z_]{1,60}$/) })
 
+/** Why an answer refuses the email. One that is not Resend's own, as from the network in front of it, is told apart by its error number. */
+async function refusalCode(response: Response): Promise<string> {
+  const text = await response.text().catch(() => '')
+  let body: unknown
+  try {
+    body = JSON.parse(text)
+  } catch {
+    const number = /\berror code:? (\d{3,5})\b/i.exec(text)?.[1]
+    return `HTTP_${response.status}_NOT_FROM_RESEND${number ? `_${number}` : ''}`
+  }
+  return resendError.safeParse(body).data?.name.toUpperCase() ?? `HTTP_${response.status}`
+}
+
 /** One plain request, tried twice when a second try can help. */
 export const throughResend = ({ apiKey, from }: { apiKey: string; from: string }, { url = RESEND_URL, retryAfterMs = RETRY_AFTER_MS } = {}): SendEmail =>
   async ({ key, to, subject, text, html }) => {
@@ -66,7 +79,8 @@ export const throughResend = ({ apiKey, from }: { apiKey: string; from: string }
       try {
         response = await fetch(url, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+          // Resend refuses a request that does not name its program.
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': key, 'User-Agent': 'food-planner/1.0' },
           body: JSON.stringify({ from, to: [to], subject, text, html }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         })
@@ -74,11 +88,10 @@ export const throughResend = ({ apiKey, from }: { apiKey: string; from: string }
         return new EmailRefused('NO_ANSWER', { cause })
       }
       if (response.ok) return null
-      const { data } = resendError.safeParse(await response.json().catch(() => undefined))
-      return new EmailRefused(data?.name.toUpperCase() ?? `HTTP_${response.status}`)
+      return new EmailRefused(await refusalCode(response))
     }
     /** Not the daily or monthly quota, a wrong key or a domain that is not verified: those stay as they are. */
-    const mayPass = ({ code }: EmailRefused) => /^(NO_ANSWER|HTTP_5\d\d|RATE_LIMIT_EXCEEDED|APPLICATION_ERROR|INTERNAL_SERVER_ERROR|CONCURRENT_IDEMPOTENT_REQUESTS)$/.test(code)
+    const mayPass = ({ code }: EmailRefused) => /^(NO_ANSWER|HTTP_5\d\d(_NOT_FROM_RESEND(_\d+)?)?|RATE_LIMIT_EXCEEDED|APPLICATION_ERROR|INTERNAL_SERVER_ERROR|CONCURRENT_IDEMPOTENT_REQUESTS)$/.test(code)
 
     let failure = await attempt()
     if (failure && mayPass(failure)) {
