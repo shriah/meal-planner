@@ -52,12 +52,9 @@ export function describeLink(dishName: string, link: DishLink, names: Names): st
   return `${dishName} is ${STRENGTH_WORDS[link.strength].word} ${what} ${listed}${scopeText(link)}`;
 }
 
-/** "Usually only with Idli, Dosa, at lunch"; for an unscoped, always goes-with link to base categories, just the names. */
+/** "Usually only with Idli, Dosa, at lunch". */
 export function shortLink(link: DishLink, names: Names): string {
   const listed = link.values.map((v) => valueName(link, v, names)).join(', ');
-  const unscoped = !link.scope?.days?.length && !link.scope?.meals?.length;
-  const pairing = link.mode === 'with' && link.target.kind === 'category' && names.firstPart !== undefined && link.target.part === names.firstPart;
-  if (pairing && link.strength === 'always' && unscoped) return listed;
   const word = link.strength === 'always' ? '' : STRENGTH_WORDS[link.strength].label;
   const what = addedWhen(link, names) ? 'added with' : { with: 'only with', serve: 'served with', comes: 'comes with', never: 'not with' }[link.mode];
   const parts = whenParts(link.when).map(([, ids]) => ids.map((id) => names.component?.(id) ?? 'a deleted dish').join(' or '));

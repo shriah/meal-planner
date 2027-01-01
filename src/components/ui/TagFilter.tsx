@@ -11,27 +11,53 @@ interface TagFilterProps {
   onToggle: (groupId: number, valueId: number) => void
   /** True for a value that would match nothing; such a value stays usable while it is active. */
   isDisabled?: (groupId: number, valueId: number) => boolean
+  /** Gives each group its name and a line of its own. */
+  labelled?: boolean
 }
 
-/** One row of filter chips per tag group, operable by keyboard and screen reader. */
-export function TagFilter({ groups, active, onToggle, isDisabled }: TagFilterProps) {
+export interface FilterOption<T> {
+  id: T
+  label: string
+  on: boolean
+  disabled?: boolean
+}
+
+/** The filter chips of one group. `labelled` gives the group its name and a line of its own. */
+export function FilterChips<T extends string | number>({ name, options, onToggle, labelled = false }: {
+  name: string
+  options: readonly FilterOption<T>[]
+  onToggle: (id: T) => void
+  labelled?: boolean
+}) {
+  const chips = options.map(({ id, label, on, disabled = false }) => (
+    <Badge key={id} asChild variant={on ? 'default' : 'outline'} className="cursor-pointer text-sm px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed">
+      <button type="button" aria-pressed={on} disabled={disabled} onClick={() => onToggle(id)}>
+        {label}
+      </button>
+    </Badge>
+  ))
+  if (!labelled) return <div role="group" aria-label={name} className="contents">{chips}</div>
   return (
-    <div className="flex flex-wrap gap-2">
-      {groups.map(group => (
-        <div key={group.id} role="group" aria-label={group.name} className="contents">
-          {group.values.map(value => {
-            const on = active[group.id]?.includes(value.id) ?? false
-            const disabled = !on && (isDisabled?.(group.id, value.id) ?? false)
-            return (
-              <Badge key={value.id} asChild variant={on ? 'default' : 'outline'} className="cursor-pointer text-sm px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed">
-                <button type="button" aria-pressed={on} disabled={disabled} onClick={() => onToggle(group.id, value.id)}>
-                  {value.name}
-                </button>
-              </Badge>
-            )
-          })}
-        </div>
-      ))}
+    <div role="group" aria-label={name} className="space-y-1.5">
+      <p className="text-sm text-muted-foreground">{name}</p>
+      <div className="flex flex-wrap gap-2">{chips}</div>
     </div>
   )
+}
+
+/** The filter chips of every tag group, operable by keyboard and screen reader. */
+export function TagFilter({ groups, active, onToggle, isDisabled, labelled = false }: TagFilterProps) {
+  const chips = groups.filter((group) => !labelled || group.values.length > 0).map((group) => (
+    <FilterChips
+      key={group.id}
+      name={group.name}
+      labelled={labelled}
+      onToggle={(id) => onToggle(group.id, id)}
+      options={group.values.map(({ id, name }) => {
+        const on = active[group.id]?.includes(id) ?? false
+        return { id, label: name, on, disabled: !on && (isDisabled?.(group.id, id) ?? false) }
+      })}
+    />
+  ))
+  return labelled ? chips : <div className="flex flex-wrap gap-2">{chips}</div>
 }

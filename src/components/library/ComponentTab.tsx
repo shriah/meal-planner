@@ -1,16 +1,16 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useId, useState, useMemo } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { SlidersHorizontal, X } from 'lucide-react'
 import { getComponentsByPart, getRules } from '@/services/food-db'
 import { getParts } from '@/services/parts-db'
 import { allowedMealsOf } from '@/rules'
 import { MEALS, type Meal } from '@/planner'
 import { filterComponents } from '@/lib/filter-components'
 import { Input } from '@/components/ui/input'
-import { TagFilter } from '@/components/ui/TagFilter'
+import { FilterChips, TagFilter } from '@/components/ui/TagFilter'
 import { Pagination } from '@/components/ui/Pagination'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { ComponentRow } from './ComponentRow'
@@ -42,6 +42,8 @@ function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
   const [activeTags, setActiveTags] = useState<Record<number, number[]>>({})
   const { tagGroups } = useLibraryLookup()
   const [activeMeal, setActiveMeal] = useState<Meal | null>(null)
+  const [filtering, setFiltering] = useState(false)
+  const filtersId = useId()
   const [page, setPage] = useState(0)
   const [expandedId, setExpandedId] = useState<number | null>(focusId ?? null)
   // A deep link that arrives while this tab is open expands its dish too.
@@ -77,6 +79,19 @@ function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
     })
   }
 
+  function toggleMeal(meal: Meal) {
+    setPage(0)
+    setActiveMeal(activeMeal === meal ? null : meal)
+  }
+
+  // Named with their group, as "none" alone says nothing.
+  const chosen = [
+    ...(isFirstPart && activeMeal ? [{ key: 'meal', text: `Meal: ${activeMeal}`, remove: () => toggleMeal(activeMeal) }] : []),
+    ...tagGroups.flatMap(group => group.values.filter(v => activeTags[group.id]?.includes(v.id)).map(v => (
+      { key: `${group.id}-${v.id}`, text: `${group.name}: ${v.name}`, remove: () => toggleTag(group.id, v.id) }
+    ))),
+  ]
+
   // A value is disabled when no dish would match with it added to the other active filters
   // (it stays usable while active).
   function tagHasMatches(groupId: number, valueId: number): boolean {
@@ -102,33 +117,46 @@ function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
 
   return (
     <div className="mt-4 space-y-3">
-      {/* Search input */}
-      <Input
-        type="search"
-        placeholder={`Search ${label}...`}
-        value={searchText}
-        onChange={e => { setSearchText(e.target.value); setPage(0) }}
-        className="w-full"
-      />
+      <div className="flex items-center gap-2">
+        <Input
+          type="search"
+          placeholder={`Search ${label}...`}
+          value={searchText}
+          onChange={e => { setSearchText(e.target.value); setPage(0) }}
+          className="h-11 min-w-0 flex-1 text-sm md:text-sm"
+        />
+        <Button
+          variant="outline"
+          className="h-11 px-3 text-sm"
+          aria-expanded={filtering}
+          aria-controls={filtersId}
+          onClick={() => setFiltering(!filtering)}
+        >
+          <SlidersHorizontal /> Filters{chosen.length > 0 && ` (${chosen.length})`}
+        </Button>
+      </div>
 
-      {/* Tag filter chips */}
-      <TagFilter groups={tagGroups} active={activeTags} onToggle={toggleTag} isDisabled={(g, v) => !tagHasMatches(g, v)} />
+      {filtering && (
+        <div id={filtersId} className="space-y-4 rounded-md border border-border p-4">
+          {/* First part only: dishes that may be planned at the chosen meal */}
+          {isFirstPart && (
+            <FilterChips name="Meal" labelled onToggle={toggleMeal} options={MEALS.map(meal => ({ id: meal, label: meal, on: activeMeal === meal }))} />
+          )}
+          <TagFilter labelled groups={tagGroups} active={activeTags} onToggle={toggleTag} isDisabled={(g, v) => !tagHasMatches(g, v)} />
+        </div>
+      )}
 
-      {/* Meal filter (first part only): dishes that may be planned at the chosen meal */}
-      {isFirstPart && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Meal">
-        <span className="text-xs font-semibold">Meal</span>
-        {MEALS.map(meal => (
-          <Badge key={meal} asChild variant={activeMeal === meal ? 'default' : 'outline'} className="cursor-pointer text-sm px-2 py-0.5">
-            <button
-              type="button"
-              aria-pressed={activeMeal === meal}
-              onClick={() => { setActiveMeal(activeMeal === meal ? null : meal); setPage(0) }}
-            >
-              {meal}
-            </button>
-          </Badge>
-        ))}
-      </div>}
+      {/* What the list is narrowed to, also while the filters are closed */}
+      {chosen.length > 0 && (
+        <div role="group" aria-label="Chosen filters" className="flex flex-wrap items-center gap-2">
+          {chosen.map(({ key, text, remove }) => (
+            <Button key={key} variant="secondary" size="lg" className="text-sm" aria-label={`Remove filter ${text}`} onClick={remove}>
+              {text} <X />
+            </Button>
+          ))}
+          <Button variant="ghost" size="lg" className="text-sm" onClick={() => { setActiveTags({}); setActiveMeal(null); setPage(0) }}>Clear all</Button>
+        </div>
+      )}
 
       {/* Empty state: no components at all */}
       {isEmpty && (

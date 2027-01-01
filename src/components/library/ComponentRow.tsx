@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -10,11 +10,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { isNoneName } from '@/lib/tag-names'
 import { describeDays, describeMeals, readOwned, shortLink } from '@/rules'
 import { ComponentForm } from './ComponentForm'
 import { linkNames, useLibraryLookup } from './LibraryLookup'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip'
-import { linkKey } from './links/LinkList'
 import type { ComponentRecord } from '@/types/component'
 
 interface ComponentRowProps {
@@ -41,11 +41,14 @@ export function ComponentRow({
   const lookup = useLibraryLookup()
   // The dish's category and tags, read by id from the lookup (a deleted one is not shown).
   const category = component.category_id == null ? undefined : lookup.categories.find((c) => c.id === component.category_id)
-  const tagBadges = lookup.tagGroups.flatMap((group, i) =>
-    (component.tags?.[group.id] ?? []).flatMap((valueId) => {
-      const value = group.values.find((v) => v.id === valueId)
-      return value ? [{ key: `${group.id}-${valueId}`, text: value.name, first: i === 0 }] : []
-    }))
+  // What the dish is: its category, then its tags by group. A "none" tells a reader nothing, so it is left out here.
+  const about = [
+    ...(category ? [[category.name]] : []),
+    ...lookup.tagGroups.map((group) => (component.tags?.[group.id] ?? []).flatMap((id) => {
+      const value = group.values.find((v) => v.id === id)
+      return value && !isNoneName(value.name) ? [value.name] : []
+    })),
+  ].filter((names) => names.length > 0)
   // The dish's part; for a dish stored without one, known once the parts have loaded.
   const partId = component.part_id
   // Compatible bases (curry, subzi), clashing curry types (extra) and specific days live in rules the
@@ -53,11 +56,13 @@ export function ComponentRow({
   const ownedRules = useMemo(() => lookup.rules.filter((r) => r.owner_component_id === component.id), [lookup.rules, component.id])
   const owned = readOwned(ownedRules, lookup.parts)
   const names = useMemo(() => linkNames(lookup), [lookup])
-  const linkBadges = owned.links
-    .filter((link) => link.values.length > 0)
-    .map((link, i) => ({ key: linkKey(link, i), text: shortLink(link, names) }))
-  const dayLabel = describeDays(owned.days)
-  const mealLabel = describeMeals(owned.meals)
+  // How it is planned, where that differs from any other dish.
+  const planning = [
+    component.frequency === 'frequent' ? 'Frequent' : component.frequency === 'rare' ? 'Rare' : undefined,
+    describeDays(owned.days),
+    describeMeals(owned.meals),
+    ...owned.links.filter((link) => link.values.length > 0).map((link) => shortLink(link, names)),
+  ].filter((text) => text !== undefined)
   const showsNeverAutoWarning = owned.neverAuto
 
   function handleRowClick() {
@@ -88,53 +93,23 @@ export function ComponentRow({
           }
         }}
       >
-        {/* The name has a line of its own on a phone, where its badges would leave it no room. */}
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <span className="basis-full text-sm wrap-break-word sm:min-w-48 sm:flex-1 sm:basis-0">{component.name}</span>
-
-          {/* Tag badges, by group in group order */}
-          <div className="flex gap-1 flex-wrap">
-            {tagBadges.map(tag => (
-              <Badge key={tag.key} variant={tag.first ? 'secondary' : 'outline'} className="shrink-0 text-sm px-2 py-0.5">
-                {tag.text}
-              </Badge>
-            ))}
+        <div className="min-w-0 flex-1 space-y-0.5 py-1 text-sm">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 font-medium wrap-break-word">{component.name}</span>
+            {showsNeverAutoWarning && <Badge variant="destructive" className="shrink-0">Not auto-selected</Badge>}
           </div>
-
-          {category && (
-            <Badge variant="secondary" className="shrink-0 text-sm px-2 py-0.5">
-              {category.name}
-            </Badge>
+          {about.length > 0 && (
+            <p className="text-muted-foreground">
+              {about.map((group, i) => (
+                <Fragment key={i}>
+                  {i > 0 && ' · '}
+                  {group.map((name, j) => <Fragment key={j}>{j > 0 && ', '}<span>{name}</span></Fragment>)}
+                </Fragment>
+              ))}
+            </p>
           )}
-
-          {(component.frequency === 'frequent' || component.frequency === 'rare') && (
-            <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-              {component.frequency === 'frequent' ? 'Frequent' : 'Rare'}
-            </Badge>
-          )}
-
-          {dayLabel && (
-            <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-              {dayLabel}
-            </Badge>
-          )}
-
-          {mealLabel && (
-            <Badge variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-              {mealLabel}
-            </Badge>
-          )}
-
-          {linkBadges.map((badge) => (
-            <Badge key={badge.key} variant="outline" className="shrink-0 text-sm px-2 py-0.5">
-              {badge.text}
-            </Badge>
-          ))}
-
-          {showsNeverAutoWarning && (
-            <Badge variant="destructive" className="shrink-0 text-sm px-2 py-0.5">
-              Not auto-selected
-            </Badge>
+          {planning.length > 0 && (
+            <p>{planning.map((text, i) => <Fragment key={i}>{i > 0 && ' · '}<span>{text}</span></Fragment>)}</p>
           )}
         </div>
 
@@ -145,7 +120,7 @@ export function ComponentRow({
               <Button
                 variant="ghost"
                 size="icon"
-                className="min-w-[44px] min-h-[44px] shrink-0"
+                className="min-w-[44px] min-h-[44px] shrink-0 text-muted-foreground"
                 aria-label={`Delete ${component.name}`}
                 onClick={handleDeleteClick}
               >

@@ -44,9 +44,9 @@ export function ComponentLibrary() {
       <RuleCleanupNotice />
       {parts && tab !== undefined && (
         <Tabs value={String(tab)} onValueChange={(value) => setPicked({ forHash: hash, part: Number(value) })}>
-          <TabsList>
+          <TabsList className="max-w-full justify-start overflow-x-auto group-data-horizontal/tabs:h-11">
             {parts.map(p => (
-              <TabsTrigger key={p.id} value={String(p.id)}>{p.name}</TabsTrigger>
+              <TabsTrigger key={p.id} value={String(p.id)} className="h-full shrink-0 px-3 text-sm">{p.name}</TabsTrigger>
             ))}
           </TabsList>
           {parts.map(p => (

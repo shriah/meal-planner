@@ -24,6 +24,8 @@ afterEach(cleanup);
 const dish = (name: string, tags: Record<number, number[]>) =>
   ({ name, part_id: P.base, tags, created_at: '' }) as never;
 
+const openFilters = () => userEvent.click(screen.getByRole('button', { name: /^Filters/ }));
+
 describe('ComponentTab tag filters', () => {
   it('lists a chip per value of every tag group, the user made ones too, once the groups have loaded', async () => {
     await db.components.add(dish('Misal', { [SPICE]: [1] }));
@@ -32,6 +34,8 @@ describe('ComponentTab tag filters', () => {
     // Before the lookup has loaded there are no groups to filter by.
     expect(screen.queryByRole('group', { name: 'Spice level' })).not.toBeInTheDocument();
 
+    expect(await screen.findByText('Misal')).toBeInTheDocument();
+    await openFilters();
     const spice = within(await screen.findByRole('group', { name: 'Spice level' }));
     expect(spice.getByRole('button', { name: 'Fiery' })).toBeInTheDocument();
     expect(spice.getByRole('button', { name: 'Mild' })).toBeInTheDocument();
@@ -45,6 +49,7 @@ describe('ComponentTab tag filters', () => {
     await db.components.add(dish('Plain Rice', {}));
     render(<ComponentTab partId={P.base} label="Base" />);
 
+    await openFilters();
     const spice = within(await screen.findByRole('group', { name: 'Spice level' }));
     await waitFor(() => expect(screen.getByText('Misal')).toBeInTheDocument());
     await userEvent.click(spice.getByRole('button', { name: 'Fiery' }));
@@ -60,10 +65,32 @@ describe('ComponentTab tag filters', () => {
     expect(screen.getByText('Plain Rice')).toBeInTheDocument();
   });
 
+  it('names the chosen filters while closed, and takes them away one by one or together', async () => {
+    await db.components.add(dish('Misal', { [SPICE]: [1] }));
+    await db.components.add(dish('Khichdi', { [SPICE]: [2] }));
+    render(<ComponentTab partId={P.base} label="Base" />);
+    await screen.findByText('Khichdi');
+    await openFilters();
+    await userEvent.click(within(await screen.findByRole('group', { name: 'Spice level' })).getByRole('button', { name: 'Fiery' }));
+    await userEvent.click(within(screen.getByRole('group', { name: 'Meal' })).getByRole('button', { name: 'lunch' }));
+    await openFilters();
+
+    expect(screen.queryByRole('group', { name: 'Spice level' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filters (2)' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Khichdi')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Remove filter Spice level: Fiery' }));
+    expect(screen.getByText('Khichdi')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove filter Meal: lunch' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.queryByRole('group', { name: 'Chosen filters' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+  });
+
   it('writes nothing to the stored dishes by filtering', async () => {
     const id = (await db.components.add(dish('Misal', { [SPICE]: [1] }))) as number;
     const before = JSON.stringify(await db.components.get(id));
     render(<ComponentTab partId={P.base} label="Base" />);
+    await openFilters();
     await userEvent.click(within(await screen.findByRole('group', { name: 'Spice level' })).getByRole('button', { name: 'Fiery' }));
     expect(JSON.stringify(await db.components.get(id))).toBe(before);
   });
