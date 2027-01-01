@@ -75,7 +75,7 @@ flowchart TD
 - **Image export.** `src/services/export-schema.ts` is shared by the plan store and the route. Satori measures the height. `fonts.ts` beside the route gives it Inter and,
   when a dish name needs one, the Noto font of an Indian script from `public/fonts`; a script with no font there is drawn as empty boxes.
   `src/lib/hand-over-file.ts` shares the image on a phone and downloads it elsewhere.
-- **`DatabaseGate`** (`src/components`, over `src/db/open.ts`) opens and seeds the database before anything reads it, and names the
+- **`DatabaseGate`** (`src/components`, over `src/db/open.ts`) opens the database and marks a new one as waiting for setup before anything reads it, and names the
   problem when it cannot: storage unavailable or full, an older tab blocking an upgrade, or a newer version in another tab
   (this tab then closes its connection, so old code never writes to a newer database). Pages listed in
   `PAGES_WITHOUT_DATABASE` show without it.
@@ -95,14 +95,14 @@ it references, and form metadata the editor is generated from. Count-based templ
 `must` (hard) or `prefer` (soft) strength, and a `prefer` rule may set its own `cost` (1–10).
 
 Every library starts with **default rules** (`src/rules/defaults.ts`): extras per meal, variety across
-the week, no dish on the same or next day, curries, subzis and extras only when a rule asks, and
+the week, no dish on the same or next day, sides only when a rule asks, and
 frequent over rare dishes. A meal is therefore its base alone until a rule (for example "also include
 when" or "always include") asks for a side. They are ordinary rules that can be edited or switched off;
 their costs (2, 3, 2, 1) sit below a user's own `prefer` rules (10 by default). Those two are no longer defaults (v19 removes them from libraries
 where they were still off and unedited, and otherwise drops their `default_key`). Each remaining default carries a stable
 `default_key`, so it stays recognisable after a rename and "Restore defaults" can add back any that
-were deleted without touching the ones that remain. The seed runs once (`runSeed` has an in-flight guard and one
-transaction), so React running effects twice cannot duplicate rules. Prefer and avoid weights are shown as Slightly,
+were deleted without touching the ones that remain. They are written with the library's first dishes, in one
+transaction (`saveSetup` or `skipSetup`), so nothing is ever half made. Prefer and avoid weights are shown as Slightly,
 Moderately or Strongly (`LEVELS`, weight only); the stored numbers are unchanged.
 
 The v20 upgrade merges a library that was seeded twice: categories with the same kind and name, and dishes with the same type
@@ -126,15 +126,12 @@ stores them next to today's fields; nothing reads them yet, so nothing visible c
   named by the stored type value and hidden from the category UI. (The kind is gone since v29; see Stage 5.)
 - **Conversion.** `src/db/parts.ts` is a pure converter (`convertLibrary`, `convertDish`; `CONVERTED_PARTS`, `CONVERTED_TAG_GROUPS` fix the
   names and order: Base, Curry, Subzi, Extras; Dietary, Protein, Region, Occasion). The v21 upgrade runs it over stored rows, keeping every dish, rule and plan.
-- **New databases and the first-run flag (v30).** Dexie does not run upgrades on a new database, so the seed calls `ensurePartsAndTagGroups()` (`src/db/parts-store.ts`).
-  "New library" is decided by a stored flag, never by emptiness: the one `app_state` row (`{ id: 'app', initialised: true }`, `src/db/app-state.ts`).
-  `ensurePartsAndTagGroups` creates the four starting parts (and the four starting tag groups when there are none) only while the flag is unset and the
-  library has no parts and no dishes; it never writes the flag. `seed` returns at once when the flag is set, and sets it right after creating the starting parts, on every path past that gate, in the seed
-  transaction (a failure rolls it back; the transaction therefore includes `db.app_state`; so must any caller's transaction around `ensurePartsAndTagGroups`). Anything the user deletes stays deleted,
-  even a library emptied of every part, tag group and dish. The seed itself runs only on a library with no dishes that still holds all four starting parts and groups
-  (it is written over them); otherwise it is skipped. The v30 upgrade marks a library that has any part, dish, tag group, rule, category or saved plan as started and writes nothing else; a library with
-  none was never used, stays unset and is seeded on first open. No upgrade below v30 may call `ensurePartsAndTagGroups` or `loadConvertLookup` (`app_state` does not exist there).
-  `isInitialised` and `markInitialised` return Dexie promises rather than being `async`: an async wrapper called inside the seed's async chain lost the transaction.
+- **New databases and the first-run flag (v30).** "New library" is decided by a stored flag, never by emptiness: the one `app_state` row
+  (`src/db/app-state.ts`). `startLibrary` (`src/db/new-library.ts`, run by `openDatabase`) marks a database nobody used as
+  `{ initialised: true, setup: 'pending', cuisines: [] }` and puts nothing else in it; guided setup makes the library (see "Cuisines"). One that holds dishes or parts and was
+  never marked is only marked. Anything the user deletes stays deleted, even a library emptied of every part, tag group and dish. The v30 upgrade marks a library that has any part,
+  dish, tag group, rule, category or saved plan as started and writes nothing else. No upgrade below v30 may read `app_state`, which does not exist there.
+  `isInitialised` and `markInitialised` return Dexie promises rather than being `async`: an async wrapper called inside a transaction's async chain lost the transaction.
 - **Reading and writing dishes.** A dish is stored as `part_id`, `category_id` and `tags` only; a save writes exactly the fields it is given
   (`saveComponent`/`updateComponent` in `src/services/food-db.ts`), and `addCategory` sets `part_id`. Parts, tag groups, tag values and curry categories are matched by id, never by name,
   so renaming is always safe.
@@ -154,7 +151,7 @@ visible changed except the two cap rules on the Rules page, and a converted libr
   (`src/rules/legacy-parts.ts`, `constraintOverParts`). Stage 3a stores rules over parts, so that rewrite now only serves rules still holding the
   old leaves. The files that still name base, curry, subzi or extras are listed under Stage 3a.
 - **Cap rules.** "At most one Curry per meal" and "At most one Subzi per meal" (`capRules` in `src/rules/defaults.ts`) replace the built-in one curry
-  and one subzi. They are Always `limit` rules with no default key, added by the v22 upgrade (only when the library has dishes), the seed and the
+  and one subzi. They are Always `limit` rules with no default key, added by the v22 upgrade (only when the library has dishes), a new library and the
   rule-case runner, and the user can edit, disable or delete them. They have no default key; since Stage 4 "Restore defaults" re-adds a deleted one (see Stage 4).
 - **Boundary caps (removed in Stage 4).** `legacySlotCaps` once added structural caps of 1 for Curry and Subzi because a stored plan held one of each. Storage now holds part slots, so only the cap rules limit a part; deleting one allows two curries (see Stage 4). The planner supports many dishes per part (`parts.test.ts`: Main, Side, Dessert).
 - **Guards.** `buildModel` throws `InvalidConstraintError` for any `role` leaf (a rule the rewrite missed would silently match nothing) and for
@@ -169,11 +166,11 @@ Design: `docs/superpowers/specs`, plan `docs/superpowers/plans/2026-11-22-meal-p
 change except where an upward link flips (below); `repair.snapshot.test.ts` is untouched.
 
 - **Part identity.** A part and a tag group carry `legacy` (the converted name it began as: Base, Curry, Subzi, Extras; Dietary, Protein, Region,
-  Occasion), written by v23 and by the seed (`ensurePartsAndTagGroups`). Renaming a part keeps `legacy`. Code that needs "the curry part" (presets, caps,
+  Occasion), written by v23 and by `addCuisines`. Renaming a part keeps `legacy`. Code that needs "the curry part" (presets, caps,
   the conversion) reads the stored marker, never the name. Any part or group can be deleted (Stage 5), so live code never requires all four:
   `typePartIds` (`src/rules/legacy-parts.ts`) gives the type-to-part ids only while all four parts remain, and `rulePartsOf` uses it to
   rewrite rules still naming `role`/`componentType` (otherwise such a rule is named as not planned). The strict `legacyPartIds` (throws on a
-  missing part) is for the seed, the rule-case library and tests only. A library with no parts plans an empty week with one problem
+  missing part) is for the rule-case library and tests only. A library with no parts plans an empty week with one problem
   (`NO_PARTS_MESSAGE`, `plan-generation.ts`), and the plan page says "Add a part to start planning" with a link to the library.
 - **Rule shapes.** Leaves are `part` and `category` (a category id), not `role`, `componentType`, `base_category_id`, `extra_category_id` or
   `curry_category`. `only_allow`, `skip_when` and `no_repeat` take part ids (`no_repeat` without parts means every part; v24 writes them explicitly).
@@ -297,7 +294,7 @@ shape. Weeks on the seeded library did not change (`repair.snapshot.test.ts` unt
   group's values were never renamed or reordered; a renamed starting value still answers to its old name.
 - **Dishes (v28).** A dish keeps only `part_id`, `category_id` and `tags` (v28 fills in a missing category or tags from the old fields first, and adds to a dish's tags the
   values of its old lists' off-list names; a group of one value per dish gains one only while the dish has none). The code that derived the old
-  fields is gone; `convertDish` remains only for the seed and the upgrades. A rule still on an old dish field is skipped and named, never planned.
+  fields is gone; `convertDish` remains only for the rule-case library and the upgrades. A rule still on an old dish field is skipped and named, never planned.
 - **Deletable starting parts and groups.** Any part with no dish, and any tag group, can be deleted. `ensurePartsAndTagGroups` creates the starting parts only for a library with no
   parts and no dishes (a library with no parts cannot plan; `NO_PARTS_MESSAGE` says so).
 - **Lock pull.** A locked side pulls the meal toward a base that brings it. The pull is search-only: reported scores and justifications do not change.
@@ -394,6 +391,22 @@ A meal can be left out of the week (plan: `docs/superpowers/plans/2026-12-31-mvp
 - An `exclude` rule matching every dish is not a skip: it stays a rule that cannot be met, and is reported.
 - **The current week (v32).** `active_plan`, a second copy of the running week, is dropped; a plan held only there first moves to the week it was saved in.
 
+### Cuisines
+
+Design: `docs/superpowers/specs/2027-01-01-cuisines-design.md`. What a library starts with is data: one file per cuisine in `src/cuisines` (`types.ts` says what a cuisine is), listed in
+`index.ts`. No code asks which cuisine it is.
+
+- **`addCuisines(library, ids)`** (`add-cuisines.ts`) is pure and returns the library with the cuisines it was not given yet. It only adds. Rows already there are the same objects in the
+  result, except a tag group that gains a value and a stock default rule that follows a new part. `readLibrary` and `storeLibrary` (`src/services/library-rows.ts`) are the database side.
+- **Given once.** `app_state.cuisines` holds what a library was given; absent means `['indian']` (every library made before cuisines). A given cuisine is never offered again, and a part, tag group or
+  tag value an earlier cuisine brought that is no longer there was deleted and is not made again. New ids start past every id any stored row names, as a saved week may name a deleted dish.
+- **Parts** are found by `legacy`, which gained `side`. Main dishes go to the first part. Cuisines without parts of their own share Main and Side and five categories (`common.ts`).
+- **A mix** keeps each side away from the main dishes of cuisines that do not have it ("No curry with Italian dishes", `avoid_with`). Setup reads those rules (`keptFrom`) and asks for a curry *or* a main
+  dish that takes none, so an Always rule never keeps pasta off the table. Ingredients with two names go by the one of the cuisine that says so (`calls`).
+- **Diet tags** are checked against the ingredients in `src/cuisines/cuisines.test.ts`: an ingredient whose name could hide meat, fish, egg or rennet must say it does not (`Vegetarian parmesan`,
+  `Egg-free wheat noodles`) or be counted as meat or egg.
+- **The Indian file** adapts `src/db/seed-data.ts`, which stays in the old terms because the upgrades and the rule cases read it.
+
 ### Guided setup
 
 `/setup` turns a few answers into ordinary stored rules (plan: `docs/superpowers/plans/2026-12-31-mvp-setup.md`).
@@ -404,15 +417,19 @@ A meal can be left out of the week (plan: `docs/superpowers/plans/2026-12-31-mvp
 - **Answers to rules** (`src/setup/rules.ts`): one maker per kind of answer, each result validated by `validateDraft`. A region is a preferred weekly count
   (`REGION_SHARE`), not a `prefer` rule, which would leave no other region.
 - **Meals not eaten at home** become `skip_meal` rules, one per meal. How often and region counts are worked out from the meals left (`mealsAWeek`, `meatDays`).
+- **The cuisine comes first** and everything after it is asked of `setupLibrary(stored, chosen)`: the stored library with the chosen cuisines, not stored yet. Nothing is written before the end, so
+  going back and choosing others costs nothing; answers about rows are then forgotten (`aboutRows`), the diet is kept. The cuisine (on a first run) and the diet have to be answered (`required`).
+- **Skipping** gives the cuisines chosen so far, or the one marked `whenSkipped`, with the diet answered or a visible rule "No meat, fish or egg".
+- **An even mix.** When nobody leans to one of several cuisines, each gets a preferred minimum of main dishes (`EVEN_SHARE`): a curry and a subzi cost the plan more than a pasta, so weeks drifted.
 - **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name
   or the spec. A run replaces only keyed rules that are not edited and still on, and only those of steps that were not skipped. An edited or switched-off one stays and keeps its
-  key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The seed's three category meal rules carry keys (`mealSetupKey`), being the
+  key to itself. Rules without a key are never changed. Clean-ups after a delete do not count as edits. The category meal rules a cuisine brings carry keys (`mealSetupKey`), being the
   starting answer.
-- **Starting links.** The seed also gives idli, dosa, masala dosa, uttapam and pongal a Usually "comes with" link to the chutneys and Sambar
+- **Starting links.** The Indian cuisine gives idli, dosa, masala dosa, uttapam and pongal a Usually "comes with" link to the chutneys and Sambar
   (`seededComesWith`), and keeps Sambar and Rasam the extras away from the curries of the same name.
-- **State** is on the `app_state` row: `setup` (`pending` is written only by the seed) and `setup_answers`, the starting point of the next run. `SetupGate` sends `/` to `/setup` while
-  pending. The review plans a trial week (`trySetup`) and names what it could not keep.
-- **Checked by** `src/setup/households.test.ts`: real households over the seeded library on eight seeds, read from the dishes rather than the rules.
+- **State** is on the `app_state` row: `setup` (`pending` is written only by `startLibrary`) and `setup_answers`, the starting point of the next run. `SetupGate` sends the week, shopping, library and rules pages to `/setup` while
+  pending; settings stay open for signing in or restoring a backup. The review plans a trial week (`trySetup`) and names what it could not keep.
+- **Checked by** `src/setup/households.test.ts`: real households over the Indian library on eight seeds, read from the dishes rather than the rules; `src/setup/cuisines.test.ts` does the same for each cuisine and mix.
 
 ### Rule cleanup on delete
 
@@ -478,7 +495,7 @@ Every step that places a dish brings its pairings with it (see below), so a base
 - **Score** is lexicographic: any hard violation outweighs every soft cost.
 - **Built-ins** are only the structure of a meal: the first part holds one dish, each dish sits in its own part, no dish twice in a part that holds many.
   Everything else is a stored rule, including "At most one Curry per meal" and "At most one Subzi per meal"
-  (`capRules`, added by v22 and the seed). A part with a hard per-meal cap of 1 holds one dish (`capped`).
+  (`capRules`, added by v22 and with a new part of a cuisine). A part with a hard per-meal cap of 1 holds one dish (`capped`).
 - **Pair** constraint: when a meal holds a dish matching `when`, it should also hold a dish matching `of` (a set of candidates);
   missing it is a hard violation (`must`) or costs `cost` (`prefer`).
 - Locked parts of the plan are **pins** the search never moves; rules they break are reported.
@@ -591,7 +608,7 @@ A caller that plans from a stored plan passes what the plan keeps: `keptChoices`
 
 Names compare by `ingredientKey` (`src/lib/ingredients.ts`: case and spaces ignored). A skipped meal is ignored, and a dish in a
 slot's `leftovers` is not counted for that meal. A planned dish without ingredients is named, with a link to its form. The
-starting ingredients are data in `src/db/starter-ingredients.ts`, given by the seed and by the v31 upgrade through
+starting ingredients are data in `src/db/starter-ingredients.ts`, given by the Indian cuisine and by the v31 upgrade through
 `withStarterIngredients`: only to a dish that has none and still has a starter dish's name.
 
 ## Snapshot, backup and restore (`src/services/snapshot.ts`)

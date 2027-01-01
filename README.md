@@ -1,11 +1,13 @@
 # Food Planner
 
-Plans a week of Indian meals for a household: breakfast, lunch and dinner for seven days, from your own dishes and your
+Plans a week of home-cooked meals for a household: breakfast, lunch and dinner for seven days, from your own dishes and your
 own rules.
 
-- **Library.** Dishes grouped into parts (Base, Curry, Subzi and Extras to start with), with categories and tags. A dish can say
+- **Setup.** Say which cuisines you cook (Chinese, Indian, Italian, Mexican, Middle Eastern, simple home cooking, or only your own dishes)
+  and what you eat, and you get dishes and a first week.
+- **Library.** Dishes grouped into parts (Main and Side; Base, Curry, Subzi and Extras for Indian food), with categories and tags. A dish can say
   what it is served with or comes with.
-- **Rules.** Plain statements such as "Rice-based: lunch only" or "at most one Curry per meal", from Always down to Sometimes.
+- **Rules.** Plain statements such as "Soups only at lunch" or "at most one Side per meal", from Always down to Sometimes.
 - **Plan.** A week that follows the rules as well as it can and says where it could not. Lock what you like, swap a dish, plan the rest again.
 - **Export.** The week as an image to share.
 - **Account (optional).** The same planner on your phone and laptop, and a link that always shows your week to someone without the app.
