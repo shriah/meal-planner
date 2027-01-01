@@ -884,7 +884,7 @@ db.version(16).stores({
   const added: Omit<LegacyRuleRecord, 'id'>[] = [];
   const add = (r: Omit<LegacyRuleRecord, 'id' | 'enabled' | 'created_at'>) => added.push({ ...r, enabled: true, created_at: now });
 
-  // A library that was never seeded gets the defaults from runSeed instead.
+  // A library that was never seeded gets the defaults with its first dishes instead.
   if ((await tx.table('components').count()) > 0) {
     const prefs = await tx.table('preferences').get('prefs');
     defaultRules({ ...DEFAULT_EXTRA_LIMITS, ...prefs?.extra_quantity_limits }).forEach(add);

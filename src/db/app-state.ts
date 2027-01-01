@@ -4,14 +4,16 @@ import { db } from '@/db/client';
 export interface AppStateRecord {
   id: 'app';
   initialised: boolean;
-  /** Guided setup: `pending` on a library just created; absent on one that existed before setup did. */
+  /** Guided setup: `pending` until a new library's owner answered it or turned it down; absent on one that existed before setup did. */
   setup?: 'pending' | 'done' | 'skipped';
   /** The answers last saved by guided setup: choice ids by question id. */
   setup_answers?: Record<string, string[]>;
+  /** Ids of the cuisines the library was given, so none is given twice; absent on a library made before they were chosen. */
+  cuisines?: string[];
 }
 
 /**
- * Whether the library has been given its starting data. "New library" is decided by this flag, never by the library
+ * Whether the library has been started. "New library" is decided by this flag, never by the library
  * being empty, so anything the user deletes stays deleted. Both functions run inside a caller's transaction that
  * includes `db.app_state`.
  */

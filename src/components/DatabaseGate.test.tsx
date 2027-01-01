@@ -23,11 +23,12 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('DatabaseGate', () => {
-  it('shows the app once the database is open and seeded', async () => {
+  it('shows the app once the database is open, with a library that waits for setup', async () => {
     show();
     expect(screen.queryByText('The app')).not.toBeInTheDocument();
     expect(await screen.findByText('The app', {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(await db.components.count()).toBeGreaterThan(0);
+    expect(await db.components.count()).toBe(0);
+    expect(await db.app_state.get('app')).toEqual({ id: 'app', initialised: true, setup: 'pending', cuisines: [] });
     expect(reportError).not.toHaveBeenCalled();
   });
 

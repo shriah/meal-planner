@@ -1,4 +1,4 @@
-import { is } from '@/planner';
+import { any, is, oneOf } from '@/planner';
 import { exclusionRule, mealRule } from '@/rules';
 import { everyMealWith, idsOf, nearNoRulesCount, neverWith, noHardProblems, plannedAtLeast, someMealWith, yieldsTo } from '../expect';
 import type { PlanExpectation, RuleCase } from '../types';
@@ -18,7 +18,32 @@ const idliElsewhereHasNoChutney = (): PlanExpectation => ({
   highlights: (slot, lib) => slot.meal_slot !== 'breakfast' && idsOf(slot).includes(lib.dish('Idli').id),
 });
 
+/** Each lunch has a curry or a main dish that takes none, never both. */
+const curryUnlessBreads = (): PlanExpectation => ({
+  says: 'Every lunch has a curry, except one with a bread, which has none',
+  check: (w) => {
+    const breads = w.lib.category('Breads').id;
+    const lunches = w.parts.flat().filter((s) => s.meal_slot === 'lunch');
+    const isBread = (s: (typeof lunches)[number]) => w.lib.dishes.some((d) => d.category_id === breads && idsOf(s).includes(d.id));
+    const wrong = lunches.filter((s) => (s.parts[w.lib.partId('Curry')] ?? []).length > 0 === isBread(s)).length;
+    const plain = lunches.filter(isBread).length;
+    return { pass: wrong === 0 && plain > 0 && plain < lunches.length, got: `${wrong} of ${lunches.length} lunches wrong, ${plain} with a bread` };
+  },
+});
+
 export const PAIRING_CASES: RuleCase[] = [
+  {
+    kind: 'plan',
+    id: 'side-asked-for-only-where-it-goes',
+    group: 'Pairings',
+    name: 'A side asked for at a meal, unless its main dish never takes one',
+    why: 'Guided setup of a mixed household asks for a curry at lunch and keeps curries away from the main dishes of the other cuisine. "Always a curry at lunch" alone left either no such main dish at lunch or a broken Always rule, so the rule also takes a main dish that goes without.',
+    rules: (lib) => [
+      { name: 'No curry with breads', spec: { template: 'avoid_with', params: { match: is('part', lib.partId('Curry')), with: oneOf('category', [lib.category('Breads').id]) } } },
+      { name: 'Curry at lunch', spec: { template: 'require', params: { match: any(is('part', lib.partId('Curry')), oneOf('category', [lib.category('Breads').id])), scope: { meals: ['lunch'] } } } },
+    ],
+    expect: [curryUnlessBreads(), noHardProblems()],
+  },
   {
     kind: 'plan',
     id: 'deleting-the-curry-cap-allows-two-curries',

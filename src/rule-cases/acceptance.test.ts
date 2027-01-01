@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { vi } from 'vitest';
 import { db } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { all, is } from '@/planner';
 import { STRENGTH_COST } from '@/rules';
 import { addRule, saveComponent } from '@/services/food-db';

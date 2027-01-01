@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { db, type RuleRecord } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { capRules, linkRule as buildLink } from '@/rules';
 import { legacyPartIds as legacyPartIds, type LegacyParts } from '@/db/parts';
 import { usePlanStore } from './plan-store';

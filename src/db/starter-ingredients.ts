@@ -1,8 +1,8 @@
 import { ingredientKey } from '@/lib/ingredients';
 import type { IngredientRecord, ShopGroupId } from '@/types/ingredient';
 
-// The ingredients the starter dishes use, by shop group. Data only: the seed and the v31 upgrade store it as rows.
-const BY_GROUP: Record<Exclude<ShopGroupId, 'other'>, string[]> = {
+// The ingredients the starter dishes use, by shop group. Data only: the Indian cuisine and the v31 upgrade read it.
+export const STARTER_INGREDIENTS_BY_GROUP: Record<Exclude<ShopGroupId, 'other'>, string[]> = {
   vegetables: [
     'Amaranth leaves', 'Ash gourd', 'Beans', 'Beetroot', 'Bhindi', 'Brinjal', 'Cabbage', 'Capsicum', 'Carrot', 'Cauliflower',
     'Coconut', 'Coriander leaves', 'Cucumber', 'Curry leaves', 'Drumstick', 'Garlic', 'Ginger', 'Green chilli', 'Green peas',
@@ -25,7 +25,7 @@ const BY_GROUP: Record<Exclude<ShopGroupId, 'other'>, string[]> = {
   ],
 };
 
-export const STARTER_INGREDIENTS: IngredientRecord[] = (Object.entries(BY_GROUP) as [ShopGroupId, string[]][])
+export const STARTER_INGREDIENTS: IngredientRecord[] = (Object.entries(STARTER_INGREDIENTS_BY_GROUP) as [ShopGroupId, string[]][])
   .flatMap(([group, names]) => names.map((name) => ({ key: ingredientKey(name), name, group })));
 
 /** What to buy for each starter dish, by the dish's name. Salt is left out: nearly every dish needs it. */

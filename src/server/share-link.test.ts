@@ -68,7 +68,8 @@ describe('a share link', () => {
       { meal: 'dinner', skipped: false, dishes: [] },
     ])
     expect(plan.nextWeek.days.at(-1)).toMatchObject({ date: '2027-01-10', meals: [{}, {}, { dishes: [{ name: 'Plain Rice' }] }] })
-    expect(JSON.stringify(plan)).not.toMatch(/SECRET|sharer|"(id|part|parts|locks)"|4[123]\b/)
+    // Without the time it was saved, whose minutes could read as one of the dish ids.
+    expect(JSON.stringify({ ...plan, savedAt: null })).not.toMatch(/SECRET|sharer|"(id|part|parts|locks)"|4[123]\b/)
   })
 
   it('counts weeks where the planner lives, not where the server is', async () => {

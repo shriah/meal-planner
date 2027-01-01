@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     id: '/',
     name: 'Food Planner',
     short_name: 'Food Planner',
-    description: 'Plan a week of Indian meals at home.',
+    description: 'Plan a week of meals at home.',
     start_url: '/',
     display: 'standalone',
     background_color: '#ffffff',

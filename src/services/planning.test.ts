@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { liveQuery } from 'dexie';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { is } from '@/planner';
 import { linkRule as buildLink } from '@/rules';
 import { addRule } from '@/services/food-db';
@@ -32,7 +32,7 @@ beforeEach(async () => {
 
 describe('generatePlan (seeded database, in-thread)', () => {
   it('fills every meal and satisfies every seeded rule', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const outcome = await generatePlan({ seed: 1 });
 
     expect(outcome.plan.slots).toHaveLength(21);
@@ -49,7 +49,7 @@ describe('generatePlan (seeded database, in-thread)', () => {
   });
 
   it('keeps locked choices and plans around them', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const idli = (await db.components.toArray()).find((c) => c.name === 'Idli')!;
     const P = await partIds();
     const outcome = await generatePlan({ seed: 2, pins: { 'friday-breakfast': { [P.base]: [idli.id] } } });
@@ -59,7 +59,7 @@ describe('generatePlan (seeded database, in-thread)', () => {
 
 describe('planFromData', () => {
   it('locates broken rules by meal, names components, and reports skipped rules', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const components = await db.components.toArray();
     const idli = components.find((c) => c.name === 'Idli')!;
     await addRule({ name: 'No Idli', enabled: true, created_at: '', spec: { template: 'exclude', params: { match: is('id', idli.id) } } });
@@ -78,7 +78,7 @@ describe('planFromData', () => {
   });
 
   it('still plans when a stored rule names slot_part: the rule is skipped and reported', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     await addRule({ name: 'Placed rule', enabled: true, created_at: '', spec: { template: 'exclude', params: { match: is('slot_part', 2) } } });
 
     const outcome = planFromData(await loadPlanningInput(), { seed: 3 });
@@ -88,7 +88,7 @@ describe('planFromData', () => {
   });
 
   it('applies the seeded per-meal extras limit, an ordinary rule the user can change', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const P = await partIds();
     const lunchLimit = (await db.rules.toArray()).find((r) => r.name === 'Extras at lunch: at most 3')!;
     await db.rules.update(lunchLimit.id, {
@@ -104,7 +104,7 @@ describe('planFromData', () => {
 
 describe('loadPlanningInput parts', () => {
   it('gives the input the library parts in meal order and every dish as stored', async () => {
-    await runSeed();
+    await seedIndianLibrary();
 
     const input = await loadPlanningInput();
     expect(input.parts.map((p) => p.name)).toEqual(['Base', 'Curry', 'Subzi', 'Extras']);
@@ -112,7 +112,7 @@ describe('loadPlanningInput parts', () => {
   });
 
   it('plans a week with only Base and Extras once Curry and Subzi are deleted', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const P = await partIds();
     await db.components.where('part_id').anyOf(P.curry, P.subzi).delete();
     await deletePart(P.curry);
@@ -135,7 +135,7 @@ describe('loadPlanningInput parts', () => {
   });
 
   it('a library whose parts were all deleted plans an empty week instead of failing', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     await db.components.clear();
     for (const p of await getParts()) await deletePart(p.id);
     // Without parts there is nothing to plan; no error is thrown, and the week says why it is empty.
@@ -146,49 +146,49 @@ describe('loadPlanningInput parts', () => {
   });
 
   it('a library that lost Curry and every dish is not seeded again on reopen', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const P = await partIds();
     await db.components.clear();
     await deletePart(P.curry);
     const rules = await db.rules.count();
-    await runSeed();
+    await seedIndianLibrary();
     expect((await getParts()).map((p) => p.name)).toEqual(['Base', 'Subzi', 'Extras']);
     expect(await db.components.count()).toBe(0);
     expect(await db.rules.count()).toBe(rules);
   });
 
   it('a library with no parts, tag groups or dishes stays empty: deleted things never come back', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     await db.components.clear();
     for (const p of await getParts()) await deletePart(p.id);
     for (const g of await db.tag_groups.toArray()) await deleteTagGroup(g.id);
-    await runSeed();
+    await seedIndianLibrary();
     expect(await getParts()).toEqual([]);
     expect(await db.tag_groups.toArray()).toEqual([]);
     expect(await db.components.count()).toBe(0);
   });
 
   it('a library whose dishes and parts were all deleted gets no starting parts back, and keeps a deleted tag group deleted', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     await db.components.clear();
     for (const p of await getParts()) await deletePart(p.id);
     const dietary = (await db.tag_groups.toArray()).find((g) => g.legacy === 'dietary')!;
     await deleteTagGroup(dietary.id);
-    await runSeed();
+    await seedIndianLibrary();
     expect(await getParts()).toEqual([]);
     expect((await db.tag_groups.toArray()).map((g) => g.name)).toEqual(['Protein', 'Region', 'Occasion']);
     expect(await db.components.count()).toBe(0);
   });
 
-  it('runSeed gives a library that has dishes no parts it lacks', async () => {
-    await runSeed();
+  it('seedIndianLibrary gives a library that has dishes no parts it lacks', async () => {
+    await seedIndianLibrary();
     await db.parts.clear();
-    await runSeed(); // dishes exist, so nothing is seeded and no part is made
+    await seedIndianLibrary(); // dishes exist, so nothing is seeded and no part is made
     expect(await db.parts.count()).toBe(0);
   });
 
   it('runs inside a live query, which refuses writes', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const input = await new Promise<Awaited<ReturnType<typeof loadPlanningInput>>>((resolve, reject) => {
       const sub = liveQuery(() => loadPlanningInput()).subscribe({
         next: (v) => { sub.unsubscribe(); resolve(v); },
@@ -202,7 +202,7 @@ describe('loadPlanningInput parts', () => {
 describe('sides', () => {
   /** The starting library without its own links, such as Idli and its chutneys. */
   const seedWithoutLinks = async () => {
-    await runSeed();
+    await seedIndianLibrary();
     await db.rules.filter((r) => r.spec.template === 'comes_with').delete();
   };
 
@@ -235,7 +235,7 @@ describe('sides', () => {
 
 describe('served with', () => {
   it('adds a dish to every meal whose base it is served with', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const library = await db.components.toArray();
     const dosa = library.find((c) => c.name === 'Dosa')!;
     const sambar = library.find((c) => c.name === 'Sambar')!;
@@ -251,7 +251,7 @@ describe('served with', () => {
 
 describe('links to specific dishes', () => {
   it('plans a curry only with the chosen bases and never with the chosen extra', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const input = await loadPlanningInput();
     const P = legacyPartIds(input.parts);
     const byType = (t: keyof typeof P) => input.library.filter((c) => c.part_id === P[t]);
@@ -282,7 +282,7 @@ describe('links to specific dishes', () => {
 
 describe('slotConflicts', () => {
   it('reports the rules a choice would break in one slot, leaving choices that fit out', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const input = await loadPlanningInput();
     const { plan } = planFromData(input, { seed: 1 });
     const byName = (name: string) => input.library.find((c) => c.name === name)!.id;
@@ -300,7 +300,7 @@ describe('slotConflicts', () => {
   });
 
   it('explains problems in words: no counting jargon, categories by name, built-ins by label', async () => {
-    await runSeed();
+    await seedIndianLibrary();
     const input = await loadPlanningInput();
     const { plan } = planFromData(input, { seed: 1 });
     const chole = input.library.find((c) => c.name === 'Chole')!.id;

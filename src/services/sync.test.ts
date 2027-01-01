@@ -5,6 +5,10 @@ import { openDatabase } from '@/db/open'
 import { forgetAttempts, PASSWORD, startServer, TestBrowser } from '@/test/accounts-server'
 import { changePassword, deleteAccount, endSession, signIn } from './account-api'
 import { restoreSnapshot, takeSnapshot, type Snapshot } from './snapshot'
+import { setupLibrary } from '@/setup/library'
+import { answersFor } from '@/setup/questions'
+import { readLibrary } from './library-rows'
+import { saveSetup, skipSetup } from './setup-db'
 import { isAllSaved, keepAccountCopy, keepThisBrowser, leaveAccount, startAccount, syncNow, useSyncStatus, type Choice } from './sync'
 import { SYNC_ACCOUNT } from './sync-account'
 
@@ -48,6 +52,11 @@ const choice = (): Choice => {
   return status.choice
 }
 const addDish = (name: string) => db.components.add({ name, part_id: 1 } as never)
+/** Answers setup as somebody who changes nothing but the cuisines and says they are vegetarian. */
+async function finishSetup(cuisines: readonly string[]) {
+  const lib = setupLibrary(await readLibrary(), cuisines)
+  await saveSetup(lib, answersFor(lib, { diet: ['veg'] }), new Set(), cuisines)
+}
 const has = async (name: string) => (await db.components.toArray()).some((c) => c.name === name)
 const sync = (mayReload = true) => syncNow({ mayReload })
 
@@ -119,6 +128,52 @@ describe('the first sign-in', () => {
     await phone.use()
     await sync()
     expect(await has('Laptop dish')).toBe(true)
+  })
+
+  // What a person may have chosen before they sign in. `mine`: whether it is work, which goes to the account and is asked about.
+  describe.each([
+    ['skipped setup', false, () => skipSetup()],
+    ['skipped setup after choosing Italian and a diet', false, () => skipSetup(['italian'], { diet: ['egg'] })],
+    ['an empty library', false, () => finishSetup(['own'])],
+    ['an answered setup with Italian', true, () => finishSetup(['italian'])],
+    ['an answered setup with Indian and Mexican', true, () => finishSetup(['indian', 'mexican'])],
+  ] as const)('%s', (_name, mine, start) => {
+    it(mine ? 'goes into a new account, and reaches the next device' : 'is not saved to a new account, and gives way to its first planner', async () => {
+      await start()
+      await startAccount(await signUp(email, PASSWORD))
+      expect(kind()).toBe('saved')
+      expect(SYNC_ACCOUNT.read()?.revision).toBe(mine ? 1 : 0)
+      expect(await isAllSaved()).toBe(true)
+      const dishes = await db.components.toArray()
+      await laptop.use()
+      if (!mine) await addDish('Laptop dish')
+      await joinAs(laptop)
+      expect(kind()).toBe('saved')
+      if (mine) return expect(await db.components.toArray()).toEqual(dishes)
+      await phone.use()
+      await sync()
+      expect((await db.components.toArray()).map((d) => d.name)).toEqual(['Laptop dish'])
+    })
+
+    it(mine ? 'is asked about when the account has a planner' : 'is replaced by the planner of the account without asking', async () => {
+      await addDish('Phone dish')
+      await startAccount(await signUp(email, PASSWORD))
+      await laptop.use()
+      await start()
+      const dishes = await db.components.count()
+      await joinAs(laptop)
+      expect(kind()).toBe(mine ? 'choice' : 'saved')
+      expect(await has('Phone dish')).toBe(!mine)
+      if (mine) expect(await db.components.count()).toBe(dishes)
+    })
+
+    it('is work once it is changed', async () => {
+      await start()
+      await addDish('My dish')
+      expect(await isAllSaved()).toBe(false)
+      await startAccount(await signUp(email, PASSWORD))
+      expect(SYNC_ACCOUNT.read()?.revision).toBe(1)
+    })
   })
 
   it('asks when both have work, and changes neither until told', async () => {

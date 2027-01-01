@@ -1,9 +1,10 @@
 // What the answers of guided setup become: ordinary rules through the existing templates, one maker per kind of answer.
-import { DAYS, MEALS, all, is, oneOf, type Matcher, type Meal } from '@/planner';
+import { listWords as list } from '@/lib/list-words';
+import { DAYS, MEALS, all, any, is, oneOf, type Matcher, type Meal } from '@/planner';
 import { describeSpec, RuleSpecSchema, singularNoun, validateDraft, type RuleSpec, type RuleSpecInput } from '@/rules';
 import { mealSetupKey } from './keys';
 import {
-  allowedDishes, categoryLabel, dietWithout, FISH_OFTEN, fishTag, hasTag, mainCategories, mainQuestion, mealsAWeek, MEAT_OFTEN, meatDays, meatTag, neverDishes, NO_REGION, SETUP_STEPS, sidesQuestion, skippedDays, vegDayWithout,
+  allowedDishes, categoryLabel, cuisineTags, dietWithout, FISH_OFTEN, fishTag, hasTag, keptFrom, mainCategories, mainQuestion, mealsAWeek, MEAT_OFTEN, meatDays, meatTag, neverDishes, NO_REGION, SETUP_STEPS, sidesQuestion, skippedDays, vegDayWithout,
   type Answers, type HowOften, type SetupLibrary,
 } from './questions';
 
@@ -25,15 +26,41 @@ interface RuleMaker {
 }
 
 const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const list = (xs: readonly string[], word = 'and') => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${word} ${xs[xs.length - 1]}`);
 const tagged = (tags: readonly string[]): Matcher => (tags.length === 1 ? is('tags', tags[0]) : { field: 'tags', op: 'hasAny', value: [...tags] });
 
 /** The share of a week's dishes a "mostly" region asks for: a clear lean that leaves room for others. */
 export const REGION_SHARE = 0.6;
 
+/** The share of a meal's main categories a side may go with. */
+function shareWith(lib: SetupLibrary, answers: Answers, meal: Meal, partId: number): number {
+  const chosen = answers[mainQuestion(meal)] ?? [];
+  const mains = mainCategories(lib).filter((c) => chosen.length === 0 || chosen.includes(String(c.id)));
+  const apart = keptFrom(lib, partId);
+  return mains.length ? mains.filter((c) => !apart.has(c.id)).length / mains.length : 1;
+}
+
+/** How much of an even share of the week's meals each of several cuisines gets at least, when none was preferred. */
+const EVEN_SHARE = 0.7;
+
+/**
+ * Without these a week drifts to the cuisine whose meals are one dish: a curry and a subzi cost the plan more than a pasta.
+ * Preferred, like the lean.
+ */
+function eachCuisine(lib: SetupLibrary, answers: Answers): Draft[] {
+  const cuisines = cuisineTags(lib, answers);
+  const meals = MEALS.reduce((n, meal) => n + mealsAWeek(answers, meal), 0);
+  const min = Math.floor((meals / cuisines.length) * EVEN_SHARE);
+  if (cuisines.length < 2 || min < 1) return [];
+  return cuisines.map(({ tag, label }) => ({
+    key: `region:${tag}`,
+    name: `${label} main dishes ${oftenText(min, undefined)}`,
+    spec: { template: 'limit', params: { match: all(is('part', lib.parts[0].id), is('tags', tag)), per: 'week', min, strength: 'prefer' } },
+  }));
+}
+
 /** How many varied dishes the answers ask for in a week: each meal's main dish and the sides it comes with. */
-const dishesAWeek = (answers: Answers): number =>
-  MEALS.reduce((n, meal) => n + mealsAWeek(answers, meal) * (1 + (answers[sidesQuestion(meal)]?.length ?? 0)), 0);
+const dishesAWeek = (lib: SetupLibrary, answers: Answers): number => MEALS.reduce(
+  (n, meal) => n + mealsAWeek(answers, meal) * (1 + (answers[sidesQuestion(meal)] ?? []).reduce((sides, id) => sides + shareWith(lib, answers, meal, Number(id)), 0)), 0);
 
 /** "once a week", "2 to 3 times a week", "at least twice a week". */
 function oftenText(min: number | undefined, max: number | undefined): string {
@@ -122,10 +149,13 @@ const MAKERS: readonly RuleMaker[] = [
     make: (lib, answers) => lib.parts.flatMap((part): Draft[] => {
       const meals = MEALS.filter((m) => answers[sidesQuestion(m)]?.includes(String(part.id)));
       if (meals.length === 0) return [];
+      // A main dish this side never goes with is enough by itself: no curry is asked for beside pasta.
+      const apart = [...keptFrom(lib, part.id)].filter((id) => lib.categories.some((c) => c.id === id));
+      const match = apart.length ? any(is('part', part.id), oneOf('category', apart)) : is('part', part.id);
       return [{
         key: `with:${part.id}`,
         name: `${part.name} at ${meals.length === MEALS.length ? 'every meal' : list(meals)}`,
-        spec: { template: 'require', params: { match: is('part', part.id), ...(meals.length < MEALS.length && { scope: { meals } }) } },
+        spec: { template: 'require', params: { match, ...(meals.length < MEALS.length && { scope: { meals } }) } },
       }];
     }),
   },
@@ -153,10 +183,11 @@ const MAKERS: readonly RuleMaker[] = [
     step: 'region',
     make: (lib, answers) => {
       const tag = answers.region?.[0];
-      if (tag === undefined || tag === NO_REGION) return [];
+      if (tag === undefined) return [];
+      if (tag === NO_REGION) return eachCuisine(lib, answers);
       const label = SETUP_STEPS.find((s) => s.id === 'region')!.questions[0].choices(lib, answers).find((c) => c.id === tag)?.label;
       if (!label) return [];
-      const min = Math.round(dishesAWeek(answers) * REGION_SHARE);
+      const min = Math.round(dishesAWeek(lib, answers) * REGION_SHARE);
       return [{ key: 'region', name: `${label} dishes`, spec: { template: 'limit', params: { match: all(oneOf('part', lib.parts.filter((p) => p.varied).map((p) => p.id)), is('tags', tag)), per: 'week', min, strength: 'prefer' } } }];
     },
   },

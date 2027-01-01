@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { is, TRUE } from '@/planner';
 import { GeminiError, type GeminiCall, type GeminiEvent } from '@/assistant/gemini';
 import { getApiKey, setApiKey } from '@/assistant/key-store';
@@ -56,7 +56,7 @@ async function ask(text: string) {
 beforeEach(async () => {
   localStorage.clear();
   await Promise.all(db.tables.map((t) => t.clear()));
-  await runSeed();
+  await seedIndianLibrary();
   // The plan store is a module singleton; start every test unhydrated, as on a direct /rules load.
   usePlanStore.setState({ plan: null, locks: {}, hydrated: false });
 });

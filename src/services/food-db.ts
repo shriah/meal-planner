@@ -165,7 +165,7 @@ export async function restoreDefaultRules(): Promise<number> {
     // The defaults are about the stored parts, in meal order.
     const parts = (await db.parts.toArray()).sort((a, b) => a.position - b.position);
     const missing = defaultRules(parts).filter((r) => !have.has(r.default_key));
-    // A cap rule is written per converted Curry or Subzi part (found by `legacy`).
+    // A cap rule is written per starting Curry, Subzi or Side part (found by `legacy`).
     const caps = parts.filter((p) => !rules.some((r) => limitsPartPerMeal(r, p.id))).flatMap((p) => capRules([p]));
     const created_at = new Date().toISOString();
     const add = [...missing, ...caps];

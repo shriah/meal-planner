@@ -10,7 +10,7 @@ import { convertTagFields, offListRuleNames } from '@/db/rules-over-parts';
 import type { TagGroupRecord } from '@/types/tags';
 import { OLD_DISH_KEYS, type OldDish } from '@/db/old-dish';
 import type { OldCategory } from '@/db/old-category';
-import { runSeed } from '@/db/seed';
+import { seedIndianLibrary } from '@/test/indian-library';
 import { STARTER_DISH_INGREDIENTS, STARTER_INGREDIENTS } from '@/db/starter-ingredients';
 import {
   capRules as newCapRules, compileRules, defaultRules as newDefaultRules, describeLink, describeSpec, libraryNames, linkRule as newLinkRule,
@@ -664,7 +664,7 @@ describe('v23 converted parts keep who they are', () => {
     await db.parts.update(1, { name: 'Mains' });
 
     expect(legacyPartIds(await db.parts.toArray()).base).toBe(1);
-    await runSeed();
+    await seedIndianLibrary();
 
     expect(await db.parts.count()).toBe(4);
     expect((await db.parts.get(1))?.name).toBe('Mains');
@@ -1980,7 +1980,7 @@ describe('v31 starter dishes get their ingredients', () => {
     await db.open();
     expect(await db.ingredients.count()).toBe(0);
 
-    await runSeed();
+    await seedIndianLibrary();
 
     expect(await db.ingredients.count()).toBe(STARTER_INGREDIENTS.length);
     expect((await db.components.toArray()).filter((c) => !c.ingredients?.length)).toEqual([]);

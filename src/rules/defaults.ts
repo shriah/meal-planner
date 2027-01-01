@@ -1,6 +1,6 @@
 // The rules every library starts with: how many extras each meal may hold, and the preferences that
 // make a week feel planned (variety, frequent dishes over rare ones). A meal is its base alone unless a
-// rule asks for a curry, subzi or extra. They are ordinary stored rules, so they can be edited,
+// rule asks for a side. They are ordinary stored rules, so they can be edited,
 // disabled or deleted like any other.
 import { DAYS, MEALS, is, oneOf, type Day, type Meal, type PlannerPart } from '@/planner';
 type ComponentType = NonNullable<PlannerPart['legacy']>;
@@ -22,6 +22,13 @@ const CLOSE_REPEAT_COST = 3;
 
 /** The id of the converted part of `type`, found by `legacy` (never by name), if the library has it. */
 const legacyPart = (parts: readonly PlannerPart[], type: ComponentType): number | undefined => parts.find((p) => p.legacy === type)?.id;
+
+const SIDES_ONLY = 'Sides only when a rule asks for them';
+/** What the default is called in a library whose sides are those three alone, and in every library made before cuisines were chosen. */
+const CURRIES_ONLY = 'Curries, subzis and extras only when a rule asks for them';
+/** No parts at all are read as an old library's, whose rules are recognised by name (`defaultKeyForName`). */
+const sidesOnlyName = (parts: readonly PlannerPart[]) =>
+  parts.length === 0 || (legacyPart(parts, 'curry') !== undefined && legacyPart(parts, 'side') === undefined) ? CURRIES_ONLY : SIDES_ONLY;
 
 /** The stock match of a default that follows the parts: the varied parts (variety, spacing) or every part after the first (sides only). */
 function defaultMatch(key: string, parts: readonly PlannerPart[]) {
@@ -54,7 +61,7 @@ export function defaultRules(parts: readonly PlannerPart[], extraLimits: Record<
     },
     {
       default_key: 'sides-only-when-asked',
-      name: 'Curries, subzis and extras only when a rule asks for them',
+      name: sidesOnlyName(parts),
       spec: { template: 'prefer', params: { match: defaultMatch('sides-only-when-asked', parts)!, direction: 'avoid', weight: SIDE_COST } },
     },
     {
@@ -71,12 +78,12 @@ export function defaultRules(parts: readonly PlannerPart[], extraLimits: Record<
 }
 
 /**
- * A meal holds one curry and one subzi: hand-written Always rules (no default key, no owner), so they never give
+ * A meal holds one curry, one subzi and one side: hand-written Always rules (no default key, no owner), so they never give
  * way and the user can see, edit or delete them. The planner treats a part with such a cap as holding one dish.
- * They are about the parts that were Curry and Subzi (found by `legacy`); a library without them has none.
+ * They are about the parts that started as Curry, Subzi and Side (found by `legacy`); a library without them has none.
  */
 export function capRules(parts: readonly PlannerPart[]): Omit<RuleRecord, 'id' | 'enabled' | 'created_at'>[] {
-  const caps = [['Curry', 'curry'], ['Subzi', 'subzi']] as const;
+  const caps = [['Curry', 'curry'], ['Subzi', 'subzi'], ['Side', 'side']] as const;
   return caps.flatMap(([name, type]) => {
     const part = legacyPart(parts, type);
     return part === undefined ? [] : [{
@@ -93,7 +100,7 @@ export function capRules(parts: readonly PlannerPart[]): Omit<RuleRecord, 'id' |
 export function defaultKeyForName(name: string): string | undefined {
   const limit = /^Extras at (breakfast|lunch|dinner): at most \d+$/.exec(name);
   if (limit) return `extras-limit-${limit[1]}`;
-  // Names do not depend on the parts.
+  if (name === SIDES_ONLY) return 'sides-only-when-asked';
   return defaultRules([]).find((r) => r.name === name)?.default_key ?? RETIRED_DEFAULT_NAMES[name];
 }
 

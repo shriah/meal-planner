@@ -387,7 +387,7 @@ export const TEMPLATES: { [T in TemplateId]: RuleTemplate<ParamsOf<T>> } = {
     references: (p) => refsOf(p.match, p.of, ...(p.when ? whenMatchers(p.when) : [])),
   },
   pairs_with: {
-    label: 'Only with these bases',
+    label: 'Only with some main dishes',
     summary: 'Matching dishes only share a meal with a main dish from the chosen categories.',
     // A main dish without a category is outside every list. With no first part known (a rule's level only), nothing is a main dish.
     compile: (p, ctx) => {

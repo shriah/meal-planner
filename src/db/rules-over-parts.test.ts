@@ -192,7 +192,7 @@ describe('convertRuleSpec: rules', () => {
   });
 });
 
-// The fixture was written at bab0681 (Stage 2): a library seeded by that time's `runSeed`, its stored rules plus
+// The fixture was written at bab0681 (Stage 2): a library seeded by that time's `seedIndianLibrary`, its stored rules plus
 // hand-written ones in that time's shapes (links all pointing down), each rule's `describeSpec`, and the weeks
 // `planFromData` gave for seeds 1–3. Only `legacy` was added to the parts, as v23 adds it.
 describe('converted rules plan as Stage 2 planned the old ones', () => {

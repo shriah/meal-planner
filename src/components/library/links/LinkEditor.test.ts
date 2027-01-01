@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/db/client';
 import { legacyPartIds, type LegacyParts } from '@/db/parts';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { capRules, type LinkTarget, type RuleRecord } from '@/rules';
 import type { PartRecord } from '@/types/part';
 import { cappedOf } from '../LibraryLookup';

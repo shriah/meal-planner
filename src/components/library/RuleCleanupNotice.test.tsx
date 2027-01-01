@@ -5,7 +5,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, RULE_CLEANUP_NOTICE_ID, type NoticeRecord } from '@/db/client';
-import { ensurePartsAndTagGroups } from '@/db/parts-store';
+import { ensurePartsAndTagGroups } from '@/test/parts-store';
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup';
 import { RuleCleanupNotice, cleanupSummary } from './RuleCleanupNotice';
 import { ComponentLibrary } from './ComponentLibrary';

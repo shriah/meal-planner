@@ -19,8 +19,8 @@ export interface PlannerPart {
   id: number;
   name: string;
   varied: boolean;
-  /** The converted part this is, when it is one (see `PartRecord.legacy`). */
-  legacy?: 'base' | 'curry' | 'subzi' | 'extra';
+  /** The starting part this is, when it is one (see `PartRecord.legacy`). */
+  legacy?: 'base' | 'curry' | 'subzi' | 'extra' | 'side';
 }
 
 /** Structural shape the planner needs; the app's ComponentRecord is assignable to it. */

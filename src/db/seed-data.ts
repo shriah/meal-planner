@@ -46,11 +46,14 @@ const CURRY_COMPATIBILITY_BY_SEED_NAME: Record<string, BaseType[]> = {
   Kadhi: ['rice-based'],
 };
 
+/** The base types a seeded curry goes with; none at all means it is never planned by itself. */
+export const seededPairing = (curryName: string): BaseType[] | undefined => CURRY_COMPATIBILITY_BY_SEED_NAME[curryName];
+
 export function resolveSeededCurryCompatibilityIds(
   curryName: string,
   categoryLookup: SeedCategoryLookup,
 ): number[] | undefined {
-  const curatedBaseTypes = CURRY_COMPATIBILITY_BY_SEED_NAME[curryName];
+  const curatedBaseTypes = seededPairing(curryName);
 
   if (!curatedBaseTypes) {
     return undefined;

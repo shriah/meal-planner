@@ -72,15 +72,18 @@ export function PlanBoard() {
     )
   }
 
-  // Every part can be deleted, and a meal holds nothing without one.
-  if (lookup.parts.length === 0) {
+  const hasPlan = plan !== null && plan.slots.length > 0
+
+  // Nothing can be planned without a part, or without a dish to put in it. A week planned before stays in view.
+  const missing = lookup.parts.length === 0 ? 'part' : lookup.dishes.length === 0 && !hasPlan ? 'dish' : undefined
+  if (missing) {
     return (
       <div className="px-4 py-8 sm:px-8">
         <h1 className="text-[28px] font-semibold font-heading mb-6">Weekly Plan</h1>
         <div className="flex flex-col items-center justify-center py-12 gap-4">
-          <h2 className="text-xl font-semibold">Add a part to start planning</h2>
+          <h2 className="text-xl font-semibold">Add a {missing} to start planning</h2>
           <p className="text-sm text-muted-foreground text-center max-w-md">
-            The library has no parts, so no meal can be planned. Add a part in the library, then come back.
+            The library has no {missing === 'part' ? 'parts' : 'dishes'}, so no meal can be planned. Add {missing === 'part' ? 'a part' : 'some'} in the library, then come back.
           </p>
           <Button asChild size="lg">
             <Link href="/library">Go to the library</Link>
@@ -90,7 +93,6 @@ export function PlanBoard() {
     )
   }
 
-  const hasPlan = plan !== null && plan.slots.length > 0
   const isPastWeek = isReadOnly
   const isFutureWeek = !isReadOnly && currentWeekStart > thisWeek
 
