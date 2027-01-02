@@ -419,6 +419,8 @@ Design: `docs/superpowers/specs/2027-01-01-cuisines-design.md`. What a library s
 - **Meals not eaten at home** become `skip_meal` rules, one per meal. How often and region counts are worked out from the meals left (`mealsAWeek`, `meatDays`).
 - **The cuisine comes first** and everything after it is asked of `setupLibrary(stored, chosen)`: the stored library with the chosen cuisines, not stored yet. Nothing is written before the end, so
   going back and choosing others costs nothing; answers about rows are then forgotten (`aboutRows`), the diet is kept. The cuisine (on a first run) and the diet have to be answered (`required`).
+- **Which meats.** Somebody who eats meat or fish chooses between the proteins of the library's own meat and fish dishes, and egg (`proteinChoices`). Those not chosen become
+  one rule under the key `diet` ("No beef or pork"), and nothing later in setup offers them.
 - **Skipping** gives the cuisines chosen so far, or the one marked `whenSkipped`, with the diet answered or a visible rule "No meat, fish or egg".
 - **An even mix.** When nobody leans to one of several cuisines, each gets a preferred minimum of main dishes (`EVEN_SHARE`): a curry and a subzi cost the plan more than a pasta, so weeks drifted.
 - **Which rules are setup's** (`setupChanges` in `src/services/setup-db.ts`). Its rules carry `setup_key`; `updateRule` sets `setup_edited` when a person changes the name

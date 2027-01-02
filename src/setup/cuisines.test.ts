@@ -46,6 +46,21 @@ function weeks(cuisines: string[], edited: (lib: SetupLibrary) => Answers) {
 const [MEAT, EGG] = ['dietary:2', 'dietary:5'];
 const INDIAN = ['rice-based', 'bread-based', 'other'];
 
+const proteins = (cuisine: string) =>
+  askedSteps(setupLibrary(NO_LIBRARY, [cuisine]), { diet: ['all'] }).flatMap((s) => s.questions).find((q) => q.question.id === 'proteins')!.choices;
+
+describe('a week with one protein, as often as can be asked', { timeout: 60_000 }, () => {
+  const ONE = ['indian', ...OTHERS].flatMap((id) => proteins(id).filter((c) => c.label !== 'Egg').map((c) => [id, c.label, c.id] as const));
+  it.each(ONE)('%s, only %s', (cuisine, _label, chosen) => {
+    for (const { week, shown } of weeks([cuisine], () => ({ diet: ['all'], proteins: [chosen], 'meat-often': ['often'] }))) {
+      expect(week.some((m) => m.tags.includes(MEAT)), shown).toBe(true);
+      expect(week.some((m) => m.tags.includes(EGG)), shown).toBe(false);
+      const value = `protein:${chosen.split(':')[1]}`;
+      for (const m of week.filter((x) => x.tags.includes(MEAT))) expect(m.tags, shown).toContain(value);
+    }
+  });
+});
+
 describe('a week from the starting answers', { timeout: 60_000 }, () => {
   it.each(OTHERS.flatMap((id) => (['veg', 'egg', 'all'] as const).map((diet) => [id, diet] as const)))('%s, diet %s', (id, diet) => {
     for (const { week, shown } of weeks([id], () => ({ diet: [diet] }))) {

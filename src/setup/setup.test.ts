@@ -8,7 +8,7 @@ import { readLibrary } from '@/services/library-rows';
 import { deletePart } from '@/services/parts-edit';
 import { getSetupState, saveSetup, skipSetup, trySetup } from '@/services/setup-db';
 import { is } from '@/planner';
-import { answersFor, askedSteps, fishTag, MEAT_OFTEN, SETUP_STEPS, type Answers, type SetupLibrary } from './questions';
+import { answersFor, askedSteps, isMissing, fishTag, MEAT_OFTEN, SETUP_STEPS, type Answers, type SetupLibrary } from './questions';
 import { NO_LIBRARY } from '@/cuisines/add-cuisines';
 import { setupLibrary } from './library';
 import { setupRules } from './rules';
@@ -49,6 +49,37 @@ describe('the questions', () => {
     expect(questionIds(lib, answersFor(lib, { diet: ['egg'] }))).toContain('veg-days');
     expect(questionIds(lib, answersFor(lib, { diet: ['egg'] }))).not.toContain('meat-often');
     expect(questionIds(lib, answersFor(lib, { diet: ['all'] }))).toEqual(expect.arrayContaining(['veg-days', 'meat-often', 'fish-often']));
+  });
+
+  it('lets a household that eats meat choose which, and leaves the others out of everything after', () => {
+    const question = (answers: Answers, id: string) => askedSteps(lib, answers).flatMap((st) => st.questions).find((q) => q.question.id === id);
+    const offered = question({ diet: ['all'] }, 'proteins')!.choices;
+    expect(offered.map((c) => c.label)).toEqual(['Fish', 'Chicken', 'Mutton', 'Egg']);
+    expect(question({ diet: ['egg'] }, 'proteins')).toBeUndefined();
+    const eating = (...names: string[]) => answersFor(lib, { diet: ['all'], proteins: offered.filter((c) => names.includes(c.label)).map((c) => c.id) });
+    const diet = (answers: Answers) => setupRules(lib, answers).find((r) => r.setup_key === 'diet')?.name;
+
+    expect(diet(eating('Chicken', 'Egg'))).toBe('No fish or mutton');
+    expect(diet(eating('Fish', 'Chicken', 'Mutton', 'Egg'))).toBeUndefined();
+    const never = question(eating('Chicken'), 'never')!.choices.map((c) => c.label);
+    expect(never).toContain('Chicken Curry');
+    expect(never).not.toContain('Egg Curry');
+    // Fish is asked about only beside another meat, and "No fish" is no answer once it was chosen.
+    expect(question(eating('Chicken'), 'fish-often')).toBeUndefined();
+    expect(question(eating('Fish'), 'fish-often')).toBeUndefined();
+    expect(question(eating('Fish', 'Chicken'), 'fish-often')!.choices.map((c) => c.id)).toEqual(['once', 'twice', 'any']);
+    expect(question(eating('Egg'), 'meat-often')).toBeUndefined();
+  });
+
+  it('replaces the rule when other proteins are chosen on the next run, and asks somebody never asked', async () => {
+    const offered = askedSteps(lib, { diet: ['all'] }).flatMap((st) => st.questions).find((q) => q.question.id === 'proteins')!;
+    const id = (label: string) => offered.choices.find((c) => c.label === label)!.id;
+    expect(isMissing(lib, answersFor(lib, {}, { diet: ['all'] }), offered.question)).toBe(true);
+    await saveSetup(lib, answersFor(lib, { diet: ['all'], proteins: [id('Chicken')] }));
+    expect((await setupRule('diet'))!.name).toBe('No fish, mutton or egg');
+    const { setup_answers } = await getSetupState();
+    await saveSetup(lib, answersFor(lib, { proteins: [id('Chicken'), id('Fish')] }, setup_answers));
+    expect((await setupStored()).filter((r) => r.setup_key === 'diet').map((r) => r.name)).toEqual(['No mutton or egg']);
   });
 
   it('asks for the days of a meal not eaten at home only once the meal is chosen, and nothing else about a meal never eaten', () => {
@@ -137,7 +168,7 @@ describe('a library that lost what a question needs', () => {
     await db.tag_groups.update(group('dietary').id, { values: group('dietary').values.filter((v) => v.name !== 'eggetarian') });
     lib = await library();
     // "No egg" cannot be kept without the egg tag, so vegetarian is not offered, nor are vegetarian days.
-    expect(askedSteps(lib, { diet: ['all'] }).find((s) => s.step.id === 'diet')!.questions.map((q) => [q.question.id, q.choices.map((c) => c.id)])).toEqual([['diet', ['egg', 'all']]]);
+    expect(askedSteps(lib, { diet: ['all'] }).find((s) => s.step.id === 'diet')!.questions.map((q) => [q.question.id, q.choices.map((c) => c.id)])).toEqual([['diet', ['egg', 'all']], ['proteins', [1, 2, 3].map((v) => `${group('protein').id}:${v}`)]]);
     await db.tag_groups.delete(group('dietary').id);
     await db.tag_groups.delete(group('regional').id);
     lib = await library();

@@ -124,7 +124,7 @@ const EGG = 'eggetarian';
 const DIETS: readonly (Choice & { without: readonly string[] })[] = [
   { id: 'veg', label: 'Vegetarian', hint: 'No meat, fish or egg', without: [MEAT, EGG] },
   { id: 'egg', label: 'Vegetarian with eggs', hint: 'No meat or fish', without: [MEAT] },
-  { id: 'all', label: 'Everything', hint: 'Meat, fish and eggs too', without: [] },
+  { id: 'all', label: 'Meat or fish too', hint: 'You choose which ones', without: [] },
 ];
 
 /** `values` as Dietary tags, or undefined unless the library still has every one of them. */
@@ -133,9 +133,32 @@ function dietaryTags(lib: SetupLibrary, values: readonly string[]): string[] | u
   return tags.every((t) => t !== undefined) ? tags : undefined;
 }
 
+export const PROTEINS = 'proteins';
+
+/** What a household that eats meat may choose between: the proteins of the library's meat and fish dishes, and egg. */
+function proteinChoices(lib: SetupLibrary, answers: Answers): Choice[] {
+  if (answers.diet?.[0] !== 'all') return [];
+  const meat = meatTag(lib);
+  const group = lib.tagGroups.find((g) => g.legacy === 'protein');
+  const dishes = meat === undefined ? [] : lib.dishes.filter((d) => hasTag(d, meat));
+  const none = convertedValueIds('protein').get('none');
+  const choices = (group?.values ?? [])
+    .map((v) => ({ id: `${group!.id}:${v.id}`, label: nameLabel(v.name), value: v.id }))
+    .filter(({ id, value }) => value !== none && dishes.some((d) => hasTag(d, id)))
+    .map(({ id, label }) => ({ id, label }));
+  // Egg is told by the Dietary tag, as the other diets tell it.
+  const egg = convertedTag(lib.tagGroups, 'dietary', EGG);
+  if (egg !== undefined && lib.dishes.some((d) => hasTag(d, egg))) choices.push({ id: egg, label: 'Egg' });
+  return choices.length > 1 ? choices : [];
+}
+
+/** The proteins a household that eats meat did not choose; none until it has chosen. */
+export const leftOutProteins = (lib: SetupLibrary, answers: Answers): Choice[] =>
+  (answers[PROTEINS]?.length ? proteinChoices(lib, answers).filter((c) => !answers[PROTEINS].includes(c.id)) : []);
+
 /** The tags the chosen diet leaves out; none when it was not answered. */
 export const dietWithout = (lib: SetupLibrary, answers: Answers): string[] =>
-  dietaryTags(lib, DIETS.find((d) => d.id === answers.diet?.[0])?.without ?? []) ?? [];
+  [...(dietaryTags(lib, DIETS.find((d) => d.id === answers.diet?.[0])?.without ?? []) ?? []), ...leftOutProteins(lib, answers).map((c) => c.id)];
 /** The tags a vegetarian day leaves out. */
 export const vegDayWithout = (lib: SetupLibrary): string[] | undefined => dietaryTags(lib, [MEAT, EGG]);
 
@@ -170,11 +193,21 @@ function fitsMeal(lib: SetupLibrary, answers: Answers, dish: ComponentRecord, me
   return asked.length === 0 || asked.includes(meal);
 }
 
-/** The days on which a meat or fish dish carrying `tag` can be eaten: not a vegetarian day, at a meal eaten at home. */
+/** The days each dish may be planned on, as the rules it owns say; a dish without one may be on any. */
+function ownDays(lib: SetupLibrary): Map<number, readonly Day[]> {
+  return new Map(lib.rules.flatMap((rule) => {
+    const parsed = rule.enabled && rule.owner_component_id !== undefined ? parseSpec(rule.spec) : undefined;
+    return parsed?.ok && parsed.spec.template === 'allowed_days' && parsed.spec.params.strength === 'must' ? [[rule.owner_component_id!, parsed.spec.params.days] as const] : [];
+  }));
+}
+
+/** The days on which a meat or fish dish carrying `tag` can be eaten: one it may be planned on, not a vegetarian day, at a meal eaten at home. */
 export function meatDays(lib: SetupLibrary, answers: Answers, tag: string): number {
-  const dishes = allowedDishes(lib, answers).filter((d) => hasTag(d, tag));
-  const meals = MEALS.filter((meal) => dishes.some((d) => fitsMeal(lib, answers, d, meal)));
-  return DAYS.filter((day) => !answers['veg-days']?.includes(day) && meals.some((meal) => !skippedDays(answers, meal).includes(day))).length;
+  const own = ownDays(lib);
+  const dishes = allowedDishes(lib, answers).filter((d) => hasTag(d, tag))
+    .map((d) => ({ days: own.get(d.id) ?? DAYS, meals: MEALS.filter((meal) => fitsMeal(lib, answers, d, meal)) }));
+  return DAYS.filter((day) => !answers['veg-days']?.includes(day)
+    && dishes.some((d) => d.days.includes(day) && d.meals.some((meal) => !skippedDays(answers, meal).includes(day)))).length;
 }
 
 // ─── How often ────────────────────────────────────────────────────────────────
@@ -205,10 +238,14 @@ const offers = (lib: SetupLibrary, answers: Answers, tag: string | undefined): t
   tag !== undefined && meatDays(lib, answers, tag) > 0;
 
 function fishChoices(lib: SetupLibrary, answers: Answers): readonly HowOften[] {
-  if (!offers(lib, answers, meatTag(lib)) || !offers(lib, answers, fishTag(lib))) return [];
+  const [meat, fish] = [meatTag(lib), fishTag(lib)];
+  if (!offers(lib, answers, meat) || !offers(lib, answers, fish)) return [];
+  // Somebody whose only meat is fish has just said how often.
+  if (!allowedDishes(lib, answers).some((d) => hasTag(d, meat) && !hasTag(d, fish))) return [];
   // Fish counts towards meat and fish, so it cannot be asked for more often than both.
   const most = MEAT_OFTEN.find((o) => o.id === answers['meat-often']?.[0])?.max ?? Infinity;
-  return FISH_OFTEN.filter((o) => (o.min ?? 0) <= most);
+  // "No fish" is for somebody who was not asked what they eat, or skipped it.
+  return FISH_OFTEN.filter((o) => (o.min ?? 0) <= most && (o.max !== 0 || !answers[PROTEINS]?.length));
 }
 
 // ─── Region ───────────────────────────────────────────────────────────────────
@@ -337,7 +374,7 @@ export const SETUP_STEPS: readonly SetupStep[] = [
         id: 'diet',
         label: 'What you eat',
         pick: 'one',
-        // "Everything" alone is no question.
+        // A single diet is no question.
         choices: (lib) => {
           if (lib.dishes.length === 0) return [];
           const known = DIETS.filter((d) => dietaryTags(lib, d.without));
@@ -346,6 +383,17 @@ export const SETUP_STEPS: readonly SetupStep[] = [
         // Nobody is taken for a vegetarian, and nobody gets meat by only pressing Next.
         start: () => [],
         required: () => true,
+      },
+      {
+        id: PROTEINS,
+        label: 'Which of these do you eat?',
+        help: 'The others are left out of every plan.',
+        pick: 'many',
+        choices: proteinChoices,
+        // Nobody gets a meat they did not choose.
+        start: () => [],
+        required: () => true,
+        aboutRows: true,
       },
       {
         id: 'veg-days',
