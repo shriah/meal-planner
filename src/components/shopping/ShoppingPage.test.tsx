@@ -126,6 +126,15 @@ describe('ShoppingPage', () => {
     expect((await db.saved_plans.toArray()).map((p) => p.week_start)).toEqual([addWeeks(week, 1)]);
   });
 
+  it('keeps the focus on the week button while the next week loads', async () => {
+    render(<ShoppingPage />);
+    const next = await screen.findByRole('button', { name: 'Next week' });
+    await userEvent.click(next);
+    await screen.findByText('Nothing planned for this week');
+    expect(next).toBeInTheDocument();
+    expect(next).toHaveFocus();
+  });
+
   it('sends a library just created to guided setup, which plans its first week', async () => {
     render(<ShoppingPage />);
     expect(await screen.findByRole('link', { name: 'Plan your first week' })).toHaveAttribute('href', '/setup');

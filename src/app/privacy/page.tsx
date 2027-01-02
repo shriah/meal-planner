@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import { hasAccounts } from '@/services/account-rules'
 import { OPERATOR, isPlaceholder } from './operator'
+import { Section } from '@/components/patterns/Section'
+import { PageTemplate } from '@/components/templates/PageTemplate'
 
 export const metadata: Metadata = { title: 'Privacy' }
 
@@ -133,17 +135,10 @@ const sections = (): { title: string; body: React.ReactNode; onlyWithAccounts?: 
 
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-2xl space-y-8 px-4 py-8 sm:px-8">
-      <header className="space-y-2">
-        <h1 className="text-[28px] font-semibold font-heading">Privacy</h1>
-        <p className="text-sm text-muted-foreground">Last changed {LAST_CHANGED}</p>
-      </header>
+    <PageTemplate width="narrow" title="Privacy" description={`Last changed ${LAST_CHANGED}`}>
       {sections().filter(({ onlyWithAccounts }) => !onlyWithAccounts || hasAccounts()).map(({ title, body }) => (
-        <section key={title} className="space-y-2">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          <div className="space-y-2 text-sm">{body}</div>
-        </section>
+        <Section key={title} title={title}>{body}</Section>
       ))}
-    </article>
+    </PageTemplate>
   )
 }

@@ -21,6 +21,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ConditionEditor, dishOptions, type EditorData } from './ConditionEditor'
 import { DAY_OPTIONS, LevelSelect, MEAL_OPTIONS, MultiPicker, ScopePicker, ToggleGroup } from './widgets'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 /** How long editing must pause before the draft is checked against the library. */
 const CHECK_DELAY_MS = 600
@@ -236,7 +237,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
       <div className="space-y-1">
         <Label htmlFor="rule-name">Rule name<span className="text-muted-foreground font-normal"> (optional)</span></Label>
         <Input id="rule-name" value={shownName} placeholder={suggestedName} onChange={(e) => setName(e.target.value)} aria-invalid={!!errors.name} />
-        {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+        <ErrorText>{errors.name}</ErrorText>
       </div>
 
       <div className="space-y-1">
@@ -263,10 +264,10 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
             <Label>{field.label}{field.optional && <span className="text-muted-foreground font-normal"> (optional)</span>}</Label>
             {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
             {renderField(field)}
-            {errors[field.key] && <p className="text-xs text-destructive">{errors[field.key]}</p>}
+            <ErrorText>{errors[field.key]}</ErrorText>
           </div>
         ))}
-      {errors.rule && <p className="text-xs text-destructive">{errors.rule}</p>}
+      <ErrorText>{errors.rule}</ErrorText>
 
       <div className="rounded-md bg-muted/50 p-3 text-sm">
         <p className="text-xs text-muted-foreground mb-1">This rule says</p>
@@ -286,7 +287,7 @@ export function RuleEditor({ initial, ruleId, onSaved, onCancel }: RuleEditorPro
 
 function CheckResult({ check }: { check: DraftCheck }) {
   if (check.draftIssue) {
-    return <p className="text-sm text-destructive">This rule would be skipped: {check.draftIssue}</p>
+    return <ErrorText>This rule would be skipped: {check.draftIssue}</ErrorText>
   }
   const problems = [...check.draftProblems, ...check.otherProblems]
   if (problems.length === 0) {

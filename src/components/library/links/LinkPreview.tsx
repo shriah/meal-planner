@@ -10,6 +10,7 @@ import { keptChoices } from '@/services/pins'
 import { usePlanStore } from '@/stores/plan-store'
 import { Button } from '@/components/ui/button'
 import { ComparisonView } from '@/components/assistant/ComparisonView'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 interface LinkPreviewProps {
   /** The dish being edited; undefined while adding one, which has nothing to compare yet. */
@@ -66,7 +67,7 @@ export function LinkPreview({ dishId, dishName, changes, links = [], run = runPl
       <Button type="button" variant="outline" size="sm" disabled={running} onClick={() => preview(dishId)}>
         {running ? 'Planning…' : 'Preview on this week'}
       </Button>
-      {failed && <p role="alert" className="text-xs text-destructive">Could not plan the week. Try again.</p>}
+      {failed && <ErrorText>Could not plan the week. Try again.</ErrorText>}
       {shown && (shown.comparison.identical && !shown.comparison.worse
         ? <p className="text-xs text-muted-foreground">This would not change the week.</p>
         : <ComparisonView comparison={shown.comparison} names={shown.names} parts={shown.parts} />)}

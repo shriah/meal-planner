@@ -11,6 +11,7 @@ import { ComponentTab } from './ComponentTab'
 import { PartsManager } from './PartsManager'
 import { RuleCleanupNotice } from './RuleCleanupNotice'
 import { TagGroupsManager } from './TagGroupsManager'
+import { PageTemplate } from '@/components/templates/PageTemplate'
 
 export function ComponentLibrary() {
   // One tab per part, in part order.
@@ -32,15 +33,7 @@ export function ComponentLibrary() {
   const tab = parts?.some((p) => p.id === wanted) ? wanted : parts?.[0]?.id
 
   return (
-    <div className="min-w-80 px-4 py-8 sm:px-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <h1 className="text-[28px] font-semibold leading-[1.2]">Component Library</h1>
-        <div className="flex flex-wrap gap-2">
-          <PartsManager />
-          <CategoryManager />
-          <TagGroupsManager />
-        </div>
-      </div>
+    <PageTemplate title="Component Library" actions={<><PartsManager /><CategoryManager /><TagGroupsManager /></>}>
       <RuleCleanupNotice />
       {parts && tab !== undefined && (
         <Tabs value={String(tab)} onValueChange={(value) => setPicked({ forHash: hash, part: Number(value) })}>
@@ -56,6 +49,6 @@ export function ComponentLibrary() {
           ))}
         </Tabs>
       )}
-    </div>
+    </PageTemplate>
   )
 }

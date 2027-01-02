@@ -67,7 +67,8 @@ describe('ComponentRow category and tags', () => {
     );
 
     expect(await screen.findByText('Cold')).toBeInTheDocument();
-    expect(screen.getByText('veg')).toBeInTheDocument();
+    // The tag groups load apart from the categories.
+    expect(await screen.findByText('veg')).toBeInTheDocument();
     expect(screen.getByText('north-indian')).toBeInTheDocument();
     expect(screen.queryByText('Liquid')).not.toBeInTheDocument();
   });

@@ -6,7 +6,7 @@ import { db } from '@/db/client'
 import type { DishLink, Draft } from '@/rules'
 import { ComponentForm } from '@/components/library/ComponentForm'
 import { RuleEditor } from '@/components/rules/editor/RuleEditor'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { SideSheetTemplate } from '@/components/templates/SideSheetTemplate'
 
 type DishDraft = Extract<AssistantEffect, { kind: 'dish-draft' }>['draft']
 
@@ -40,54 +40,30 @@ export function DraftSheets({ review, onClose }: { review: Review | null; onClos
   const close = (open: boolean) => { if (!open) onClose() }
   return (
     <>
-      <Sheet open={review?.kind === 'rule'} onOpenChange={close}>
-        <SheetContent side="right" className="sm:max-w-xl overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>Review rule</SheetTitle>
-            <SheetDescription>Drafted by the assistant. It is only added when you save it.</SheetDescription>
-          </SheetHeader>
-          <div className="px-6 pb-6">
-            {review?.kind === 'rule' && (
-              <RuleEditor key={review.id} initial={review.draft} onSaved={onClose} onCancel={onClose} />
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
-      <Sheet open={review?.kind === 'dish'} onOpenChange={close}>
-        <SheetContent side="right" className="sm:max-w-xl overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>Review dish</SheetTitle>
-            <SheetDescription>Drafted by the assistant. It is only added when you save it.</SheetDescription>
-          </SheetHeader>
-          <div className="px-6 pb-6">
-            {/* The form reads its draft only when it mounts, so each review gets a fresh one. */}
-            {review?.kind === 'dish' && (
-              <ComponentForm
-                key={review.id}
-                mode="add"
-                partId={review.draft.part_id}
-                draft={review.draft}
-                draftLinks={review.links}
-                onSave={onClose}
-                onDiscard={onClose}
-              />
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
-      <Sheet open={review?.kind === 'pairing'} onOpenChange={close}>
-        <SheetContent side="right" className="sm:max-w-xl overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>Review pairing</SheetTitle>
-            <SheetDescription>Drafted by the assistant. Nothing changes until you save the dish.</SheetDescription>
-          </SheetHeader>
-          <div className="px-6 pb-6">
-            {review?.kind === 'pairing' && (
-              <PairingForm key={review.id} dishId={review.dishId} links={review.links} onClose={onClose} />
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+      <SideSheetTemplate open={review?.kind === 'rule'} onOpenChange={close} title="Review rule" description="Drafted by the assistant. It is only added when you save it.">
+        {review?.kind === 'rule' && (
+          <RuleEditor key={review.id} initial={review.draft} onSaved={onClose} onCancel={onClose} />
+        )}
+      </SideSheetTemplate>
+      <SideSheetTemplate open={review?.kind === 'dish'} onOpenChange={close} title="Review dish" description="Drafted by the assistant. It is only added when you save it.">
+        {/* The form reads its draft only when it mounts, so each review gets a fresh one. */}
+        {review?.kind === 'dish' && (
+          <ComponentForm
+            key={review.id}
+            mode="add"
+            partId={review.draft.part_id}
+            draft={review.draft}
+            draftLinks={review.links}
+            onSave={onClose}
+            onDiscard={onClose}
+          />
+        )}
+      </SideSheetTemplate>
+      <SideSheetTemplate open={review?.kind === 'pairing'} onOpenChange={close} title="Review pairing" description="Drafted by the assistant. Nothing changes until you save the dish.">
+        {review?.kind === 'pairing' && (
+          <PairingForm key={review.id} dishId={review.dishId} links={review.links} onClose={onClose} />
+        )}
+      </SideSheetTemplate>
     </>
   )
 }

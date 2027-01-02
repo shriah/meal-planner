@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { requestAccount, requestPasswordReset } from '@/services/account-api'
 import { EmailField } from './EmailField'
 import { useAccountAction } from './use-account-action'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 const KINDS = {
   create: {
@@ -53,7 +54,7 @@ export function RequestLink({ kind, email, onEmail, onBack }: {
     setSentTo(address)
     setTimes((n) => n + 1)
   })
-  const problem = error && <p role="alert" className="text-destructive">{error}</p>
+  const problem = <ErrorText>{error}</ErrorText>
   const back = onBack && <Button type="button" size="lg" variant="ghost" className="text-sm" disabled={busy} onClick={onBack}>Back to sign in</Button>
 
   if (sentTo) {

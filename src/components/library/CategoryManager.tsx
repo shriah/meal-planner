@@ -3,17 +3,8 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { toast } from 'sonner';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   addCategory,
@@ -25,6 +16,12 @@ import {
 import { getParts } from '@/services/parts-db';
 import type { CategoryRecord } from '@/types/category';
 import { RuleDecisions, useAskedRules, useDecisions } from './RuleDecision';
+import { ErrorText } from '@/components/patterns/ErrorText';
+import { ConfirmDelete } from '@/components/patterns/ConfirmDelete';
+import { Panel } from '@/components/patterns/Panel';
+import { SideSheetTemplate } from '@/components/templates/SideSheetTemplate';
+import { EmptyState } from '@/components/patterns/EmptyState';
+import { Section } from '@/components/patterns/Section';
 
 type DraftState = {
   partId: number;
@@ -163,8 +160,8 @@ export function CategoryManager() {
 
     return (
       <div key={category.id} className="space-y-2">
-        <div
-          className="flex min-h-[48px] items-center gap-3 rounded-md border border-border px-3 py-2"
+        <Panel
+          className="flex min-h-[48px] items-center gap-3 px-3 py-2"
           role="listitem"
           aria-label={category.name}
         >
@@ -188,7 +185,7 @@ export function CategoryManager() {
                 }}
               />
               {renameError && (
-                <p className="text-xs text-destructive">Enter a unique category name.</p>
+                <ErrorText>Enter a unique category name.</ErrorText>
               )}
             </div>
           ) : (
@@ -248,37 +245,19 @@ export function CategoryManager() {
               </>
             )}
           </div>
-        </div>
+        </Panel>
         {isDeleting && (
-          <>
-          <Alert variant="destructive" className="flex items-center justify-between gap-2">
-            <span className="text-xs">
-              {`Delete category: Delete “${category.name}”? Components and rules that use it will be cleaned up automatically.`}
-            </span>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                onClick={() => void handleDeleteCategory(category.id)}
-                disabled={saving || asked.rules === undefined}
-                aria-label={`Delete ${category.name} cleanup is automatic`}
-              >
-                Delete
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => setDeleteId(null)}
-              >
-                Keep Category
-              </Button>
-            </div>
-          </Alert>
-          {asked.error && <p role="alert" className="text-xs text-destructive">{asked.error}</p>}
-          <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
-          </>
+          <ConfirmDelete
+            question={`Delete category: Delete “${category.name}”? Components and rules that use it will be cleaned up automatically.`}
+            confirmLabel={`Delete ${category.name} cleanup is automatic`}
+            keep="Keep Category"
+            onConfirm={() => void handleDeleteCategory(category.id)}
+            onKeep={() => setDeleteId(null)}
+            confirmDisabled={saving || asked.rules === undefined}
+            error={asked.error}
+          >
+            <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
+          </ConfirmDelete>
         )}
       </div>
     );
@@ -289,132 +268,115 @@ export function CategoryManager() {
       <Button type="button" variant="outline" onClick={() => setOpen(true)}>
         Manage Categories
       </Button>
-      <Sheet open={open} onOpenChange={handleOpenChange}>
-        <SheetContent side="right" className="sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>Manage Categories</SheetTitle>
-            <SheetDescription>
-              Add, rename, or delete the categories of each part without leaving the Library page.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1 flex-col px-6 pb-6">
-            {parts === undefined || activePart === undefined ? (
-              <PlaceholderRows />
-            ) : (
-            <Tabs
-              value={String(activePart)}
-              onValueChange={(value) => {
-                setPickedPart(Number(value));
-                setDraft(null);
-                setRenameState(null);
-                setDeleteId(null);
-              }}
-            >
-              <TabsList className="h-auto flex-wrap">
-                {parts.map((part) => (
-                  <TabsTrigger key={part.id} value={String(part.id)}>{part.name}</TabsTrigger>
-                ))}
-              </TabsList>
-              {parts.map((part) => {
-                const categories = categoriesOf(part.id);
-                const kindDraft = draft?.partId === part.id ? draft : null;
-                const invalidDraft = kindDraft && !isUniqueName(categories, kindDraft.name);
-                const isLoading = categories === undefined;
-                const isEmpty = (categories ?? []).length === 0 && !kindDraft;
+      <SideSheetTemplate
+        open={open}
+        onOpenChange={handleOpenChange}
+        title="Manage Categories"
+        description="Add, rename, or delete the categories of each part without leaving the Library page."
+      >
+        {parts === undefined || activePart === undefined ? (
+          <PlaceholderRows />
+        ) : (
+        <Tabs
+          value={String(activePart)}
+          onValueChange={(value) => {
+            setPickedPart(Number(value));
+            setDraft(null);
+            setRenameState(null);
+            setDeleteId(null);
+          }}
+        >
+          <TabsList className="h-auto flex-wrap">
+            {parts.map((part) => (
+              <TabsTrigger key={part.id} value={String(part.id)}>{part.name}</TabsTrigger>
+            ))}
+          </TabsList>
+          {parts.map((part) => {
+            const categories = categoriesOf(part.id);
+            const kindDraft = draft?.partId === part.id ? draft : null;
+            const invalidDraft = kindDraft && !isUniqueName(categories, kindDraft.name);
+            const isLoading = categories === undefined;
+            const isEmpty = (categories ?? []).length === 0 && !kindDraft;
 
-                return (
-                  <TabsContent key={part.id} value={String(part.id)} className="mt-4 min-h-0 flex-1">
-                    <div className="space-y-4">
-                      <div className="space-y-1">
-                        <h2 className="font-heading text-[18px] font-semibold leading-[1.3]">
-                          {`${part.name} categories`}
-                        </h2>
-                        <p className="text-xs font-semibold text-muted-foreground">
-                          Group the dishes of this part for links, rules and planning.
-                        </p>
-                      </div>
-                      <Separator />
-                      <div className="space-y-3">
-                        {kindDraft ? (
-                          <div className="rounded-md border border-border px-3 py-3">
-                            <div className="space-y-2">
-                              <Input
-                                aria-label={`New ${part.name} category name`}
-                                autoFocus
-                                value={kindDraft.name}
-                                onChange={(event) =>
-                                  setDraft({ partId: part.id, name: event.target.value })
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Escape') {
-                                    setDraft(null);
-                                  }
-                                  if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    void handleAddCategory();
-                                  }
-                                }}
-                              />
-                              {invalidDraft && (
-                                <p className="text-xs text-destructive">Enter a unique category name.</p>
-                              )}
-                              <div className="flex gap-2">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => void handleAddCategory()}
-                                  disabled={!draftIsValid || saving}
-                                >
-                                  Add Category
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => setDraft(null)}
-                                >
-                                  Discard Draft Category
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <Button
-                            type="button"
-                            onClick={() => {
-                              setRenameState(null);
-                              setDeleteId(null);
-                              setDraft({ partId: part.id, name: '' });
+            return (
+              <TabsContent key={part.id} value={String(part.id)} className="mt-4 min-h-0 flex-1">
+                <Section title={`${part.name} categories`} description="Group the dishes of this part for links, rules and planning.">
+                  <div className="space-y-3">
+                    {kindDraft ? (
+                      <div className="rounded-md border border-border px-3 py-3">
+                        <div className="space-y-2">
+                          <Input
+                            aria-label={`New ${part.name} category name`}
+                            autoFocus
+                            value={kindDraft.name}
+                            onChange={(event) =>
+                              setDraft({ partId: part.id, name: event.target.value })
+                            }
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape') {
+                                setDraft(null);
+                              }
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                void handleAddCategory();
+                              }
                             }}
-                          >
-                            Add Category
-                          </Button>
-                        )}
-
-                        {isLoading ? (
-                          <PlaceholderRows />
-                        ) : isEmpty ? (
-                          <div className="rounded-md border border-dashed border-border px-4 py-12 text-center">
-                            <p className="text-sm font-semibold">No categories yet</p>
-                            <p className="mt-2 text-xs text-muted-foreground">
-                              Add a category to make it available in components, rules, and generator matching.
-                            </p>
+                          />
+                          {invalidDraft && (
+                            <ErrorText>Enter a unique category name.</ErrorText>
+                          )}
+                          <div className="flex gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => void handleAddCategory()}
+                              disabled={!draftIsValid || saving}
+                            >
+                              Add Category
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setDraft(null)}
+                            >
+                              Discard Draft Category
+                            </Button>
                           </div>
-                        ) : (
-                          <div className="max-h-[28rem] space-y-2 overflow-y-auto" role="list">
-                            {(categories ?? []).map(renderCategoryRow)}
-                          </div>
-                        )}
+                        </div>
                       </div>
-                    </div>
-                  </TabsContent>
-                );
-              })}
-            </Tabs>
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+                    ) : (
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setRenameState(null);
+                          setDeleteId(null);
+                          setDraft({ partId: part.id, name: '' });
+                        }}
+                      >
+                        Add Category
+                      </Button>
+                    )}
+
+                    {isLoading ? (
+                      <PlaceholderRows />
+                    ) : isEmpty ? (
+                      <EmptyState title="No categories yet">
+                        Add a category to make it available in components, rules, and generator matching.
+                      </EmptyState>
+                    ) : (
+                      <div className="max-h-[28rem] space-y-2 overflow-y-auto" role="list">
+                        {(categories ?? []).map(renderCategoryRow)}
+                      </div>
+                    )}
+                  </div>
+                </Section>
+              </TabsContent>
+            );
+          })}
+        </Tabs>
+        )}
+      </SideSheetTemplate>
     </>
   );
 }

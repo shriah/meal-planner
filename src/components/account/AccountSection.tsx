@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { SettingsSection } from '@/components/settings/SettingsSection'
+import { Section } from '@/components/patterns/Section'
 import { Button } from '@/components/ui/button'
 import { useStoredValue } from '@/lib/stored-value'
 import { changePassword, deleteAccount, endSession } from '@/services/account-api'
@@ -12,12 +12,13 @@ import { PasswordField } from './PasswordField'
 import { AccountAccess } from './AccountAccess'
 import { statusText } from './sync-words'
 import { useAccountAction } from './use-account-action'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 /** The settings page's section for the account: signing in, the state of syncing, and leaving. */
 export function AccountSection() {
   const account = useStoredValue(SYNC_ACCOUNT)
   return (
-    <SettingsSection id="account" title="Account">
+    <Section id="account" title="Account">
       {account ? <SignedInAccount account={account} /> : (
         <>
           <p className="text-muted-foreground">
@@ -27,7 +28,7 @@ export function AccountSection() {
           {window.isSecureContext ? <AccountAccess /> : <p>Open the app at its https address to use an account.</p>}
         </>
       )}
-    </SettingsSection>
+    </Section>
   )
 }
 
@@ -77,7 +78,7 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
       <PasswordField label="Current password" value={current} onChange={setCurrent} />
       <PasswordField label="New password" value={next} onChange={setNext} isNew />
       <p className="text-muted-foreground">Your other devices are signed out and ask for the new password.</p>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <ErrorText>{error}</ErrorText>
       <Button type="submit" size="lg" className="text-sm" disabled={busy}>Change password</Button>
     </form>
   )
@@ -102,8 +103,8 @@ function SignOut() {
         Your planner can stay in this browser, no longer saved to your account. On a shared computer, delete it from this browser; your account keeps it. That also
         deletes a Gemini key saved here.
       </p>
-      {unsaved && <p role="alert" className="text-destructive">Some changes here are not in your account. Deleting them from this browser loses them for good.</p>}
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      {unsaved && <ErrorText>Some changes here are not in your account. Deleting them from this browser loses them for good.</ErrorText>}
+      <ErrorText>{error}</ErrorText>
       <div className="flex flex-wrap gap-2">
         <Button size="lg" className="text-sm" disabled={busy} onClick={() => void leave(false)}>Sign out, keep it here</Button>
         <Button size="lg" variant="destructive" className="text-sm" disabled={busy} onClick={() => void leave(true)}>
@@ -127,7 +128,7 @@ function DeleteAccount() {
         This deletes your account, the planner stored in it and your share link. It cannot be undone. The planner in this browser stays.
       </p>
       <PasswordField label="Password" value={password} onChange={setPassword} />
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <ErrorText>{error}</ErrorText>
       <Button type="submit" size="lg" variant="destructive" className="text-sm" disabled={busy}>Delete account</Button>
     </form>
   )

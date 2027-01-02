@@ -13,9 +13,11 @@ import { RuleMigrationNotice } from './RuleMigrationNotice'
 import { RuleCleanupNotice } from '@/components/library/RuleCleanupNotice'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Separator } from '@/components/ui/separator'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
+import { Panel } from '@/components/patterns/Panel'
+import { Section } from '@/components/patterns/Section'
+import { PageTemplate } from '@/components/templates/PageTemplate'
 
 export function RuleList() {
   const rules = useLiveQuery(getRules)
@@ -81,10 +83,10 @@ export function RuleList() {
   }
 
   return (
-    <main className="px-4 py-8 sm:px-8">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-[28px] font-semibold font-heading">Rules</h1>
-        <div className="flex flex-wrap gap-2">
+    <PageTemplate
+      title="Rules"
+      actions={(
+        <>
           <Button asChild variant="outline">
             <Link href="/setup">Guided setup</Link>
           </Button>
@@ -94,11 +96,12 @@ export function RuleList() {
               Add Rule
             </Link>
           </Button>
-        </div>
-      </div>
+        </>
+      )}
+    >
       <RuleMigrationNotice />
       <RuleCleanupNotice />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         {shown.length > 0 && (
           <p className="text-sm text-muted-foreground">
             {shown.length} rules · {activeCount} active
@@ -113,30 +116,28 @@ export function RuleList() {
           className="w-full sm:w-72"
         />
       </div>
-      <Separator className="mb-4" />
 
       {nothingMatches && <p className="py-8 text-sm text-muted-foreground">No rules match “{query.trim()}”</p>}
 
       {!nothingMatches && (searching ? mine.length > 0 : true) && (
-        <section>
-          {(mine.length > 0 || searching) && <h2 className="mb-1 text-lg font-semibold font-heading">Your rules</h2>}
-          {mine.length > 0 ? mine.map(row) : <RuleEmptyState />}
-        </section>
+        mine.length > 0
+          ? <Section title="Your rules"><Panel divided>{mine.map(row)}</Panel></Section>
+          : <RuleEmptyState />
       )}
 
       {!nothingMatches && (searching ? defaults.length > 0 : true) && (
-        <details className="mt-8" open={searching || targetGroup === 'defaults' ? true : undefined}>
+        <details open={searching || targetGroup === 'defaults' ? true : undefined}>
           <summary className="cursor-pointer text-lg font-semibold font-heading">Planner defaults ({defaults.length})</summary>
-          <div className="mb-2 mt-1 flex flex-wrap items-center gap-3">
+          <div className="mb-3 mt-1 flex flex-wrap items-center gap-3">
             <p className="text-sm text-muted-foreground">
               What the planner aims for unless a rule says otherwise. Edit, switch off or delete any of them.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={() => void restore()}>Restore defaults</Button>
             {restoreMessage && <span role="status" className="text-sm text-muted-foreground">{restoreMessage}</span>}
           </div>
-          {defaults.map(row)}
+          {defaults.length > 0 && <Panel divided>{defaults.map(row)}</Panel>}
         </details>
       )}
-    </main>
+    </PageTemplate>
   )
 }
