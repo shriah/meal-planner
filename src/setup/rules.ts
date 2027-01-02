@@ -4,7 +4,7 @@ import { DAYS, MEALS, all, any, is, oneOf, type Matcher, type Meal } from '@/pla
 import { describeSpec, RuleSpecSchema, singularNoun, validateDraft, type RuleSpec, type RuleSpecInput } from '@/rules';
 import { mealSetupKey } from './keys';
 import {
-  allowedDishes, categoryLabel, cuisineTags, dietWithout, FISH_OFTEN, fishTag, hasTag, keptFrom, mainCategories, mainQuestion, mealsAWeek, MEAT_OFTEN, meatDays, meatTag, neverDishes, NO_REGION, SETUP_STEPS, sidesQuestion, skippedDays, vegDayWithout,
+  allowedDishes, categoryLabel, cuisineTags, dietWithout, FISH_OFTEN, fishTag, hasTag, keptFrom, leftOutProteins, mainCategories, mainQuestion, mealsAWeek, MEAT_OFTEN, meatDays, meatTag, neverDishes, NO_REGION, SETUP_STEPS, sidesQuestion, skippedDays, vegDayWithout,
   type Answers, type HowOften, type SetupLibrary,
 } from './questions';
 
@@ -96,7 +96,8 @@ const MAKERS: readonly RuleMaker[] = [
     make: (lib, answers) => {
       const without = dietWithout(lib, answers);
       if (without.length === 0) return [];
-      const name = answers.diet?.[0] === 'egg' ? 'No meat or fish' : 'No meat, fish or egg';
+      const proteins = leftOutProteins(lib, answers).map((c) => c.label.toLowerCase());
+      const name = proteins.length ? `No ${list(proteins, 'or')}` : answers.diet?.[0] === 'egg' ? 'No meat or fish' : 'No meat, fish or egg';
       return [{ key: 'diet', name, spec: { template: 'exclude', params: { match: tagged(without) } } }];
     },
   },

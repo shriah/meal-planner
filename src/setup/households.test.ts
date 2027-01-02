@@ -97,7 +97,7 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
   });
 
   it('mostly North Indian, with meat only at the weekend', async () => {
-    const runs = await household({ diet: ['Everything'], 'veg-days': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], 'main-breakfast': ['Breads'], 'with-dinner': ['Curry', 'Subzi'], region: ['Mostly North Indian'] });
+    const runs = await household({ diet: ['Meat or fish too'], proteins: ['Fish', 'Chicken', 'Mutton', 'Egg'], 'veg-days': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], 'main-breakfast': ['Breads'], 'with-dinner': ['Curry', 'Subzi'], region: ['Mostly North Indian'] });
     expectSound(runs);
     everyWeek(runs, 'vegetarian on weekdays', (w) => withTag(w.filter((m) => m.day !== 'saturday' && m.day !== 'sunday'), ...MEAT_OR_EGG).length === 0);
     everyWeek(runs, 'meat or fish 2 or 3 times', (w) => between(withTag(w, 'non-veg').length, 2, 3));
@@ -106,7 +106,7 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
   });
 
   it('a mix, with meat often, fish twice and three vegetarian days', async () => {
-    const runs = await household({ diet: ['Everything'], 'veg-days': ['Tue', 'Fri', 'Sat'], 'main-dinner': ['Tiffin', 'Breads'], 'meat-often': ['4 or 5 times a week'], 'fish-often': ['At least twice a week'] });
+    const runs = await household({ diet: ['Meat or fish too'], proteins: ['Fish', 'Chicken', 'Mutton', 'Egg'], 'veg-days': ['Tue', 'Fri', 'Sat'], 'main-dinner': ['Tiffin', 'Breads'], 'meat-often': ['4 or 5 times a week'], 'fish-often': ['At least twice a week'] });
     expectSound(runs);
     everyWeek(runs, 'vegetarian on Tuesday, Friday and Saturday', (w) => withTag(w.filter((m) => ['tuesday', 'friday', 'saturday'].includes(m.day)), ...MEAT_OR_EGG).length === 0);
     everyWeek(runs, 'meat or fish 4 or 5 times', (w) => between(withTag(w, 'non-veg').length, 4, 5));
@@ -118,7 +118,7 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
 
   it('no breakfast on weekdays and lunch out twice, with meat often', async () => {
     const skip = { skip: ['Breakfast', 'Lunch'], 'skip-breakfast': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], 'skip-lunch': ['Tue', 'Thu'] };
-    const runs = await household({ ...skip, diet: ['Everything'], 'veg-days': ['Mon'], 'meat-often': ['4 or 5 times a week'], region: ['Mostly South Indian'] });
+    const runs = await household({ ...skip, diet: ['Meat or fish too'], proteins: ['Fish', 'Chicken', 'Mutton', 'Egg'], 'veg-days': ['Mon'], 'meat-often': ['4 or 5 times a week'], region: ['Mostly South Indian'] });
     // An Always curry and subzi at lunch are asked only of the lunches there are.
     expectSound(runs);
     everyWeek(runs, 'breakfast at the weekend only', (w) => at(w, 'breakfast').map((m) => m.day).join() === 'saturday,sunday');
@@ -141,9 +141,17 @@ describe('households planned from their setup answers', { timeout: 60_000 }, () 
 
   it('dinner only', async () => {
     const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-    const runs = await household({ skip: ['Breakfast', 'Lunch'], 'skip-breakfast': week, 'skip-lunch': week, diet: ['Everything'], 'meat-often': ['2 or 3 times a week'], region: ['Mostly North Indian'] });
+    const runs = await household({ skip: ['Breakfast', 'Lunch'], 'skip-breakfast': week, 'skip-lunch': week, diet: ['Meat or fish too'], proteins: ['Fish', 'Chicken', 'Mutton', 'Egg'], 'meat-often': ['2 or 3 times a week'], region: ['Mostly North Indian'] });
     expectSound(runs);
     everyWeek(runs, 'seven dinners and nothing else', (w) => w.length === 7 && w.every((m) => m.meal === 'dinner' && holds(m, 'Curry')));
+  });
+
+  // Mutton Curry is a weekend dish, so there are two days for it, whatever was asked.
+  it.each([['Chicken', ['fish', 'mutton'], 4], ['Fish', ['chicken', 'mutton'], 4], ['Mutton', ['fish', 'chicken'], 2]] as const)('only %s, often', async (protein, others, least) => {
+    const runs = await household({ diet: ['Meat or fish too'], proteins: [protein], 'meat-often': ['4 or 5 times a week'] });
+    expectSound(runs);
+    everyWeek(runs, 'none of the others, nor egg', (w) => withTag(w, ...others, 'eggetarian').length === 0);
+    everyWeek(runs, `${protein} at least ${least} times`, (w) => between(withTag(w, protein.toLowerCase()).length, least, 5));
   });
 
   it('vegetarian with eggs', async () => {

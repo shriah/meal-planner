@@ -8,7 +8,7 @@ import { LIBRARY_TABLES, readLibrary, storeLibrary } from '@/services/library-ro
 import { runPlanning } from '@/services/planning';
 import { rememberStartingLibrary } from '@/services/starting-library';
 import { setupLibrary } from '@/setup/library';
-import { answersFor, CUISINE, type Answers, type SetupLibrary } from '@/setup/questions';
+import { answersFor, CUISINE, PROTEINS, type Answers, type SetupLibrary } from '@/setup/questions';
 import { setupRules, stepOfKey, type SetupRule } from '@/setup/rules';
 
 export interface SetupState extends Pick<AppStateRecord, 'setup' | 'setup_answers'> {
@@ -46,11 +46,12 @@ export async function skipSetup(chosen: readonly string[] = [], answers: Answers
     const next = addCuisines(stored, chosen.length ? chosen : CUISINES_WHEN_SKIPPED, created_at);
     await storeLibrary(stored, next);
     const lib = setupLibrary(next);
-    const answered = answersFor(lib, answers).diet;
+    const { diet, [PROTEINS]: proteins } = answersFor(lib, answers);
+    const answered: Answers | undefined = diet && { diet, ...(proteins?.length && { [PROTEINS]: proteins }) };
     // Without a dish to leave out there is no diet to keep.
-    const rules = lib.dishes.length === 0 ? [] : setupRules(lib, { diet: answered ?? ['veg'] });
+    const rules = lib.dishes.length === 0 ? [] : setupRules(lib, answered ?? { diet: ['veg'] });
     await db.rules.bulkAdd(rules.map((r) => ({ ...r, enabled: true, created_at })) as RuleRecord[]);
-    await db.app_state.update('app', { setup: 'skipped', ...(answered && { setup_answers: { diet: [...answered] } }) });
+    await db.app_state.update('app', { setup: 'skipped', ...(answered && { setup_answers: Object.fromEntries(Object.entries(answered).map(([id, ids]) => [id, [...ids]])) }) });
     return { made: isUntouched(stored), vegetarian: !answered && rules.length > 0 };
   });
   if (done.made) await rememberStartingLibrary();

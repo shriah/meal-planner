@@ -35,7 +35,7 @@ beforeEach(async () => {
 const press = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }));
 const title = (name: string) => screen.findByRole('heading', { level: 1, name });
 const cuisine = (name: string) => screen.getByRole('checkbox', { name: new RegExp(`^${name} `) });
-const diet = (name: string) => screen.getByRole('radio', { name: new RegExp(`^${name} (No|Meat)`) });
+const diet = (name: string) => screen.getByRole('radio', { name: new RegExp(`^${name} (No|You)`) });
 const allRows = async () => (await takeSnapshot()).tables;
 /** Chooses cuisines on the first page and goes to the second. */
 async function choose(...names: string[]) {
@@ -61,9 +61,15 @@ describe('the first run', () => {
     expect(screen.queryByRole('button', { name: 'Skip this' })).not.toBeInTheDocument();
     await press('Next');
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    // Eating everything adds the question of how often.
-    await userEvent.click(diet('Everything'));
+    // Eating meat adds the question of how often.
+    await userEvent.click(diet('Meat or fish too'));
     expect(screen.getByText('Step 2 of 7')).toBeInTheDocument();
+    // Which meat has to be said too.
+    await press('Next');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Which of these do you eat?' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Fish', 'Chicken', 'Mutton', 'Egg']);
+    await press('Fish');
+    await press('Chicken');
     await press('Tue');
     await press('Next');
     await title('What are your meals like?');
@@ -79,7 +85,7 @@ describe('the first run', () => {
     await press('Next');
 
     await title('Here is what will be set up');
-    for (const line of ['You get the dishes of: Indian.', 'Vegetarian on Tuesday', 'Rice only at lunch', 'Meat or fish 2 to 3 times a week', 'Never Baingan Bharta']) expect(screen.getByText(line)).toBeInTheDocument();
+    for (const line of ['You get the dishes of: Indian.', 'No mutton or egg', 'Vegetarian on Tuesday', 'Rice only at lunch', 'Meat or fish 2 to 3 times a week', 'Never Baingan Bharta']) expect(screen.getByText(line)).toBeInTheDocument();
     expect(await screen.findByText('We tried a week with your dishes, and all of this fits.')).toBeInTheDocument();
     // Nothing is stored before the end.
     expect((await db.app_state.get('app'))).toEqual({ id: 'app', initialised: true, setup: 'pending', cuisines: [] });
@@ -99,7 +105,8 @@ describe('the first run', () => {
   it('shows nothing Indian to somebody who cooks something else', async () => {
     render(<SetupWizard />);
     await choose('Italian', 'Mexican');
-    await userEvent.click(diet('Everything'));
+    await userEvent.click(diet('Meat or fish too'));
+    await press('Beef');
     let steps = 0;
     while (!screen.queryByRole('button', { name: 'Plan my week' })) {
       await press('Next');
@@ -112,7 +119,8 @@ describe('the first run', () => {
   it('keeps the answers that still mean something when the cuisines are changed', async () => {
     render(<SetupWizard />);
     await choose('Indian');
-    await userEvent.click(diet('Everything'));
+    await userEvent.click(diet('Meat or fish too'));
+    await press('Mutton');
     await press('Fri');
     await press('Next');
     await title('What are your meals like?');
@@ -121,8 +129,11 @@ describe('the first run', () => {
     await press('Back');
     await userEvent.click(cuisine('Indian'));
     await choose('Chinese');
-    expect(diet('Everything')).toBeChecked();
+    expect(diet('Meat or fish too')).toBeChecked();
     expect(screen.getByRole('button', { name: 'Fri' })).toHaveAttribute('aria-pressed', 'true');
+    // Another cuisine has other meats, so they are asked again.
+    expect(screen.queryByRole('button', { name: 'Mutton' })).not.toBeInTheDocument();
+    await press('Pork');
     await press('Next');
     const pressed = within(await screen.findByRole('group', { name: 'Dinner' })).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true');
     expect(pressed.map((b) => b.textContent)).toEqual(['Pasta and grains', 'Cooked dishes']);
@@ -157,12 +168,14 @@ describe('the first run', () => {
   it('can be skipped from a later step, with what was chosen until then', async () => {
     render(<SetupWizard />);
     await choose('Middle Eastern');
-    await userEvent.click(diet('Everything'));
+    await userEvent.click(diet('Meat or fish too'));
+    await press('Chicken');
     await press('Next');
     await press('Skip setup');
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/'));
     expect((await db.components.toArray()).map((d) => d.name)).toContain('Falafel Wrap');
-    expect((await db.rules.toArray()).map((r) => r.name)).not.toContain('No meat, fish or egg');
+    expect((await db.rules.toArray()).map((r) => r.name)).toContain('No fish, lamb or egg');
+    expect((await getSetupState()).setup_answers?.proteins).toHaveLength(1);
     expect(toast.success).not.toHaveBeenCalled();
   });
 
