@@ -1,20 +1,9 @@
 /** @jsxImportSource satori/jsx */
+import { MEAL_SLOTS } from '@/lib/meal-slots'
+import { TOKEN_HEX } from '@/lib/token-hex'
 import type { ExportPlanPayload } from '@/services/export-schema'
 import type { DayOfWeek } from '@/types/plan'
 import type { MealSlot } from '@/types/preferences'
-
-// Slot color palette from UI-SPEC
-const SLOT_COLORS: Record<MealSlot, { bg: string; text: string }> = {
-  breakfast: { bg: '#fef9c3', text: '#78350f' },
-  lunch:     { bg: '#dcfce7', text: '#14532d' },
-  dinner:    { bg: '#dbeafe', text: '#1e3a5f' },
-}
-
-const SLOT_LABELS: Record<MealSlot, string> = {
-  breakfast: 'Breakfast',
-  lunch: 'Lunch',
-  dinner: 'Dinner',
-}
 
 const DAY_LABELS: Record<DayOfWeek, string> = {
   monday: 'Monday', tuesday: 'Tuesday', wednesday: 'Wednesday',
@@ -27,22 +16,22 @@ const DAYS: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday
 
 // The repeated blocks are components because Satori's types take a `key` on a component but not on a plain tag.
 function SlotPill({ slot, text }: { slot: MealSlot; text: string }) {
-  const colors = SLOT_COLORS[slot]
+  const ink = TOKEN_HEX[`${slot}-ink`]
   return (
     <div
       style={{
         display: 'flex',
         flexDirection: 'column',
-        backgroundColor: colors.bg,
+        backgroundColor: TOKEN_HEX[slot],
         borderRadius: 6,
         padding: '6px 10px',
         marginBottom: 4,
       }}
     >
-      <div style={{ fontSize: 11, fontWeight: 600, color: colors.text, marginBottom: 2 }}>
-        {SLOT_LABELS[slot].toUpperCase()}
+      <div style={{ fontSize: 11, fontWeight: 600, color: ink, marginBottom: 2 }}>
+        {MEAL_SLOTS[slot].label.toUpperCase()}
       </div>
-      <div style={{ fontSize: 13, color: colors.text, wordBreak: 'break-word' }}>
+      <div style={{ fontSize: 13, color: ink, wordBreak: 'break-word' }}>
         {text}
       </div>
     </div>
@@ -52,7 +41,7 @@ function SlotPill({ slot, text }: { slot: MealSlot; text: string }) {
 function DayBlock({ day, slots }: { day: DayOfWeek; slots: ExportPlanPayload['slots'] }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
-      <div style={{ fontSize: 16, fontWeight: 600, color: '#1a1a0a', marginBottom: 4 }}>
+      <div style={{ fontSize: 16, fontWeight: 600, color: TOKEN_HEX.foreground, marginBottom: 4 }}>
         {DAY_LABELS[day]}
       </div>
       {ALL_SLOTS.map(slot => (
@@ -72,7 +61,7 @@ export function buildPlanElement(payload: ExportPlanPayload) {
         flexDirection: 'column',
         width: 390,
         boxSizing: 'border-box',
-        backgroundColor: '#ffffff',
+        backgroundColor: TOKEN_HEX.card,
         fontFamily: 'Inter',
         padding: 24,
       }}
@@ -83,12 +72,12 @@ export function buildPlanElement(payload: ExportPlanPayload) {
           display: 'flex',
           flexDirection: 'column',
           marginBottom: 16,
-          borderBottom: '2px solid #e5e5e5',
+          borderBottom: `2px solid ${TOKEN_HEX.border}`,
           paddingBottom: 12,
         }}
       >
-        <div style={{ fontSize: 20, fontWeight: 600, color: '#1a1a0a' }}>Food Planner</div>
-        <div style={{ fontSize: 14, color: '#6b6b55' }}>{weekLabel}</div>
+        <div style={{ fontSize: 20, fontWeight: 600, color: TOKEN_HEX.foreground }}>Food Planner</div>
+        <div style={{ fontSize: 14, color: TOKEN_HEX['muted-foreground'] }}>{weekLabel}</div>
       </div>
 
       {/* Day rows */}

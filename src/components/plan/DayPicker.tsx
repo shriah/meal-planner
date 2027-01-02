@@ -22,10 +22,10 @@ export function DayPicker({ value, onChange, broken }: DayPickerProps) {
           pressed={day === value}
           onPressedChange={() => onChange(day)}
           aria-label={broken.has(day) ? `${titleCase(day)}, rule broken` : titleCase(day)}
-          className="relative h-11 min-w-0 px-0 text-sm data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+          className="relative h-11 min-w-0 px-0 text-sm data-[state=on]:border-primary-strong data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
         >
           {titleCase(day).slice(0, 3)}
-          {broken.has(day) && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-amber-600" />}
+          {broken.has(day) && <span aria-hidden className="absolute right-1 top-1 size-2 rounded-full bg-warning-ink" />}
         </Toggle>
       ))}
     </div>

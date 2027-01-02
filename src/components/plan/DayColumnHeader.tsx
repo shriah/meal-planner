@@ -5,10 +5,11 @@ import { usePlanStore } from '@/stores/plan-store'
 import { titleCase } from '@/planner/types'
 import { mealDishIds } from '@/services/meal-order'
 import type { DayOfWeek } from '@/types/plan'
+import { TodayPill } from './TodayPill'
 
 const shortName = (day: DayOfWeek) => titleCase(day).slice(0, 3)
 
-export function DayColumnHeader({ day }: { day: DayOfWeek }) {
+export function DayColumnHeader({ day, isToday = false }: { day: DayOfWeek; isToday?: boolean }) {
   const lockDay = usePlanStore(s => s.lockDay)
   const unlockDay = usePlanStore(s => s.unlockDay)
   const hasPlan = usePlanStore(s => s.plan !== null)
@@ -21,8 +22,11 @@ export function DayColumnHeader({ day }: { day: DayOfWeek }) {
 
   return (
     <div className="flex items-center justify-between gap-1 md:flex-col md:py-2">
-      <span className="text-base font-semibold max-md:hidden">{shortName(day)}</span>
-      <h2 className="text-base font-semibold md:hidden">{titleCase(day)}</h2>
+      <div className="flex items-center gap-2" aria-current={isToday ? 'date' : undefined}>
+        <span className="text-base font-semibold max-md:hidden">{shortName(day)}</span>
+        <h2 className="text-base font-semibold md:hidden">{titleCase(day)}</h2>
+        {isToday && <TodayPill />}
+      </div>
       {hasPlan && (
         <Button
           variant="outline"

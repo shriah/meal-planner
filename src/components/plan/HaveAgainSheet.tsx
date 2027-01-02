@@ -46,7 +46,7 @@ export function HaveAgainSheet({ from, dishId, onClose }: HaveAgainSheetProps) {
                 type="button"
                 disabled={!!meal.blocked || isGenerating}
                 onClick={() => { void haveAgain(from, dishId, meal.key); onClose() }}
-                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-accent/10 disabled:opacity-60 disabled:hover:bg-transparent"
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-accent disabled:opacity-60 disabled:hover:bg-transparent"
               >
                 <span className="font-medium">{mealName(meal.key)}</span>
                 <span className="text-right text-xs text-muted-foreground">{note(meal)}</span>

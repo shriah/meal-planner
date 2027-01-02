@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
+import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -13,7 +14,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { cn } from '@/lib/utils';
 import {
   addTagGroup,
   addTagValue,
@@ -45,28 +45,10 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return rest;
 }
 
-function Switch({ checked, label, disabled, onClick }: { checked: boolean; label: string; disabled?: boolean; onClick: () => void }) {
+function LabelledSwitch({ checked, label, disabled, onClick }: { checked: boolean; label: string; disabled?: boolean; onClick: () => void }) {
   return (
     <label className="flex items-center gap-2 text-xs">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        disabled={disabled}
-        onClick={onClick}
-        className={cn(
-          'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50',
-          checked ? 'bg-primary' : 'bg-input',
-        )}
-      >
-        <span
-          className={cn(
-            'pointer-events-none inline-block size-4 rounded-full bg-background shadow transition-transform',
-            checked ? 'translate-x-4' : 'translate-x-0',
-          )}
-        />
-      </button>
+      <Switch checked={checked} aria-label={label} disabled={disabled} onCheckedChange={onClick} />
       <span aria-hidden>{label}</span>
     </label>
   );
@@ -287,7 +269,7 @@ function TagGroupsContent() {
         </div>
         {errors[key] && <p className="text-xs text-destructive" role="alert">{errors[key]}</p>}
         {pending?.key === key && renderConfirm(pending)}
-        <Switch
+        <LabelledSwitch
           checked={group.multiple}
           label={MULTIPLE_LABEL}
           disabled={busy[multipleKey]}
@@ -356,7 +338,7 @@ function TagGroupsContent() {
             Add Tag Group
           </Button>
         </div>
-        <Switch checked={newMultiple} label={`New group: ${MULTIPLE_LABEL}`} onClick={() => setNewMultiple((current) => !current)} />
+        <LabelledSwitch checked={newMultiple} label={`New group: ${MULTIPLE_LABEL}`} onClick={() => setNewMultiple((current) => !current)} />
         {errors.newGroup && <p className="text-xs text-destructive" role="alert">{errors.newGroup}</p>}
       </div>
     </>

@@ -291,14 +291,14 @@ function CheckResult({ check }: { check: DraftCheck }) {
   const problems = [...check.draftProblems, ...check.otherProblems]
   if (problems.length === 0) {
     return (
-      <p className="flex items-center gap-2 text-sm text-green-700 dark:text-green-400">
+      <p className="flex items-center gap-2 text-sm text-success-ink">
         <CheckCircle2 className="h-4 w-4" /> The planner can meet this rule together with your other rules.
       </p>
     )
   }
   return (
     <div className="space-y-1 text-sm">
-      <p className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+      <p className="flex items-center gap-2 text-warning-ink">
         <AlertTriangle className="h-4 w-4" /> With this rule, the planner could not meet:
       </p>
       <ul className="list-disc pl-5 text-xs">{problems.map((p, i) => <li key={i}>{p.message}</li>)}</ul>

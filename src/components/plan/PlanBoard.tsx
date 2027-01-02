@@ -110,7 +110,7 @@ export function PlanBoard() {
         <PlanProblemsBanner />
 
         {droppedLocks > 0 && !isReadOnly && (
-          <Alert className="mb-4" role="status">
+          <Alert variant="warning" className="mb-4" role="status">
             <AlertDescription className="flex items-start justify-between gap-2">
               <span>
                 {droppedLocks === 1 ? '1 locked dish was' : `${droppedLocks} locked dishes were`} unlocked: the dish is gone, or no
@@ -124,7 +124,7 @@ export function PlanBoard() {
         )}
 
         {isPastWeek && (
-          <Alert className="border-amber-300 bg-amber-50 text-amber-900 mb-4" role="status">
+          <Alert variant="info" className="mb-4" role="status">
             <AlertDescription>This is a past week — the plan is read-only.</AlertDescription>
           </Alert>
         )}
@@ -172,7 +172,7 @@ export function PlanBoard() {
                 <div className="sticky left-0 z-10 bg-background max-md:hidden" /> {/* empty corner */}
                 {ALL_DAYS.map(day => (
                   <div key={day} className={cn(day !== shownDay && 'max-md:hidden')}>
-                    <DayColumnHeader day={day} />
+                    <DayColumnHeader day={day} isToday={currentWeekStart === thisWeek && day === today} />
                   </div>
                 ))}
 

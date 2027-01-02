@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { AlertTriangle, Ban, Plus } from 'lucide-react'
 import { PlanComponentRow, PairedNote } from './PlanComponentRow'
 import { Button } from '@/components/ui/button'
+import { MEAL_SLOTS } from '@/lib/meal-slots'
 import { cn } from '@/lib/utils'
 import { usePlanStore } from '@/stores/plan-store'
 import { isLastMeal, mealName } from '@/services/leftovers'
@@ -45,13 +46,13 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
 
   if (!planSlot) {
     return (
-      <div className="rounded-md border p-4 flex items-center justify-center text-muted-foreground text-sm">
+      <div className={cn('rounded-md border p-4 flex items-center justify-center text-muted-foreground text-sm', MEAL_SLOTS[slot].line)}>
         {EMPTY}
       </div>
     )
   }
 
-  if (planSlot.skipped) return <SkippedMeal meal={`${day}-${slot}`} rule={skipRule} canPlan={!!onPickerOpen} />
+  if (planSlot.skipped) return <SkippedMeal meal={`${day}-${slot}`} slot={slot} rule={skipRule} canPlan={!!onPickerOpen} />
 
   const meal: MealKey = `${day}-${slot}`
   const nameOf = (id: number) => componentsMap.get(id)?.name ?? 'Removed dish'
@@ -64,10 +65,11 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
   return (
     <div className={cn(
       'rounded-md border p-2 flex flex-col gap-1',
-      hasProblem && 'border-2 border-amber-400'
+      MEAL_SLOTS[slot].card,
+      hasProblem && 'border-2 border-warning-line'
     )}>
       {hasProblem && (
-        <div className="mb-1 text-amber-600">
+        <div className="mb-1 text-warning-ink">
           <button
             type="button"
             aria-expanded={showProblems}
@@ -110,6 +112,7 @@ export function MealCell({ day, slot, planSlot, parts, componentsMap, problems, 
                   <PlanComponentRow
                     key={id}
                     meal={meal}
+                    slot={slot}
                     dishId={id}
                     name={nameOf(id)}
                     pairedWith={pairedWith(id)}
@@ -158,7 +161,7 @@ function SkipButton({ meal }: { meal: MealKey }) {
 }
 
 /** A meal nothing is planned for, by hand or by the rule named. */
-function SkippedMeal({ meal, rule, canPlan }: { meal: MealKey; rule?: string; canPlan: boolean }) {
+function SkippedMeal({ meal, slot, rule, canPlan }: { meal: MealKey; slot: MealSlot; rule?: string; canPlan: boolean }) {
   const planMeal = usePlanStore(s => s.planMeal)
   const isGenerating = usePlanStore(s => s.isGenerating)
   const [planning, setPlanning] = useState(false)
@@ -168,7 +171,7 @@ function SkippedMeal({ meal, rule, canPlan }: { meal: MealKey; rule?: string; ca
     setPlanning(false)
   }
   return (
-    <div className="flex flex-col items-center justify-center gap-1 rounded-md border border-dashed p-3 text-center">
+    <div className={cn('flex flex-col items-center justify-center gap-1 rounded-md border border-dashed p-3 text-center', MEAL_SLOTS[slot].line)}>
       <span className="text-sm text-muted-foreground">Skipped</span>
       {rule && <span className="text-xs text-muted-foreground">{rule}</span>}
       {canPlan && (

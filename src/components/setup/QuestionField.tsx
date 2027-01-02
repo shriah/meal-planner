@@ -28,7 +28,7 @@ function Chips({ choices, value, onChange, week = false }: {
           variant="outline"
           pressed={value.includes(c.id)}
           onPressedChange={(on) => onChange(on ? [...value, c.id] : value.filter((id) => id !== c.id))}
-          className={cn('h-11 px-3 text-sm data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground', week ? 'min-w-0 px-0' : 'min-w-11')}
+          className={cn('h-11 px-3 text-sm data-[state=on]:border-primary-strong data-[state=on]:bg-primary data-[state=on]:text-primary-foreground', week ? 'min-w-0 px-0' : 'min-w-11')}
         >
           {c.label}
         </Toggle>
@@ -37,7 +37,7 @@ function Chips({ choices, value, onChange, week = false }: {
   )
 }
 
-const card = 'flex min-h-12 cursor-pointer items-center gap-3 rounded-md border border-input px-3 py-2 text-sm has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary/15'
+const card = 'flex min-h-12 cursor-pointer items-center gap-3 rounded-md border border-input bg-card px-3 py-2 text-sm has-data-[state=checked]:border-primary-strong has-data-[state=checked]:bg-accent'
 
 const CardText = ({ choice }: { choice: Choice }) => (
   <span>

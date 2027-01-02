@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
+import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
@@ -13,7 +14,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { cn } from '@/lib/utils';
 import { addPart, deletePart, deleteRefusal, movePart, previewDeletePart, renamePart, setPartVaried } from '@/services/parts-edit';
 import type { PartRecord } from '@/types/part';
 import { useLibraryLookup } from './LibraryLookup';
@@ -199,25 +199,12 @@ export function PartsManager() {
             </span>
           </div>
           <label className="flex w-full items-center gap-2 text-xs">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={part.varied}
+            <Switch
+              checked={part.varied}
               aria-label={VARIED_LABEL}
               disabled={saving}
-              onClick={() => void run(part.id, () => setPartVaried(part.id, !part.varied))}
-              className={cn(
-                'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors disabled:opacity-50',
-                part.varied ? 'bg-primary' : 'bg-input',
-              )}
-            >
-              <span
-                className={cn(
-                  'pointer-events-none inline-block size-4 rounded-full bg-background shadow transition-transform',
-                  part.varied ? 'translate-x-4' : 'translate-x-0',
-                )}
-              />
-            </button>
+              onCheckedChange={(varied) => void run(part.id, () => setPartVaried(part.id, varied))}
+            />
             <span aria-hidden>{VARIED_LABEL}</span>
           </label>
           {error && <p className="w-full text-xs text-destructive" role="alert">{error}</p>}

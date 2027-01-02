@@ -130,7 +130,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing
                     <button
                       key={c.id}
                       onClick={() => handleSelect(c.id)}
-                      className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent/10 transition-colors"
+                      className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent transition-colors"
                     >
                       <span className="min-w-0 max-sm:basis-full">
                         <span className="block font-medium">{c.name}</span>
@@ -152,7 +152,7 @@ export function MealPickerSheet({ open, onOpenChange, day, slot, part, replacing
                 <button
                   key={c.id}
                   onClick={() => handleSelect(c.id)}
-                  className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent/10 transition-colors"
+                  className="w-full flex flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md px-3 py-2 text-left text-sm hover:bg-accent transition-colors"
                 >
                   <span className="min-w-0 font-medium max-sm:basis-full">{c.name}</span>
                   <div className="flex min-w-0 flex-wrap gap-1">

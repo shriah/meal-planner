@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Outfit, Noto_Sans } from "next/font/google";
 import "./globals.css";
+import { TOKEN_HEX } from "@/lib/token-hex";
 import { cn } from "@/lib/utils";
 import { AppFrame } from "@/components/AppFrame";
 import { Toaster } from "sonner";
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
   appleWebApp: { title: "Food Planner" },
 };
 
-export const viewport: Viewport = { themeColor: "#ffffff" };
+export const viewport: Viewport = { themeColor: TOKEN_HEX.card };
 
 export default function RootLayout({
   children,
