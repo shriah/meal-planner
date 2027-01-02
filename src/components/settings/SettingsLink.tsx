@@ -19,7 +19,7 @@ export function SettingsLink() {
   return (
     <Link href="/settings" aria-label={label} title={label} className="relative shrink-0 p-1 text-muted-foreground hover:text-foreground">
       <Settings className="size-4" />
-      {remind && <span className="absolute right-0 top-0 size-2 rounded-full bg-primary" />}
+      {remind && <span className="absolute right-0 top-0 size-2 rounded-full bg-primary-strong" />}
     </Link>
   )
 }

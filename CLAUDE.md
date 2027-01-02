@@ -28,6 +28,11 @@ optional account syncs it as one snapshot (`src/services/sync.ts`, `src/server`,
   A part with a locked dish is pinned to exactly its locked dishes. Only cap rules limit how many dishes a part holds.
 - **Default rules** (`src/rules/defaults.ts`) sit below the user's own rules; "gives way" means a softer rule yields to a firmer one.
 
+## Colour
+
+Read `docs/design-system.md` before adding a colour. Components name what a colour means (`bg-lunch`, `<Alert variant="warning">`),
+never a palette shade or a hex value; `src/app/design-tokens.test.ts` fails on those, and on a pair too faint to read.
+
 ## Commands
 
 - `npm test` — all tests. One file: `npx vitest run src/path/file.test.ts`.

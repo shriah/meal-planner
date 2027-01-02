@@ -3,6 +3,8 @@ import { headers } from 'next/headers'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ProblemScreen } from '@/components/ProblemScreen'
+import { TodayPill } from '@/components/plan/TodayPill'
+import { MEAL_SLOTS } from '@/lib/meal-slots'
 import { cn } from '@/lib/utils'
 import { logFailure } from '@/server/log'
 import { createRateLimit, RequestRefused } from '@/server/request-guard'
@@ -53,7 +55,7 @@ export default async function SharedPlanPage({ params, searchParams }: PageProps
         </div>
         <nav aria-label="Week" className="flex gap-2">
           {tabs.map(({ label, href, on }) => (
-            <Link key={href} href={href} prefetch={false} aria-current={on ? 'page' : undefined} className={cn('rounded-md border px-3 py-2 font-medium', on ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}>
+            <Link key={href} href={href} prefetch={false} aria-current={on ? 'page' : undefined} className={cn('rounded-md border px-3 py-2 font-medium', on ? 'border-primary-strong bg-primary text-primary-foreground' : 'bg-card hover:bg-muted')}>
               {label}
             </Link>
           ))}
@@ -71,23 +73,21 @@ export default async function SharedPlanPage({ params, searchParams }: PageProps
   )
 }
 
-const MEAL_NAMES: Record<SharedMeal['meal'], string> = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner' }
-
 const dayLabel = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 function Days({ week, today }: { week: SharedWeek; today: string }) {
   return (
     <div className="space-y-4">
       {week.days.map(({ day, date, meals }) => (
-        <section key={day} aria-labelledby={day} className={cn('rounded-lg border p-4', date === today && 'border-primary bg-primary/5')}>
+        <section key={day} aria-labelledby={day} className={cn('rounded-lg border bg-card p-4', date === today && 'border-2 border-primary-strong')}>
           <h2 id={day} className="mb-2 flex items-center gap-2 font-semibold">
             {dayLabel(date)}
-            {date === today && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Today</span>}
+            {date === today && <TodayPill />}
           </h2>
           <dl className="space-y-2">
             {meals.map((meal) => (
               <div key={meal.meal} className="grid grid-cols-[5rem_1fr] gap-2">
-                <dt className="text-muted-foreground">{MEAL_NAMES[meal.meal]}</dt>
+                <dt><span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', MEAL_SLOTS[meal.meal].pill)}>{MEAL_SLOTS[meal.meal].label}</span></dt>
                 <dd><Dishes meal={meal} /></dd>
               </div>
             ))}

@@ -164,7 +164,7 @@ export function LinkEditor({ ownerPart, selfId, dishName, initial, links, onDone
         <Label htmlFor="link-target" className="text-xs font-semibold">Link to</Label>
         <select
           id="link-target"
-          className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+          className="h-8 w-full rounded-md border border-input bg-card px-2 text-xs"
           value={targetKey(target)}
           onChange={(e) => pickTarget(targets.find((t) => targetKey(t) === e.target.value)!)}
         >

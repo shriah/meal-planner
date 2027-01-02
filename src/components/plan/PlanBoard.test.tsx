@@ -359,6 +359,14 @@ describe('PlanBoard', () => {
       expect(shown()).toEqual(['Saturday'])
     })
 
+    it('marks today, and no day of another week', () => {
+      const { rerender } = render(<PlanBoard />)
+      expect(screen.getByText('Today').parentElement?.textContent).toContain('Thursday')
+      mockWeekStart = '2026-03-30'
+      rerender(<PlanBoard />)
+      expect(screen.queryByText('Today')).toBeNull()
+    })
+
     it('opens another week on its Monday, whatever was picked in this one', () => {
       const { rerender } = render(<PlanBoard />)
       fireEvent.click(screen.getByRole('button', { name: 'Saturday' }))

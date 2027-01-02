@@ -35,7 +35,7 @@ export function PlanActionBar() {
     <>
       <div className="flex flex-wrap items-center gap-2 sm:gap-4">
         <Button
-          variant="default"
+          variant="outline"
           onClick={handleExport}
           disabled={!hasPlan || isExporting}
         >

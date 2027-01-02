@@ -101,11 +101,11 @@ export function LinkList({ dishName, partId: ownerPart, selfId, categoryId, link
                 </div>
               )}
               {editing !== linkKey(link, i) && wrongWayOf(link) && (
-                <p className="text-amber-700 dark:text-amber-400">Not planned: {wrongWayOf(link)}</p>
+                <p className="text-warning-ink">Not planned: {wrongWayOf(link)}</p>
               )}
               {editing !== linkKey(link, i) && warnings.filter((w) => w.link === i).map((w) => (
                 <p key={w.message} role={w.blocking ? 'alert' : undefined}
-                  className={w.blocking ? 'font-medium text-destructive' : 'text-amber-700 dark:text-amber-400'}>{w.message}</p>
+                  className={w.blocking ? 'font-medium text-destructive' : 'text-warning-ink'}>{w.message}</p>
               ))}
             </li>
           ))}

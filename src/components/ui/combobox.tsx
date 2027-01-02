@@ -51,7 +51,7 @@ export function Combobox({
           aria-controls={listboxId}
           aria-haspopup="listbox"
           className={cn(
-            "flex w-[180px] items-center justify-between gap-1.5 rounded-md border border-input bg-input/20 px-2 py-1.5 text-xs/relaxed transition-colors outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground dark:bg-input/30",
+            "flex w-[180px] items-center justify-between gap-1.5 rounded-md border border-input bg-card px-2 py-1.5 text-xs/relaxed transition-colors outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground dark:bg-input/30",
             !selected && "text-muted-foreground",
             className,
           )}

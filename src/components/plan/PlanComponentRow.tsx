@@ -4,11 +4,15 @@ import type { ReactNode } from 'react'
 import { Lock, Repeat, Unlock, X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
 import { mealName, shortMealName } from '@/services/leftovers'
+import { MEAL_SLOTS } from '@/lib/meal-slots'
 import { cn } from '@/lib/utils'
 import type { MealKey } from '@/types/plan'
+import type { MealSlot } from '@/types/preferences'
 
 interface PlanComponentRowProps {
   meal: MealKey
+  /** The meal's slot, which gives a locked dish its colour. */
+  slot: MealSlot
   dishId: number
   name: string
   /** Name of the dish this one is served with, when a pairing brought it. */
@@ -29,17 +33,16 @@ interface PlanComponentRowProps {
  * One dish of a meal, with its own lock and swap. A locked dish cannot be swapped. A leftover has Remove in place of the
  * lock: planning again keeps it either way.
  */
-export function PlanComponentRow({ meal, dishId, name, pairedWith, emphasis, onPickerOpen, leftoverFrom, againAt = [], onHaveAgain }: PlanComponentRowProps) {
+export function PlanComponentRow({ meal, slot, dishId, name, pairedWith, emphasis, onPickerOpen, leftoverFrom, againAt = [], onHaveAgain }: PlanComponentRowProps) {
   const isLocked = usePlanStore(s => !!s.locks[meal]?.includes(dishId))
   const setLock = usePlanStore(s => s.setLock)
   const swap = isLocked ? undefined : onPickerOpen
 
   return (
-    <div className={cn('flex flex-col rounded px-2', isLocked ? 'bg-muted' : 'bg-card hover:bg-accent/10')}>
+    <div className={cn('flex flex-col rounded px-2', isLocked ? MEAL_SLOTS[slot].locked : 'hover:bg-card/70')}>
       <span
         className={cn(
           'py-2 text-sm wrap-break-word',
-          isLocked ? 'text-muted-foreground' : 'text-foreground',
           swap && 'cursor-pointer',
           emphasis && 'text-base font-medium',
         )}
@@ -63,7 +66,7 @@ export function PlanComponentRow({ meal, dishId, name, pairedWith, emphasis, onP
               aria-label={isLocked ? `Unlock ${name}` : `Lock ${name}`}
             >
               {isLocked
-                ? <Lock className="h-4 w-4 text-primary" />
+                ? <Lock className={cn('h-4 w-4', MEAL_SLOTS[slot].icon)} />
                 : <Unlock className="h-4 w-4 text-muted-foreground" />}
             </button>
           )}

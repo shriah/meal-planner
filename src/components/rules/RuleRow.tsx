@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { updateRule, deleteRule } from '@/services/food-db'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import {
   Tooltip,
   TooltipProvider,
@@ -75,7 +76,7 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
     <div
       id={`rule-${rule.id}`}
       data-highlighted={highlighted ? 'true' : undefined}
-      className={cn(highlighted && 'rounded-md bg-primary/10 ring-2 ring-primary')}
+      className={cn(highlighted && 'rounded-md bg-accent ring-2 ring-primary-strong')}
     >
       <div
         className={cn(
@@ -104,7 +105,7 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <Badge variant="destructive" className="text-xs shrink-0">Not applied</Badge>
+                <Badge variant="warning" className="text-xs shrink-0">Not applied</Badge>
               </TooltipTrigger>
               <TooltipContent className="max-w-xs">{problem}</TooltipContent>
             </Tooltip>
@@ -112,24 +113,11 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
         ) : parsed.ok && (
           <Badge variant="secondary" className="text-xs shrink-0">{TEMPLATES[parsed.spec.template].label}</Badge>
         )}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={rule.enabled}
+        <Switch
+          checked={rule.enabled}
+          onCheckedChange={() => void handleToggle()}
           aria-label={`${rule.enabled ? 'Disable' : 'Enable'} ${rule.name}`}
-          onClick={handleToggle}
-          className={cn(
-            'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors',
-            rule.enabled ? 'bg-primary' : 'bg-input',
-          )}
-        >
-          <span
-            className={cn(
-              'pointer-events-none inline-block size-4 rounded-full bg-background shadow transition-transform',
-              rule.enabled ? 'translate-x-4' : 'translate-x-0',
-            )}
-          />
-        </button>
+        />
         {owned ? (
           <Button variant="ghost" size="sm" asChild>
             <Link href={`/library#dish-${rule.owner_component_id}`}>Edit in Library</Link>

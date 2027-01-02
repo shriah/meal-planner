@@ -90,7 +90,7 @@ describe('LinkList', () => {
     await db.rules.add({ name: 'Idli: never planned automatically', spec: { template: 'exclude', params: { match: { field: 'id', value: idli }, strength: 'must' } }, owner_component_id: idli, enabled: true, created_at: '' } as never);
     render(<Harness initial={[{ mode: 'with', target: to('base', 'dish'), values: [idli], strength: 'always' }]} />);
     const warning = await screen.findByText('None of Idli can be planned, so Sambar would never be planned.');
-    expect(warning).toHaveClass('text-amber-700');
+    expect(warning).toHaveClass('text-warning-ink');
     expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
   });
 
@@ -452,8 +452,8 @@ describe('LinkList', () => {
         { mode: 'comes', target: to('extra', 'dish'), values: [papad], strength: 'always' },
       ]} />);
       const notice = await screen.findByText('Not planned: points to Base, which is no longer below Curry');
-      expect(notice).toHaveClass('text-amber-700');
-      // A note like the other amber warnings, not an alert.
+      expect(notice).toHaveClass('text-warning-ink');
+      // A note like the other warnings, not an alert.
       expect(notice).not.toHaveAttribute('role');
       // The link brings a part below the curry, so it is not named.
       expect(screen.getAllByText(/Not planned/)).toHaveLength(1);

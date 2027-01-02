@@ -54,7 +54,7 @@ function Outcome({ wanted, changes, skipped, shown, cuisines }: SetupReviewProps
         {trial === 'failed' && <p className="text-muted-foreground">A trial week could not be planned. You can still save.</p>}
         {trial !== undefined && trial !== 'failed' && trial.broken.length === 0 && <p className="text-muted-foreground">We tried a week with your dishes, and all of this fits.</p>}
         {trial !== undefined && trial !== 'failed' && trial.broken.length > 0 && (
-          <div className="space-y-2 rounded-md border-2 border-amber-400 bg-amber-50 p-3 dark:bg-amber-950/20">
+          <div className="space-y-2 rounded-md border-2 border-warning-line bg-warning p-3">
             <p>We tried a week with your dishes, and could not keep everything. This had to give way to the rest:</p>
             <ul className="list-disc space-y-1 pl-5">
               {trial.broken.map((b) => (

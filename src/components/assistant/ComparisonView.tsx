@@ -46,7 +46,7 @@ function WeekTable({ title, plan, changed, names, parts }: {
                 <td
                   key={m}
                   data-changed={isChanged ? 'true' : undefined}
-                  className={cn('p-1 align-top break-words', isChanged && 'bg-amber-100 font-medium dark:bg-amber-900/40')}
+                  className={cn('p-1 align-top break-words', isChanged && 'bg-accent font-medium')}
                 >
                   {slotText(slots.get(`${d}-${m}`), names, parts)}
                 </td>
