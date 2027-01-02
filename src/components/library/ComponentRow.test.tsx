@@ -72,6 +72,22 @@ describe('ComponentRow category and tags', () => {
     expect(screen.queryByText('Liquid')).not.toBeInTheDocument();
   });
 
+  it('reads as one line, by group, without a "none"', async () => {
+    const { tagGroups } = await ensurePartsAndTagGroups();
+    const tagsOf = (wanted: Record<string, string[]>) => Object.fromEntries(Object.entries(wanted).map(([legacy, names]) => {
+      const group = tagGroups.find((g) => g.legacy === legacy)!;
+      return [group.id, names.map((name) => group.values.find((v) => v.name === name)!.id)];
+    }));
+    const rice = await addCategory({ part_id: P.base, name: 'Rice-based' });
+    render(
+      <ComponentRow
+        component={{ id: 1, name: 'Jeera Rice', part_id: P.base, category_id: rice, tags: tagsOf({ dietary: ['veg', 'vegan'], protein: ['none'], regional: ['north-indian'] }), created_at: '' }}
+        {...handlers}
+      />,
+    );
+    expect((await screen.findByText('Rice-based')).closest('p')).toHaveTextContent(/^Rice-based · veg, vegan · north-indian$/);
+  });
+
   it('opens the edit form, on its own part, for a dish of a part without a converted type', async () => {
     const dessert = await addPart('Dessert');
     render(
@@ -137,7 +153,7 @@ describe('ComponentRow curry compatibility summary', () => {
       />,
     );
 
-    expect(await screen.findByText('Rice Plates, Flatbreads')).toBeInTheDocument();
+    expect(await screen.findByText('Only with Rice Plates, Flatbreads')).toBeInTheDocument();
   });
 
   it('resolves curry summary labels from live category records after rename', async () => {
@@ -162,12 +178,12 @@ describe('ComponentRow curry compatibility summary', () => {
       />,
     );
 
-    expect(await screen.findByText('Rice Plates')).toBeInTheDocument();
+    expect(await screen.findByText('Only with Rice Plates')).toBeInTheDocument();
 
     await renameCategory(riceId, 'Steamed rice');
 
     await waitFor(() => {
-      expect(screen.getByText('Steamed rice')).toBeInTheDocument();
+      expect(screen.getByText('Only with Steamed rice')).toBeInTheDocument();
     });
   });
 
@@ -222,7 +238,7 @@ describe('ComponentRow curry compatibility summary', () => {
 
     expect(await screen.findByText('Any Base Curry')).toBeInTheDocument();
     expect(screen.queryByText(/not auto-selected/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('Rice Plates')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Rice Plates/)).not.toBeInTheDocument();
   });
 
   it('drops the category summary when its last base category is deleted', async () => {
@@ -256,12 +272,12 @@ describe('ComponentRow curry compatibility summary', () => {
 
     render(<LiveRow />);
 
-    expect(await screen.findByText('Rice Plates')).toBeInTheDocument();
+    expect(await screen.findByText('Only with Rice Plates')).toBeInTheDocument();
 
     await deleteCategory(riceId);
 
     await waitFor(() => {
-      expect(screen.queryByText('Rice Plates')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Rice Plates/)).not.toBeInTheDocument();
     });
     expect(screen.queryByText(/not auto-selected/i)).not.toBeInTheDocument();
   });

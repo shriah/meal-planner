@@ -142,6 +142,7 @@ describe('ComponentLibrary paging and meal filter', () => {
     render(<ComponentLibrary />);
     await screen.findByText('Poori');
 
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
     await userEvent.click(screen.getByRole('button', { name: 'dinner' }));
     expect(screen.getByText('Rice')).toBeInTheDocument();
     expect(screen.queryByText('Poori')).not.toBeInTheDocument();
@@ -156,10 +157,13 @@ describe('ComponentLibrary paging and meal filter', () => {
   it('offers the meal filter on the first part\'s tab only', async () => {
     await db.components.add(dish('Sambar', 'curry'));
     render(<ComponentLibrary />);
-    expect(await screen.findByRole('group', { name: 'Meal' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Filters' }));
+    expect(screen.getByRole('group', { name: 'Meal' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('tab', { name: 'Curry' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Filters' }));
 
+    expect(screen.getByRole('group', { name: 'Dietary' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Meal' })).not.toBeInTheDocument();
   });
 });

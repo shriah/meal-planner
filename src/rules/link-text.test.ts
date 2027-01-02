@@ -52,8 +52,8 @@ describe('describeLink', () => {
 });
 
 describe('shortLink', () => {
-  it('is the bare names for an unscoped always link to base categories', () => {
-    expect(shortLink(link({ target: BASE_CATEGORY, values: [1, 2] }), names)).toBe('Rice-based, Roti-based');
+  it('names base categories like any other target', () => {
+    expect(shortLink(link({ target: BASE_CATEGORY, values: [1, 2] }), names)).toBe('Only with Rice-based, Roti-based');
   });
 
   it('says only with or not with, and leads with the strength word', () => {

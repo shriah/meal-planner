@@ -1,4 +1,5 @@
 // Local, no-LLM retrieval: picks the small slice of the user's data relevant to a chat message.
+import { isNoneName } from '@/lib/tag-names';
 import { cappedParts, describeSpec, libraryNames, parseSpec, specReferences, HAND_TEMPLATE_IDS, type Names, type TemplateId } from '@/rules';
 import type { PlanningInput } from '@/services/plan-generation';
 import type { ComponentRecord } from '@/types/component';
@@ -32,8 +33,6 @@ const MIN_WORD = 3;
 const STOP_WORDS = new Set(['the', 'and', 'with', 'for', 'why', 'not', 'any', 'can', 'are', 'does', 'how']);
 
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
-/** A tag value that says "no tag" and so is not a word to look for. */
-const isNone = (name: string) => norm(name) === 'none';
 // Letters, combining marks (Devanagari and Tamil vowel signs) and digits in any script.
 const words = (s: string) => norm(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -50,7 +49,7 @@ function matchLibrary(message: string, data: AssistantData) {
   // ordinary categories, matched by name like any other. Until v29 curry-kind categories were skipped.
   const categoryIds = new Set(data.categories.filter((c) => contains(text, norm(c.name))).map((c) => c.id));
   // Tag values by group: a dish's own tags are looked up by value name, so values the user made are found too.
-  const namedInText = new Set(data.tagGroups.flatMap((g) => g.values.filter((v) => !isNone(v.name) && contains(text, norm(v.name))).map((v) => `${g.id}:${v.id}`)));
+  const namedInText = new Set(data.tagGroups.flatMap((g) => g.values.filter((v) => !isNoneName(v.name) && contains(text, norm(v.name))).map((v) => `${g.id}:${v.id}`)));
 
   // 3 = whole name, 2 = a word of the name, 1 = tag or category. Higher scores are kept first when capped.
   const score = (c: ComponentRecord): number => {
