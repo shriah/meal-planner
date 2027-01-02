@@ -6,7 +6,7 @@ import { Copy, Link2, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { SideSheetTemplate } from '@/components/templates/SideSheetTemplate'
 import { useStoredValue } from '@/lib/stored-value'
 import { makeShareLink, readShareLink, removeShareLink } from '@/services/account-api'
 import { sharePath } from '@/services/share-link-protocol'
@@ -14,27 +14,20 @@ import { useSyncStatus } from '@/services/sync'
 import { SYNC_ACCOUNT, type SyncAccount } from '@/services/sync-account'
 import { statusText } from './sync-words'
 import { useAccountAction } from './use-account-action'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 /** On the plan board: a link that always shows the current week, for someone without the app. */
 export function ShareLinkButton() {
   const account = useStoredValue(SYNC_ACCOUNT)
   return (
-    <Sheet>
-      <SheetTrigger asChild>
-        <Button variant="outline"><Link2 /> Share link</Button>
-      </SheetTrigger>
-      <SheetContent side="right" className="overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle className="text-lg">Share your week</SheetTitle>
-          <SheetDescription className="text-sm">
-            A link for your family or cook. It shows the dishes planned for this week and the next, on any phone, without an account.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="space-y-4 px-6 pb-6 text-sm">
-          {account ? <ManageLink account={account} /> : <NeedsAccount />}
-        </div>
-      </SheetContent>
-    </Sheet>
+    <SideSheetTemplate
+      width="medium"
+      trigger={<Button variant="outline"><Link2 /> Share link</Button>}
+      title="Share your week"
+      description="A link for your family or cook. It shows the dishes planned for this week and the next, on any phone, without an account."
+    >
+      {account ? <ManageLink account={account} /> : <NeedsAccount />}
+    </SideSheetTemplate>
   )
 }
 
@@ -80,7 +73,7 @@ function ManageLink({ account }: { account: SyncAccount }) {
     return (
       <>
         <p>{shows}</p>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        <ErrorText>{error}</ErrorText>
         <Button size="lg" className="text-sm" disabled={busy} onClick={() => void update(() => makeShareLink(null))}>Create the link</Button>
       </>
     )
@@ -100,7 +93,7 @@ function ManageLink({ account }: { account: SyncAccount }) {
         It shows the plan last saved to your account, so changes appear there a few seconds after you make them.
         {status.kind !== 'saved' && ` Now: ${statusText(status, account.savedAt)}`}
       </p>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <ErrorText>{error}</ErrorText>
       <div className="space-y-2 border-t pt-4">
         <p className="text-muted-foreground">Sent it to the wrong person? A new link makes the old one stop working.</p>
         <div className="flex flex-wrap gap-2">

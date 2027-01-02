@@ -5,6 +5,7 @@ import type { Comparison } from '@/assistant/types'
 import type { PlanSlot, WeeklyPlan } from '@/types/plan'
 import { mealDishIds } from '@/services/meal-order'
 import { cn } from '@/lib/utils'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 /** The meal's parts, in meal order. */
 type Parts = readonly { id: number }[]
@@ -69,10 +70,10 @@ export function ComparisonView({ comparison, names, parts }: { comparison: Compa
         {comparison.identical ? 'The sample week does not change.' : `${count} ${count === 1 ? 'meal changes' : 'meals change'} in the sample week (highlighted).`}
       </p>
       {comparison.worse && (
-        <p role="alert" className="text-xs font-medium text-destructive">
+        <ErrorText>
           Warning: this rule makes the week worse.{' '}
           {comparison.newHardProblems.slice(0, 3).map((p) => p.message).join(' ')}
-        </p>
+        </ErrorText>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <WeekTable title="Before" plan={comparison.before} changed={changed} names={names} parts={parts} />

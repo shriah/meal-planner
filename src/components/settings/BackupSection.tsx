@@ -10,7 +10,8 @@ import { readBackupFile, restoreBackup, saveBackupFile, useLastBackup } from '@/
 import { announceRestored, forgetJustRestored, wasJustRestored } from '@/services/restored'
 import { SnapshotError, takeSnapshot, type Snapshot } from '@/services/snapshot'
 import { SYNC_ACCOUNT } from '@/services/sync-account'
-import { SettingsSection } from './SettingsSection'
+import { Section } from '@/components/patterns/Section'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 export function BackupSection() {
   const lastBackup = useLastBackup()
@@ -47,7 +48,7 @@ export function BackupSection() {
   }, 'The backup could not be restored. Nothing was changed.')
 
   return (
-    <SettingsSection id="backup" title="Backup">
+    <Section id="backup" title="Backup">
       <p className="text-muted-foreground">
         {signedIn
           ? 'Your account holds only the latest copy of your dishes, rules and plans. A file is a copy from an earlier day, and one you can open without your password.'
@@ -78,7 +79,7 @@ export function BackupSection() {
         />
       </div>
 
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <ErrorText>{error}</ErrorText>
 
       {chosen && (
         <Alert role="group" aria-label="Restore this backup?" className="gap-3 p-4 text-sm">
@@ -95,6 +96,6 @@ export function BackupSection() {
           </div>
         </Alert>
       )}
-    </SettingsSection>
+    </Section>
   )
 }

@@ -12,6 +12,7 @@ import { hasAccounts } from '@/services/account-rules'
 import { QuestionField } from './QuestionField'
 import { SetupReview } from './SetupReview'
 import { useFinishSetup, useSetupState } from './useSetup'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 /** Guided setup: a few questions, a review, and a planned week. */
 export function SetupWizard() {
@@ -123,7 +124,7 @@ function Steps({ state: live }: { state: SetupState }) {
       {note && <p className="mt-2 text-sm whitespace-pre-line text-muted-foreground">{note}</p>}
 
       <div className="mt-6 space-y-6 pb-28">
-        {missed && missing && <p role="alert" className="text-sm font-medium text-destructive">Choose an answer to go on.</p>}
+        {missed && missing && <ErrorText>Choose an answer to go on.</ErrorText>}
         {current
           ? current.questions.map(({ question, choices }) => (
             <QuestionField key={question.id} question={question} choices={choices} value={answers[question.id] ?? []} onChange={(ids) => answer(current.step.id, question.id, ids)} />

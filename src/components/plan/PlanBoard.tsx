@@ -2,7 +2,6 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { X } from 'lucide-react'
 import { usePlanStore } from '@/stores/plan-store'
 import { singleParts } from '@/rules'
 import { ShareLibraryLookup, useLibraryLookup } from '@/components/library/LibraryLookup'
@@ -20,10 +19,11 @@ import { PlanActionBar } from './PlanActionBar'
 import { PlanProblemsBanner } from './PlanProblemsBanner'
 import { HaveAgainSheet } from './HaveAgainSheet'
 import { MealPickerSheet } from './MealPickerSheet'
-import { WeekNavigator } from './WeekNavigator'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import { Alert, AlertDescription } from '@/components/ui/alert'
+import { EmptyState } from '@/components/patterns/EmptyState'
+import { Notice } from '@/components/patterns/Notice'
+import { PageTemplate } from '@/components/templates/PageTemplate'
+import { WeekPageTemplate } from '@/components/templates/WeekPageTemplate'
 
 const ALL_SLOTS: MealSlot[] = ['breakfast', 'lunch', 'dinner']
 
@@ -66,9 +66,9 @@ export function PlanBoard() {
   // Until the parts have loaded every dish would land under "Other", so the board waits for them.
   if (!hydrated || !lookup.loaded) {
     return (
-      <div className="px-4 py-8 sm:px-8">
-        <div className="animate-pulse text-muted-foreground">Loading plan...</div>
-      </div>
+      <PageTemplate title="Weekly Plan">
+        <p className="animate-pulse text-sm text-muted-foreground">Loading plan...</p>
+      </PageTemplate>
     )
   }
 
@@ -78,18 +78,14 @@ export function PlanBoard() {
   const missing = lookup.parts.length === 0 ? 'part' : lookup.dishes.length === 0 && !hasPlan ? 'dish' : undefined
   if (missing) {
     return (
-      <div className="px-4 py-8 sm:px-8">
-        <h1 className="text-[28px] font-semibold font-heading mb-6">Weekly Plan</h1>
-        <div className="flex flex-col items-center justify-center py-12 gap-4">
-          <h2 className="text-xl font-semibold">Add a {missing} to start planning</h2>
-          <p className="text-sm text-muted-foreground text-center max-w-md">
-            The library has no {missing === 'part' ? 'parts' : 'dishes'}, so no meal can be planned. Add {missing === 'part' ? 'a part' : 'some'} in the library, then come back.
-          </p>
-          <Button asChild size="lg">
-            <Link href="/library">Go to the library</Link>
-          </Button>
-        </div>
-      </div>
+      <PageTemplate title="Weekly Plan">
+        <EmptyState
+          title={`Add a ${missing} to start planning`}
+          action={<Button asChild size="lg"><Link href="/library">Go to the library</Link></Button>}
+        >
+          The library has no {missing === 'part' ? 'parts' : 'dishes'}, so no meal can be planned. Add {missing === 'part' ? 'a part' : 'some'} in the library, then come back.
+        </EmptyState>
+      </PageTemplate>
     )
   }
 
@@ -98,65 +94,35 @@ export function PlanBoard() {
 
   return (
     <ShareLibraryLookup value={lookup}>
-      <div className="px-4 py-8 sm:px-8">
-        <WeekNavigator />
-        <Separator className="mb-4" />
-
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-          <h1 className="text-[28px] font-semibold font-heading">Weekly Plan</h1>
-          <PlanActionBar />
-        </div>
-
+      <WeekPageTemplate title="Weekly Plan" actions={<PlanActionBar />}>
         <PlanProblemsBanner />
 
         {droppedLocks > 0 && !isReadOnly && (
-          <Alert variant="warning" className="mb-4" role="status">
-            <AlertDescription className="flex items-start justify-between gap-2">
-              <span>
-                {droppedLocks === 1 ? '1 locked dish was' : `${droppedLocks} locked dishes were`} unlocked: the dish is gone, or no
-                longer fits its meal.
-              </span>
-              <button type="button" onClick={dismissDroppedLocks} aria-label="Dismiss lock notice" className="shrink-0">
-                <X className="h-4 w-4" />
-              </button>
-            </AlertDescription>
-          </Alert>
+          <Notice variant="warning" dismiss={{ label: 'Dismiss lock notice', onDismiss: dismissDroppedLocks }}>
+            <p>
+              {droppedLocks === 1 ? '1 locked dish was' : `${droppedLocks} locked dishes were`} unlocked: the dish is gone, or no
+              longer fits its meal.
+            </p>
+          </Notice>
         )}
 
-        {isPastWeek && (
-          <Alert variant="info" className="mb-4" role="status">
-            <AlertDescription>This is a past week — the plan is read-only.</AlertDescription>
-          </Alert>
-        )}
+        {isPastWeek && <Notice variant="info"><p>This is a past week — the plan is read-only.</p></Notice>}
 
         {!hasPlan ? (
-          <>
-            {isFutureWeek ? (
-              <div className="flex flex-col items-center justify-center py-12 gap-4">
-                <h2 className="text-xl font-semibold">No plan yet for this week</h2>
-                <p className="text-sm text-muted-foreground text-center max-w-md">
-                  This week hasn&apos;t been planned yet. Generate a fresh plan to get started.
-                </p>
+          isPastWeek ? <EmptyState title="No plan was saved for this week" /> : (
+            <EmptyState
+              title={isFutureWeek ? 'No plan yet for this week' : 'No plan yet'}
+              action={(
                 <Button onClick={generateFresh} disabled={isGenerating} size="lg">
-                  {isGenerating ? 'Generating...' : 'Generate Plan for This Week'}
+                  {isGenerating ? 'Generating...' : isFutureWeek ? 'Generate Plan for This Week' : 'Generate Plan'}
                 </Button>
-              </div>
-            ) : isPastWeek ? (
-              <div className="flex flex-col items-center justify-center py-12 gap-4">
-                <h2 className="text-xl font-semibold text-muted-foreground">No plan was saved for this week</h2>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center py-12 gap-4">
-                <h2 className="text-xl font-semibold">No plan yet</h2>
-                <p className="text-sm text-muted-foreground text-center max-w-md">
-                  Generate your first weekly meal plan. Locked slots will stay across regenerations.
-                </p>
-                <Button onClick={generateFresh} disabled={isGenerating} size="lg">
-                  {isGenerating ? 'Generating...' : 'Generate Plan'}
-                </Button>
-              </div>
-            )}
-          </>
+              )}
+            >
+              {isFutureWeek
+                ? 'This week hasn’t been planned yet. Generate a fresh plan to get started.'
+                : 'Generate your first weekly meal plan. Locked slots will stay across regenerations.'}
+            </EmptyState>
+          )
         ) : (
           <>
             <DayPicker
@@ -164,7 +130,7 @@ export function PlanBoard() {
               onChange={day => setPicked({ week: currentWeekStart, day })}
               broken={new Set(problems.flatMap(p => (p.level === 'hard' && p.day ? [p.day] : [])))}
             />
-            <div className="mt-4 md:overflow-x-auto">
+            <div className="md:overflow-x-auto">
               {/* One column for the day shown on a phone. Wider, as wide as its columns: a box narrower than them would take
                   the meal names away with it when scrolled. */}
               <div className="grid grid-cols-1 gap-2 md:min-w-[976px] md:grid-cols-[80px_repeat(7,minmax(120px,1fr))]">
@@ -222,7 +188,7 @@ export function PlanBoard() {
             replacing={pickerState.replacing}
           />
         )}
-      </div>
+      </WeekPageTemplate>
     </ShareLibraryLookup>
   )
 }

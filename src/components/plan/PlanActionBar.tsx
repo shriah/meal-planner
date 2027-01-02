@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { usePlanStore } from '@/stores/plan-store'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { getAllComponents } from '@/services/food-db'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 export function PlanActionBar() {
   const plan = usePlanStore(s => s.plan)
@@ -51,7 +52,7 @@ export function PlanActionBar() {
         )}
       </div>
       {exportError && (
-        <p className="text-sm text-destructive mt-1">{exportError}</p>
+        <ErrorText>{exportError}</ErrorText>
       )}
     </>
   )

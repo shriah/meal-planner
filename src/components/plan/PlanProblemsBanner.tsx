@@ -1,9 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { X, AlertTriangle } from 'lucide-react'
 import { SAFETY_CAP_MS } from '@/planner'
 import { usePlanStore } from '@/stores/plan-store'
+import { Notice } from '@/components/patterns/Notice'
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -25,30 +25,24 @@ export function PlanProblemsBanner() {
   const note = `Planning took too long on this device, so this is the best week found in ${SAFETY_CAP_MS / 1000} seconds. Regenerate to try again.`
 
   return (
-    <div role="status" className="flex items-start gap-3 rounded-md border-2 border-warning-line bg-warning px-4 py-3 text-sm">
-      <AlertTriangle className="mt-0.5 h-4 w-4 text-warning-ink shrink-0" />
-      <div className="flex-1">
-        {stoppedEarly && <p>{note}</p>}
-        {summary && (
-          <details>
-            <summary className="cursor-pointer">{summary}</summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
-              {broken.map((p, i) => (
-                <li key={`p${i}`}>
-                  {p.message}
-                  {p.ruleId !== undefined && (
-                    <>{' '}<Link href={`/rules#rule-${p.ruleId}`} className="underline">Open rule</Link></>
-                  )}
-                </li>
-              ))}
-              {ruleIssues.map((issue) => <li key={`r${issue.ruleId}`}>Skipped “{issue.name}”: {issue.message}</li>)}
-            </ul>
-          </details>
-        )}
-      </div>
-      <button onClick={dismiss} className="shrink-0 p-1 hover:bg-card rounded" aria-label={summary ? 'Dismiss plan problems' : 'Dismiss notice'}>
-        <X className="h-4 w-4" />
-      </button>
-    </div>
+    <Notice variant="warning" dismiss={{ label: summary ? 'Dismiss plan problems' : 'Dismiss notice', onDismiss: dismiss }}>
+      {stoppedEarly && <p>{note}</p>}
+      {summary && (
+        <details>
+          <summary className="cursor-pointer">{summary}</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            {broken.map((p, i) => (
+              <li key={`p${i}`}>
+                {p.message}
+                {p.ruleId !== undefined && (
+                  <>{' '}<Link href={`/rules#rule-${p.ruleId}`} className="underline">Open rule</Link></>
+                )}
+              </li>
+            ))}
+            {ruleIssues.map((issue) => <li key={`r${issue.ruleId}`}>Skipped “{issue.name}”: {issue.message}</li>)}
+          </ul>
+        </details>
+      )}
+    </Notice>
   )
 }

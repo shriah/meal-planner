@@ -3,19 +3,13 @@
 import { Fragment, useMemo } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { isNoneName } from '@/lib/tag-names'
 import { describeDays, describeMeals, readOwned, shortLink } from '@/rules'
 import { ComponentForm } from './ComponentForm'
 import { linkNames, useLibraryLookup } from './LibraryLookup'
 import { DeleteConfirmStrip } from './DeleteConfirmStrip'
 import type { ComponentRecord } from '@/types/component'
+import { IconAction } from '@/components/patterns/IconAction'
 
 interface ComponentRowProps {
   component: ComponentRecord
@@ -113,25 +107,12 @@ export function ComponentRow({
           )}
         </div>
 
-        {/* Delete button with tooltip */}
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="min-w-[44px] min-h-[44px] shrink-0 text-muted-foreground"
-                aria-label={`Delete ${component.name}`}
-                onClick={handleDeleteClick}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              Delete {component.name}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+        <IconAction
+          icon={Trash2}
+          label={`Delete ${component.name}`}
+          className="min-w-[44px] min-h-[44px] shrink-0 text-muted-foreground"
+          onClick={handleDeleteClick}
+        />
       </div>
 
       {/* Delete confirmation strip */}

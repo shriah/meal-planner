@@ -14,7 +14,7 @@ export function ShoppingRow({ item, weekStart }: { item: ShoppingItem; weekStart
   // A line the person added is never put away with the things usually at home.
   const groups = SHOP_GROUPS.filter((g) => !(item.own && g.id === 'staples'))
   return (
-    <li className="flex items-center">
+    <li className="flex items-center pl-3">
       <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5">
         <Checkbox
           className="size-5"

@@ -1,12 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { ChevronRight } from 'lucide-react'
-import { WeekNavigator } from '@/components/plan/WeekNavigator'
+import { Apple, ChevronRight, CookingPot, Fish, House, Milk, ShoppingBasket, Wheat, type LucideIcon } from 'lucide-react'
 import { useSetupState } from '@/components/setup/useSetup'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { useThisWeek } from '@/lib/this-week'
 import { formatWeekLabel } from '@/services/week-utils'
 import { shoppingListText, type ShoppingItem } from '@/services/shopping-list'
@@ -15,6 +12,22 @@ import { AddLine } from './AddLine'
 import { ShareListButtons } from './ShareListButtons'
 import { ShoppingRow } from './ShoppingRow'
 import { useShoppingList } from './useShoppingList'
+import { EmptyState } from '@/components/patterns/EmptyState'
+import { Notice } from '@/components/patterns/Notice'
+import { Panel } from '@/components/patterns/Panel'
+import { Section } from '@/components/patterns/Section'
+import { WeekPageTemplate } from '@/components/templates/WeekPageTemplate'
+import type { ShopGroupId } from '@/types/ingredient'
+
+const GROUP_ICONS: Record<ShopGroupId, LucideIcon> = {
+  vegetables: Apple,
+  dairy: Milk,
+  meat: Fish,
+  grains: Wheat,
+  groceries: CookingPot,
+  other: ShoppingBasket,
+  staples: House,
+}
 
 /** What to buy for the week the plan board shows. */
 export function ShoppingPage() {
@@ -22,16 +35,22 @@ export function ShoppingPage() {
   const thisWeek = useThisWeek()
   const list = useShoppingList(weekStart)
 
+  const lines = list?.sections.flatMap((s) => s.items) ?? []
+  const open = list && [...lines, ...list.staples].some((i) => !i.ticked)
+
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8 sm:px-8">
-      <WeekNavigator />
-      <Separator className="mb-4" />
+    <WeekPageTemplate
+      width="narrow"
+      title="Shopping list"
+      description={lines.length > 0 && <span aria-live="polite">{lines.filter((i) => i.ticked).length} of {lines.length} ticked</span>}
+      actions={open && <ShareListButtons text={shoppingListText(list, formatWeekLabel(weekStart))} />}
+    >
       {list === undefined ? (
         <p className="animate-pulse text-sm text-muted-foreground">Loading shopping list...</p>
       ) : (
         <Week list={list} weekStart={weekStart} thisWeek={thisWeek} />
       )}
-    </div>
+    </WeekPageTemplate>
   )
 }
 
@@ -50,65 +69,37 @@ function PlanWeekButton() {
 }
 
 function Week({ list, weekStart, thisWeek }: { list: NonNullable<ReturnType<typeof useShoppingList>>; weekStart: string; thisWeek: string }) {
-  const lines = list.sections.flatMap((s) => s.items)
-  const all = [...lines, ...list.staples]
   const rows = (items: ShoppingItem[]) => (
-    <ul className="divide-y divide-border">
-      {items.map((item) => <ShoppingRow key={item.key} item={item} weekStart={weekStart} />)}
-    </ul>
+    <Panel divided asChild>
+      <ul>{items.map((item) => <ShoppingRow key={item.key} item={item} weekStart={weekStart} />)}</ul>
+    </Panel>
   )
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[28px] font-semibold font-heading">Shopping list</h1>
-          {lines.length > 0 && (
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {lines.filter((i) => i.ticked).length} of {lines.length} ticked
-            </p>
-          )}
-        </div>
-        {all.some((i) => !i.ticked) && <ShareListButtons text={shoppingListText(list, formatWeekLabel(weekStart))} />}
-      </div>
-
-      {!list.planned && (
-        <div className="space-y-3 py-4 text-center">
-          <h2 className="text-xl font-semibold">Nothing planned for this week</h2>
-          {weekStart < thisWeek ? (
-            <p className="text-sm text-muted-foreground">No meals were planned, so there is nothing to buy.</p>
-          ) : (
-            <>
-              <p className="text-sm text-muted-foreground">Plan it, and what its dishes need is listed here.</p>
-              <PlanWeekButton />
-            </>
-          )}
-        </div>
+    <>
+      {!list.planned && (weekStart < thisWeek
+        ? <EmptyState title="Nothing planned for this week">No meals were planned, so there is nothing to buy.</EmptyState>
+        : <EmptyState title="Nothing planned for this week" action={<PlanWeekButton />}>Plan it, and what its dishes need is listed here.</EmptyState>
       )}
 
       {list.missing.length > 0 && (
-        <Alert role="status">
-          <AlertDescription className="space-y-1 text-sm">
-            <p>
-              {list.missing.length === 1 ? 'This dish has' : 'These dishes have'} no ingredients yet, so nothing is listed for{' '}
-              {list.missing.length === 1 ? 'it' : 'them'}. Open a dish to add them.
-            </p>
-            <ul className="flex flex-wrap gap-x-4">
-              {list.missing.map((d) => (
-                <li key={d.id}><Link href={`/library#dish-${d.id}`} className="inline-flex min-h-9 items-center underline">{d.name}</Link></li>
-              ))}
-            </ul>
-          </AlertDescription>
-        </Alert>
+        <Notice variant="info">
+          <p>
+            {list.missing.length === 1 ? 'This dish has' : 'These dishes have'} no ingredients yet, so nothing is listed for{' '}
+            {list.missing.length === 1 ? 'it' : 'them'}. Open a dish to add them.
+          </p>
+          <ul className="flex flex-wrap gap-x-4">
+            {list.missing.map((d) => (
+              <li key={d.id}><Link href={`/library#dish-${d.id}`} className="inline-flex min-h-9 items-center underline">{d.name}</Link></li>
+            ))}
+          </ul>
+        </Notice>
       )}
 
       <AddLine list={list} weekStart={weekStart} />
 
       {list.sections.map((section) => (
-        <section key={section.id} aria-label={section.label}>
-          <h2 className="mb-1 text-sm font-semibold">{section.label}</h2>
-          {rows(section.items)}
-        </section>
+        <Section key={section.id} size="small" title={section.label} icon={GROUP_ICONS[section.id]}>{rows(section.items)}</Section>
       ))}
 
       {list.staples.length > 0 && (
@@ -121,6 +112,6 @@ function Week({ list, weekStart, thisWeek }: { list: NonNullable<ReturnType<type
           {rows(list.staples)}
         </details>
       )}
-    </div>
+    </>
   )
 }

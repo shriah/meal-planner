@@ -2,22 +2,17 @@
 
 import { useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
-import { Alert } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import { addPart, deletePart, deleteRefusal, movePart, previewDeletePart, renamePart, setPartVaried } from '@/services/parts-edit';
 import type { PartRecord } from '@/types/part';
 import { useLibraryLookup } from './LibraryLookup';
 import { RuleDecisions, useAskedRules, useDecisions } from './RuleDecision';
+import { ErrorText } from '@/components/patterns/ErrorText';
+import { ConfirmDelete } from '@/components/patterns/ConfirmDelete';
+import { Panel } from '@/components/patterns/Panel';
+import { SideSheetTemplate } from '@/components/templates/SideSheetTemplate';
 
 /** A name being edited: what the user typed, and the name shown when they started (the baseline). */
 type NameEdit = { value: string; baseline: string };
@@ -136,8 +131,8 @@ export function PartsManager() {
 
     return (
       <div key={part.id} className="space-y-2">
-        <div
-          className="flex flex-wrap items-center gap-2 rounded-md border border-border px-3 py-2"
+        <Panel
+          className="flex flex-wrap items-center gap-2 px-3 py-2"
           role="listitem"
           aria-label={part.name}
         >
@@ -207,31 +202,20 @@ export function PartsManager() {
             />
             <span aria-hidden>{VARIED_LABEL}</span>
           </label>
-          {error && <p className="w-full text-xs text-destructive" role="alert">{error}</p>}
-        </div>
+          <ErrorText className="w-full">{error}</ErrorText>
+        </Panel>
         {isDeleting && (
-          <>
-          <Alert variant="destructive" className="flex items-center justify-between gap-2">
-            <span className="text-xs">{`Delete “${part.name}”? Its categories are deleted with it.`}</span>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={saving || asked.rules === undefined}
-                aria-label={`Delete part ${part.name}`}
-                onClick={() => void run(part.id, async () => { await deletePart(part.id, decisions) }).then((ok) => ok && setDeleteId(null))}
-              >
-                Delete
-              </Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setDeleteId(null)}>
-                Keep Part
-              </Button>
-            </div>
-          </Alert>
-          {asked.error && <p role="alert" className="text-xs text-destructive">{asked.error}</p>}
-          <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
-          </>
+          <ConfirmDelete
+            question={`Delete “${part.name}”? Its categories are deleted with it.`}
+            confirmLabel={`Delete part ${part.name}`}
+            keep="Keep Part"
+            onConfirm={() => void run(part.id, async () => { await deletePart(part.id, decisions) }).then((ok) => ok && setDeleteId(null))}
+            onKeep={() => setDeleteId(null)}
+            confirmDisabled={saving || asked.rules === undefined}
+            error={asked.error}
+          >
+            <RuleDecisions rules={asked.rules} decisions={decisions} onChange={decide} />
+          </ConfirmDelete>
         )}
       </div>
     );
@@ -242,49 +226,43 @@ export function PartsManager() {
       <Button type="button" variant="outline" onClick={() => setOpen(true)}>
         Manage Parts
       </Button>
-      <Sheet open={open} onOpenChange={handleOpenChange}>
-        <SheetContent side="right" className="sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>Manage Parts</SheetTitle>
-            <SheetDescription>
-              A meal is made of parts, in this order. Rename, reorder or add parts; each change is saved as you make it.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-6">
-            <Separator />
-            {lookup.loaded ? (
-              <div className="space-y-2" role="list">
-                {parts.map(renderPartRow)}
-              </div>
-            ) : (
-              <PlaceholderRows />
-            )}
-            <div className="space-y-2 rounded-md border border-dashed border-border px-3 py-3">
-              <div className="flex gap-2">
-                <Input
-                  aria-label="New part name"
-                  placeholder="New part name"
-                  value={draft}
-                  onChange={(event) => {
-                    setDraft(event.target.value);
-                    setDraftError(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      void handleAddPart();
-                    }
-                  }}
-                />
-                <Button type="button" onClick={() => void handleAddPart()} disabled={!draft.trim() || saving || !lookup.loaded}>
-                  Add Part
-                </Button>
-              </div>
-              {draftError && <p className="text-xs text-destructive" role="alert">{draftError}</p>}
-            </div>
+      <SideSheetTemplate
+        open={open}
+        onOpenChange={handleOpenChange}
+        title="Manage Parts"
+        description="A meal is made of parts, in this order. Rename, reorder or add parts; each change is saved as you make it."
+      >
+        {lookup.loaded ? (
+          <div className="space-y-2" role="list">
+            {parts.map(renderPartRow)}
           </div>
-        </SheetContent>
-      </Sheet>
+        ) : (
+          <PlaceholderRows />
+        )}
+        <div className="space-y-2 rounded-md border border-dashed border-border px-3 py-3">
+          <div className="flex gap-2">
+            <Input
+              aria-label="New part name"
+              placeholder="New part name"
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                setDraftError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void handleAddPart();
+                }
+              }}
+            />
+            <Button type="button" onClick={() => void handleAddPart()} disabled={!draft.trim() || saving || !lookup.loaded}>
+              Add Part
+            </Button>
+          </div>
+          <ErrorText>{draftError}</ErrorText>
+        </div>
+      </SideSheetTemplate>
     </>
   );
 }

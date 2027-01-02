@@ -12,10 +12,11 @@ import { Input } from '@/components/ui/input'
 import { FilterChips, TagFilter } from '@/components/ui/TagFilter'
 import { Pagination } from '@/components/ui/Pagination'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
 import { ComponentRow } from './ComponentRow'
 import { ComponentForm } from './ComponentForm'
 import { LibraryLookupProvider, useLibraryLookup } from './LibraryLookup'
+import { EmptyState } from '@/components/patterns/EmptyState'
+import { Panel } from '@/components/patterns/Panel'
 
 /** Dishes shown per page. */
 export const PAGE_SIZE = 25
@@ -137,13 +138,13 @@ function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
       </div>
 
       {filtering && (
-        <div id={filtersId} className="space-y-4 rounded-md border border-border p-4">
+        <Panel id={filtersId} className="space-y-4 p-4">
           {/* First part only: dishes that may be planned at the chosen meal */}
           {isFirstPart && (
             <FilterChips name="Meal" labelled onToggle={toggleMeal} options={MEALS.map(meal => ({ id: meal, label: meal, on: activeMeal === meal }))} />
           )}
           <TagFilter labelled groups={tagGroups} active={activeTags} onToggle={toggleTag} isDisabled={(g, v) => !tagHasMatches(g, v)} />
-        </div>
+        </Panel>
       )}
 
       {/* What the list is narrowed to, also while the filters are closed */}
@@ -159,61 +160,45 @@ function ComponentTabBody({ partId, label, focusId }: ComponentTabProps) {
       )}
 
       {/* Empty state: no components at all */}
-      {isEmpty && (
-        <div className="py-12 text-center space-y-2">
-          <p className="text-sm font-semibold">No {label} dishes yet</p>
-          <p className="text-xs text-muted-foreground">
-            Add your first {label} dish to start building your library.
-          </p>
-        </div>
-      )}
+      {isEmpty && <EmptyState title={`No ${label} dishes yet`}>Add your first {label} dish to start building your library.</EmptyState>}
 
       {/* Empty state: no search results */}
-      {noResults && (
-        <div className="py-12 text-center space-y-2">
-          <p className="text-sm font-semibold">Nothing matches those filters</p>
-          <p className="text-xs text-muted-foreground">
-            Try a different name or clear your filters.
-          </p>
-        </div>
-      )}
+      {noResults && <EmptyState title="Nothing matches those filters">Try a different name or clear your filters.</EmptyState>}
 
       {/* Component list */}
       {!isEmpty && filtered.length > 0 && (
-        <div className="rounded-md border border-border overflow-hidden">
-          {visible.map((item, idx) => (
-            <div key={item.id}>
-              {idx > 0 && <Separator />}
-              <ComponentRow
-                component={item}
-                expanded={item.id === expandedId}
-                confirmingDelete={item.id === confirmingDeleteId}
-                onExpand={() => setExpandedId(item.id)}
-                onCollapse={() => setExpandedId(null)}
-                onRequestDelete={() => setConfirmingDeleteId(item.id)}
-                onCancelDelete={() => setConfirmingDeleteId(null)}
-                onDelete={() => {
-                  setConfirmingDeleteId(null)
-                  if (expandedId === item.id) setExpandedId(null)
-                }}
-              />
-            </div>
+        <Panel divided>
+          {visible.map(item => (
+            <ComponentRow
+              key={item.id}
+              component={item}
+              expanded={item.id === expandedId}
+              confirmingDelete={item.id === confirmingDeleteId}
+              onExpand={() => setExpandedId(item.id)}
+              onCollapse={() => setExpandedId(null)}
+              onRequestDelete={() => setConfirmingDeleteId(item.id)}
+              onCancelDelete={() => setConfirmingDeleteId(null)}
+              onDelete={() => {
+                setConfirmingDeleteId(null)
+                if (expandedId === item.id) setExpandedId(null)
+              }}
+            />
           ))}
-        </div>
+        </Panel>
       )}
 
       <Pagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
 
       {/* Add new inline form */}
       {addingNew && (
-        <div className="rounded-md border border-border p-4 mt-2">
+        <Panel className="p-4">
           <ComponentForm
             partId={partId}
             mode="add"
             onSave={() => setAddingNew(false)}
             onDiscard={() => setAddingNew(false)}
           />
-        </div>
+        </Panel>
       )}
 
       {/* Add button */}

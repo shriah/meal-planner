@@ -14,11 +14,12 @@ import {
   TooltipTrigger,
   TooltipContent,
 } from '@/components/ui/tooltip'
-import { Alert } from '@/components/ui/alert'
 import { Pencil, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import Link from 'next/link'
 import { EditRuleSheet } from './EditRuleSheet'
+import { ConfirmDelete } from '@/components/patterns/ConfirmDelete'
+import { IconAction } from '@/components/patterns/IconAction'
 
 interface RuleRowProps {
   rule: RuleRecord
@@ -76,12 +77,12 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
     <div
       id={`rule-${rule.id}`}
       data-highlighted={highlighted ? 'true' : undefined}
-      className={cn(highlighted && 'rounded-md bg-accent ring-2 ring-primary-strong')}
+      className={cn(highlighted && 'bg-accent ring-2 ring-inset ring-primary-strong')}
     >
       <div
         className={cn(
           // On a phone the name takes its own line, with the controls below it.
-          'flex min-h-[48px] flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:flex-nowrap sm:px-4',
+          'flex min-h-[48px] flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap',
           !rule.enabled && 'text-muted-foreground',
         )}
       >
@@ -124,54 +125,19 @@ export function RuleRow({ rule, names, known, highlighted = false }: RuleRowProp
           </Button>
         ) : (
           <>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="Edit rule" onClick={() => setEditing(true)}>
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Edit rule</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
-            <TooltipProvider>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Delete rule"
-                    onClick={() => setConfirmingDelete(true)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Delete rule</TooltipContent>
-              </Tooltip>
-            </TooltipProvider>
+            <IconAction icon={Pencil} label="Edit rule" onClick={() => setEditing(true)} />
+            <IconAction icon={Trash2} label="Delete rule" onClick={() => setConfirmingDelete(true)} />
           </>
         )}
       </div>
       {confirmingDelete && (
-        <Alert
-          variant="destructive"
-          className="mx-4 mt-1 flex items-center justify-between gap-2"
-        >
-          <span className="text-xs">Delete this rule? This cannot be undone.</span>
-          <div className="flex gap-2 shrink-0">
-            <Button variant="destructive" size="sm" onClick={handleDelete}>
-              Delete
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-foreground hover:text-foreground"
-              onClick={() => setConfirmingDelete(false)}
-            >
-              Keep rule
-            </Button>
-          </div>
-        </Alert>
+        <ConfirmDelete
+          className="px-4 pb-3"
+          question="Delete this rule? This cannot be undone."
+          keep="Keep rule"
+          onConfirm={() => void handleDelete()}
+          onKeep={() => setConfirmingDelete(false)}
+        />
       )}
       {!owned && <EditRuleSheet rule={rule} open={editing} onOpenChange={setEditing} />}
     </div>

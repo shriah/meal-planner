@@ -9,6 +9,7 @@ import { EmailField } from './EmailField'
 import { PasswordField } from './PasswordField'
 import { RequestLink, type LinkKind } from './RequestLink'
 import { useAccountAction } from './use-account-action'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 const TAB = 'h-full px-3 text-sm'
 
@@ -49,7 +50,7 @@ function SignInForm({ email, onEmail, onForgot }: { email: string; onEmail: (ema
         <PasswordField label="Password" value={password} onChange={setPassword} />
         <Button type="button" variant="link" className="h-11 px-0 text-sm font-normal text-muted-foreground" disabled={busy} onClick={onForgot}>Forgot password?</Button>
       </div>
-      {error && <p role="alert" className="text-destructive">{error}</p>}
+      <ErrorText>{error}</ErrorText>
       <Button type="submit" size="lg" className="w-full text-sm" disabled={busy}>Sign in</Button>
     </form>
   )

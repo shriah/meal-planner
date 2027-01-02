@@ -5,6 +5,7 @@ import { cuisinesOf } from '@/cuisines'
 import type { SetupChanges } from '@/services/setup-db'
 import type { SetupRule } from '@/setup/rules'
 import { useSetupTrial } from './useSetup'
+import { Notice } from '@/components/patterns/Notice'
 
 interface SetupReviewProps {
   /** Every rule the answers ask for. */
@@ -54,7 +55,7 @@ function Outcome({ wanted, changes, skipped, shown, cuisines }: SetupReviewProps
         {trial === 'failed' && <p className="text-muted-foreground">A trial week could not be planned. You can still save.</p>}
         {trial !== undefined && trial !== 'failed' && trial.broken.length === 0 && <p className="text-muted-foreground">We tried a week with your dishes, and all of this fits.</p>}
         {trial !== undefined && trial !== 'failed' && trial.broken.length > 0 && (
-          <div className="space-y-2 rounded-md border-2 border-warning-line bg-warning p-3">
+          <Notice variant="warning" announced={false}>
             <p>We tried a week with your dishes, and could not keep everything. This had to give way to the rest:</p>
             <ul className="list-disc space-y-1 pl-5">
               {trial.broken.map((b) => (
@@ -62,7 +63,7 @@ function Outcome({ wanted, changes, skipped, shown, cuisines }: SetupReviewProps
               ))}
             </ul>
             <p>Go back to change an answer, or save it as it is.</p>
-          </div>
+          </Notice>
         )}
       </div>
       <p className="text-sm text-muted-foreground">These are saved as rules. You can change or delete them on the Rules page.</p>

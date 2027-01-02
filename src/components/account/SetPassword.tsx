@@ -13,6 +13,7 @@ import { PasswordField } from './PasswordField'
 import { AccountAccess } from './AccountAccess'
 import { statusText } from './sync-words'
 import { useAccountAction } from './use-account-action'
+import { ErrorText } from '@/components/patterns/ErrorText'
 
 /** The fragments the page gives itself once the password is set. Kept in the address, as syncing can reload the page. */
 const DONE = { created: '#created', changed: '#changed' }
@@ -70,7 +71,7 @@ function ChoosePassword({ link: { token, email, isNew } }: { link: EmailedLink }
         <input type="email" autoComplete="username" value={email} readOnly hidden />
         <PasswordField label={isNew ? 'Password' : 'New password'} value={password} onChange={setPasswordText} isNew />
         {!isNew && <p className="text-muted-foreground">Every device signed in to the account is signed out.</p>}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        <ErrorText>{error}</ErrorText>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="lg" className="text-sm" disabled={busy}>{isNew ? 'Create account' : 'Set password'}</Button>
           {error && <Button type="button" size="lg" variant="outline" className="text-sm" disabled={busy} onClick={() => setAsking(true)}>Get a new link</Button>}

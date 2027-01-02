@@ -33,6 +33,11 @@ optional account syncs it as one snapshot (`src/services/sync.ts`, `src/server`,
 Read `docs/design-system.md` before adding a colour. Components name what a colour means (`bg-lunch`, `<Alert variant="warning">`),
 never a palette shade or a hex value; `src/app/design-tokens.test.ts` fails on those, and on a pair too faint to read.
 
+## Pages and components
+
+Build a page from `src/components/templates`, its blocks from `src/components/patterns`, and the rest from `src/components/ui`.
+`docs/design-system.md` lists them. Add to these rather than repeating markup in a screen.
+
 ## Commands
 
 - `npm test` — all tests. One file: `npx vitest run src/path/file.test.ts`.

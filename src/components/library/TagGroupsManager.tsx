@@ -2,18 +2,9 @@
 
 import { useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { Alert } from '@/components/ui/alert';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
 import {
   addTagGroup,
   addTagValue,
@@ -28,6 +19,10 @@ import {
 import type { TagGroupRecord } from '@/types/tags';
 import { useLibraryLookup } from './LibraryLookup';
 import { RuleDecisions, type AskedRule, type Decisions } from './RuleDecision';
+import { ErrorText } from '@/components/patterns/ErrorText';
+import { ConfirmDelete } from '@/components/patterns/ConfirmDelete';
+import { Panel } from '@/components/patterns/Panel';
+import { SideSheetTemplate } from '@/components/templates/SideSheetTemplate';
 
 /** A name being edited: what the user typed, the name shown when they started (the baseline), and the last name a save refused. */
 type NameEdit = { value: string; baseline: string; refused?: string };
@@ -209,7 +204,7 @@ function TagGroupsContent() {
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
-        {errors[key] && <p className="text-xs text-destructive" role="alert">{errors[key]}</p>}
+        <ErrorText>{errors[key]}</ErrorText>
         {pending?.key === key && renderConfirm(pending)}
       </div>
     );
@@ -219,32 +214,20 @@ function TagGroupsContent() {
     const decide = (ruleId: number, decision: Decisions[number]) =>
       setPending((current) => (current ? { ...current, decisions: { ...current.decisions, [ruleId]: decision } } : current));
     return (
-      <div className="space-y-2">
-        <Alert variant="destructive" className="flex items-center justify-between gap-2">
-          <span className="text-xs">
-            {next.dishes > 0
-              ? `Remove from ${next.dishes} ${next.dishes === 1 ? 'dish' : 'dishes'}? “${next.label}” is taken off ${next.dishes === 1 ? 'it' : 'them'}.`
-              : `Delete “${next.label}”?`}
-          </span>
-          <div className="flex shrink-0 gap-2">
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={busy[next.key] || next.asked === undefined}
-              aria-label={`Remove ${next.label}`}
-              onClick={() => void run(next.key, next.key, () => next.run(next.decisions)).then((ok) => ok && setPending(null))}
-            >
-              Remove
-            </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setPending(null)}>
-              Keep {next.label}
-            </Button>
-          </div>
-        </Alert>
-        {next.error && <p className="text-xs text-destructive" role="alert">{next.error}</p>}
+      <ConfirmDelete
+        question={next.dishes > 0
+          ? `Remove from ${next.dishes} ${next.dishes === 1 ? 'dish' : 'dishes'}? “${next.label}” is taken off ${next.dishes === 1 ? 'it' : 'them'}.`
+          : `Delete “${next.label}”?`}
+        confirm="Remove"
+        confirmLabel={`Remove ${next.label}`}
+        keep={`Keep ${next.label}`}
+        onConfirm={() => void run(next.key, next.key, () => next.run(next.decisions)).then((ok) => ok && setPending(null))}
+        onKeep={() => setPending(null)}
+        confirmDisabled={busy[next.key] || next.asked === undefined}
+        error={next.error}
+      >
         <RuleDecisions rules={next.asked} decisions={next.decisions} onChange={decide} />
-      </div>
+      </ConfirmDelete>
     );
   }
 
@@ -253,7 +236,7 @@ function TagGroupsContent() {
     const dKey = draftKey(group.id);
     const multipleKey = `${key}multiple`;
     return (
-      <section key={group.id} className="space-y-3 rounded-md border border-border px-3 py-3" role="group" aria-label={group.name}>
+      <Panel key={group.id} className="space-y-3 px-3 py-3" role="group" aria-label={group.name}>
         <div className="flex items-center gap-2">
           {nameInput(key, group.name, `Name of ${group.name}`, (name) => renameTagGroup(group.id, name))}
           <Button
@@ -267,7 +250,7 @@ function TagGroupsContent() {
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
-        {errors[key] && <p className="text-xs text-destructive" role="alert">{errors[key]}</p>}
+        <ErrorText>{errors[key]}</ErrorText>
         {pending?.key === key && renderConfirm(pending)}
         <LabelledSwitch
           checked={group.multiple}
@@ -275,7 +258,7 @@ function TagGroupsContent() {
           disabled={busy[multipleKey]}
           onClick={() => void run(multipleKey, multipleKey, () => setTagGroupMultiple(group.id, !group.multiple))}
         />
-        {errors[multipleKey] && <p className="text-xs text-destructive" role="alert">{errors[multipleKey]}</p>}
+        <ErrorText>{errors[multipleKey]}</ErrorText>
         <div className="space-y-2 pl-2" role="list" aria-label={`Values of ${group.name}`}>
           {group.values.map((value) => renderValue(group, value))}
         </div>
@@ -299,8 +282,8 @@ function TagGroupsContent() {
             Add Value
           </Button>
         </div>
-        {errors[dKey] && <p className="text-xs text-destructive" role="alert">{errors[dKey]}</p>}
-      </section>
+        <ErrorText>{errors[dKey]}</ErrorText>
+      </Panel>
     );
   }
 
@@ -339,7 +322,7 @@ function TagGroupsContent() {
           </Button>
         </div>
         <LabelledSwitch checked={newMultiple} label={`New group: ${MULTIPLE_LABEL}`} onClick={() => setNewMultiple((current) => !current)} />
-        {errors.newGroup && <p className="text-xs text-destructive" role="alert">{errors.newGroup}</p>}
+        <ErrorText>{errors.newGroup}</ErrorText>
       </div>
     </>
   );
@@ -353,20 +336,14 @@ export function TagGroupsManager() {
       <Button type="button" variant="outline" onClick={() => setOpen(true)}>
         Manage Tag Groups
       </Button>
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>Manage Tag Groups</SheetTitle>
-            <SheetDescription>
-              Tags describe dishes. Rename groups and values, or add your own; each change is saved as you make it.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-6">
-            <Separator />
-            {open && <TagGroupsContent />}
-          </div>
-        </SheetContent>
-      </Sheet>
+      <SideSheetTemplate
+        open={open}
+        onOpenChange={setOpen}
+        title="Manage Tag Groups"
+        description="Tags describe dishes. Rename groups and values, or add your own; each change is saved as you make it."
+      >
+        {open && <TagGroupsContent />}
+      </SideSheetTemplate>
     </>
   );
 }
